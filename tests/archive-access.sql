@@ -98,7 +98,7 @@ select format('insert into storage.objects(bucket_id,name) values(%L,%L) on conf
 select set_config('storage.operation','storage.object.upload',true);
 select pg_temp.assert(pg_temp.denied(:'upload'),'archive policy rejects Storage upsert before fix');
 reset role;
-\ir ../supabase/migrations/20261128153728_fix_vendor_photo_upload.sql
+\ir ../supabase/migrations/20261128154300_fix_vendor_photo_upload.sql
 set local role authenticated;
 select set_config('request.jwt.claim.sub',:'helper',true);
 :upload \gset
