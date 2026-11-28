@@ -4,7 +4,7 @@ import {aisleReady,aisleStartsOpen,renderAisle} from './aisle.js';
 import {renderSeating} from './seating.js';
 import {seatingForm} from './seating-editor.js';
 import { config } from './config.js';
-import {invitationId,loadPlannerAccess,chooseWedding,renderAccess} from './enrollment.js';
+import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,invitationRequest,sharedFeatures} from './enrollment.js';
 import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
 import { cents, money, quoteTotal, quotePriceBasis, summarize, installmentBalance, csv, localDate } from './budget.js';
 import {escapeHTML as esc,button as btn,input,textarea as area,select} from './ui.js';
@@ -215,7 +215,14 @@ function showAccess(options={}) {
   $('#main').innerHTML=renderAccess(access,{...options,linkId:inviteLink,origin:window.location.href});
   const accept=$('#accept-planner-invite'), issue=$('#issue-planner-invite');
   if (accept) accept.onsubmit=e=>submitAccess(e,'accept_planner_invite',f=>({invitation:accept.dataset.id,member_name:f.member_name,wedding_name:f.wedding_name||null,zone:f.zone||null}));
-  if (issue) issue.onsubmit=e=>submitAccess(e,'issue_planner_invite',f=>({w:f.target==='new'?null:f.target,recipient:f.recipient}));
+  if (issue) {
+    const target = $('#f-target'), grants = $('#invite-feature-grants');
+    if (grants) target.onchange = () => { grants.hidden = target.value === 'new'; };
+    issue.onsubmit = e => {
+      const {command,args} = invitationRequest(Object.fromEntries(new FormData(issue)),access.feature_permissions_ready);
+      return submitAccess(e,command,()=>args);
+    };
+  }
   const share=$('#f-share-link');
   if (share) { share.focus(); share.select(); }
 }
@@ -239,7 +246,7 @@ async function submitAccess(event,command,body) {
 }
 function connectLive() {
   stopLive?.();
-  if (!weddingId || !api.session) return;
+  if (!weddingId || !api.session || isSharedWedding()) return;
   stopLive = subscribe(api, weddingId, () => reload(), status => { syncStatus = status; if ($('#sync')) $('#sync').textContent = status; },realtimeTables(data));
 }
 async function reload() {
@@ -247,9 +254,17 @@ async function reload() {
   if (!weddingId || !api.session) return;
   loading = true; const epoch = sessionEpoch;
   try {
-    const snapshot = await api.snapshot(weddingId);
+    const shared = isSharedWedding();
+    const snapshot = await (shared
+      ? api.request('rpc/shared_planner_snapshot',{method:'POST',body:{w:weddingId}})
+      : api.snapshot(weddingId));
     if (epoch !== sessionEpoch) return;
-    if (!snapshot.wedding) { resetPrivateUI(); $('#main').innerHTML = '<h1>Wedding access removed</h1><p>Contact your administrator.</p>'; renderAccount(); return; }
+    if (!snapshot?.wedding) { resetPrivateUI(); $('#main').innerHTML = `<h1>Wedding access removed</h1>${btn('wedding-access','Weddings & invitations')}`; renderAccount(); return; }
+    if (shared) {
+      data = {...snapshot,shared:true,planner_ready:true,feedback_ready:true,archive_ready:true};
+      render();
+      return;
+    }
     const subscriptionsChanged = stopLive && realtimeTables(data).join() !== realtimeTables(snapshot).join();
     data = {...snapshot,invitations:snapshot.invitations||[],guests:snapshot.guests||[],tasks:snapshot.tasks||[],events:snapshot.events||[],vendor_photos:snapshot.vendor_photos||[],itinerary_items:snapshot.itinerary_items||[],menu_courses:snapshot.menu_courses||[],menu_options:snapshot.menu_options||[],guest_meals:snapshot.guest_meals||[]};
     menuPhotos.retain(new Set(data.menu_options.map(dish => dish.photo_path)));
@@ -277,7 +292,31 @@ async function reload() {
 function isAisleOpen() {
   return aisleReady(data.wedding) && (aisleOpen ?? aisleStartsOpen(data.wedding));
 }
+function isSharedWedding() {
+  return access?.feature_permissions_ready && access.weddings.find(wedding=>wedding.id===weddingId)?.is_owner === false;
+}
+function canViewSharedFeature(feature) {
+  return ['view','edit','delete','manage'].includes(data.permissions[feature]);
+}
+function renderSharedWedding() {
+  const sections = sharedFeatures.filter(([feature])=>canViewSharedFeature(feature));
+  const previousBoard = $('.moodboard-frame');
+  if (!sections.some(([feature])=>feature===tab)) tab = sections[0]?.[0];
+  renderAccount();
+  document.title = data.wedding.name+' · Our Big Day';
+  $('#main').innerHTML = `<section class="intro"><h1>${esc(data.wedding.name)}</h1></section>
+    <div class="section-head utility-bar">${btn('refresh','Refresh')}</div>
+    ${sections.length ? `<nav class="planner-nav" aria-label="Planner sections">${sections.map(([feature,label])=>
+      `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
+    ${tab==='guests' ? renderGuests(data,guestFilters,{readOnly:true})
+      : tab==='moodboard' ? renderMoodboard(data,{readOnly:true})
+      : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
+  const nextBoard = $('.moodboard-frame');
+  if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
+  updateBackToTop();
+}
 function render() {
+  if (data.shared) return renderSharedWedding();
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
   document.body.classList.toggle('printing-menu',tab==='menu');
   const previousBoard=document.querySelector('.moodboard-frame');
@@ -1019,10 +1058,14 @@ const actions = {
 };
 document.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]'); if (!target) return;
+  const action = target.dataset.action;
+  if (data?.shared && !['wedding-access','refresh','logout','back-to-top'].includes(action)
+      && !(canViewSharedFeature('guests') && ['tab-guests','guests-export'].includes(action))
+      && !(canViewSharedFeature('moodboard') && ['tab-moodboard','moodboard-refresh'].includes(action))) return;
   const wasOpen = dialog.open;
   event.preventDefault(); target.disabled=true;
   try {
-    const result = actions[target.dataset.action]?.(target.dataset.id,target.dataset.value);
+    const result = actions[action]?.(target.dataset.id,target.dataset.value);
     if (!wasOpen && dialog.open) editor.rememberOpener(target);
     await result;
   } catch(error){notify(errorMessage(error),true); if(data)render();} finally{target.disabled=false;}

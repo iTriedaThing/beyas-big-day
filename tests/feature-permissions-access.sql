@@ -14,6 +14,9 @@ insert into auth.users(id) values (gen_random_uuid()) returning id as owner \gse
 insert into auth.users(id) values (gen_random_uuid()) returning id as co_owner \gset
 insert into auth.users(id) values (gen_random_uuid()) returning id as manager \gset
 insert into auth.users(id) values (gen_random_uuid()) returning id as guest_viewer \gset
+insert into auth.users(id,email,email_confirmed_at) values
+  (gen_random_uuid(),'scope-smoke@example.invalid',now()) returning id as invitee \gset
+update auth.users set email='owner@example.invalid',email_confirmed_at=now() where id=:'owner';
 insert into public.weddings(name) values ('Big Day test') returning id as wedding \gset
 insert into public.weddings(name) values ('Smoke test') returning id as other \gset
 insert into public.wedding_members values
@@ -22,6 +25,7 @@ insert into public.wedding_members values
   (:'other', :'manager', 'Other owner');
 
 \ir ../supabase/migrations/20261128152502_wedding_archive.sql
+\ir ../supabase/migrations/20261128154300_fix_vendor_photo_upload.sql
 update public.wedding_members set is_owner = true where user_id = :'owner' and wedding_id = :'wedding';
 \ir ../supabase/migrations/20261128155611_wedding_feature_permissions.sql
 
@@ -78,4 +82,73 @@ delete from public.wedding_members where wedding_id = :'wedding' and user_id = :
 select pg_temp.assert(not exists (
   select from private.wedding_feature_grants where wedding_id = :'wedding' and user_id = :'manager'
 ), 'removing a membership clears its grants');
+
+update public.weddings set pinterest_board_url='https://www.pinterest.com/test/board/' where id=:'wedding';
+insert into public.invitations(wedding_id,household_name,mailing_address)
+values (:'wedding','Shared household','Test mailing address') returning id as household \gset
+insert into public.guests(wedding_id,invitation_id,name,dietary_notes)
+values(:'wedding',:'household','Shared guest','Dietary note') returning id as guest \gset
+insert into public.categories(wedding_id,name) values(:'wedding','Private budget category');
+insert into public.invitations(wedding_id,household_name)
+values (:'wedding','Archived household') returning id as archived \gset
+insert into public.guests(wedding_id,invitation_id,name)
+values(:'wedding',:'archived','Guest hidden by parent');
+insert into auth.users(id,email,email_confirmed_at) values
+  (gen_random_uuid(),'founder@example.invalid',now()) returning id as founder \gset
+insert into private.beta_operators values (:'owner');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.delete_record('invitations',:'archived',1);
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'categories'->0->>'name'='Private budget category',
+  'owners retain access through the legacy planner');
+select public.issue_planner_invite(null,'founder@example.invalid') as founder_invite \gset
+select public.issue_scoped_planner_invite(:'wedding','scope-smoke@example.invalid','{"guests":"view"}') as stale_invite \gset
+select public.issue_scoped_planner_invite(:'wedding','scope-smoke@example.invalid',
+  '{"guests":"view","moodboard":"view"}') as scoped_invite \gset
+select pg_temp.assert(public.issue_scoped_planner_invite(:'wedding','scope-smoke@example.invalid',
+  '{"moodboard":"view","guests":"view"}') = :'scoped_invite', 'same grants reuse the pending link');
+select public.issue_scoped_planner_invite(:'wedding','other-pending@example.invalid','{}') as other_invite \gset
+
+select set_config('request.jwt.claim.sub', :'founder', true);
+select public.accept_planner_invite(:'founder_invite','Founder','Founded wedding','UTC') as founded \gset
+select pg_temp.assert((public.planner_access(null)->'weddings'->0->>'is_owner')::boolean,
+  'founders still become owners');
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding') is null, 'another wedding owner cannot read scoped data');
+
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select pg_temp.assert(public.planner_access(:'scoped_invite')->'incoming'->0->'feature_grants' =
+  '{"guests":"view","moodboard":"view"}'::jsonb, 'only current grants appear before joining');
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding') is null, 'an unaccepted invite grants no data access');
+select public.accept_planner_invite(:'scoped_invite','Invitee',null,null);
+select pg_temp.assert(public.accept_planner_invite(:'scoped_invite','Invitee',null,null)=:'wedding',
+  'restricted invitation is safe to accept again');
+select pg_temp.assert(jsonb_array_length(public.planner_access(null)->'outgoing')=0,
+  'restricted member cannot see other pending invitations');
+select pg_temp.assert_denied(format('select public.issue_scoped_planner_invite(%L,%L,%L)',
+  :'wedding','unavailable@example.invalid','{}'));
+select pg_temp.assert(public.budget_snapshot(:'wedding')->>'wedding' is null
+  and not exists(select from public.weddings)
+  and not exists(select from public.guests)
+  and not exists(select from public.categories), 'legacy API and direct tables deny the restricted member');
+select pg_temp.assert((with snapshot as materialized (select public.shared_planner_snapshot(:'wedding') as doc)
+  select jsonb_array_length(doc->'guests') = 1 and jsonb_array_length(doc->'invitations') = 1
+    and doc->'invitations'->0->>'mailing_address' = 'Test mailing address'
+    and doc->'guests'->0->>'dietary_notes' = 'Dietary note'
+    and doc->'wedding'->>'pinterest_board_url' = 'https://www.pinterest.com/test/board/'
+    and not (doc->'wedding' ? 'currency') and not (doc ? 'categories')
+    and not (doc->'guests'->0 ? 'meal_table')
+  from snapshot), 'scoped snapshot includes guest details and board while omitting unrelated and archived data');
+update public.guests set rsvp='yes' where id=:'guest';
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding')->'guests'->0->>'rsvp'='pending',
+  'direct writes cannot change an RSVP for the restricted viewer');
+reset role;
+select set_config('request.jwt.claim.sub', :'owner', true);
+select private.set_feature_permission(:'wedding', :'invitee', 'moodboard', 'none');
+select set_config('request.jwt.claim.sub', :'invitee', true);
+set local role authenticated;
+select public.accept_planner_invite(:'scoped_invite','Invitee',null,null);
+select pg_temp.assert(not (public.shared_planner_snapshot(:'wedding')->'wedding' ? 'pinterest_board_url'),
+  'stale invitation retry does not restore a revoked grant');
+reset role;
 rollback;

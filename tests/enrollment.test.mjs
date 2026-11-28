@@ -1,11 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Api,realtimeTables,subscribe} from '../docs/api.js';
-import {chooseWedding,invitationId,invitationURL,loadPlannerAccess,renderAccess} from '../docs/enrollment.js';
+import {chooseWedding,invitationId,invitationURL,invitationRequest,loadPlannerAccess,renderAccess} from '../docs/enrollment.js';
 
 const id='160da7f3-cdc5-4869-9401-4bf647eb85a7';
 const base='https://example.invalid/planner/';
 const single={enabled:true,weddings:[{id:'first',name:'Our <Wedding>'}],incoming:[],outgoing:[]};
+
+test('scoped invitations submit explicit grants and list them for the recipient',()=>{
+  const recipient='relative@example.invalid';
+  assert.deepEqual(invitationRequest({target:'first',recipient,'access-guests':'view','access-moodboard':'none'},true),{
+    command:'issue_scoped_planner_invite',args:{w:'first',recipient,grants:{guests:'view'}}
+  });
+  assert.deepEqual(invitationRequest({target:'new',recipient,'access-guests':'view'},true),{
+    command:'issue_planner_invite',args:{w:null,recipient}
+  });
+  const restricted={...single,feature_permissions_ready:true,weddings:[{...single.weddings[0],is_owner:false}]};
+  assert.doesNotMatch(renderAccess(restricted,{origin:base}),/issue-planner-invite/);
+  const owner={...restricted,weddings:[{...restricted.weddings[0],is_owner:true}]};
+  assert.match(renderAccess(owner,{origin:base}),/name="access-guests"><option value="none" selected>/);
+  const joining={...restricted,incoming:[{id,wedding:'Big Day',feature_grants:{guests:'view',moodboard:'view'}}]};
+  assert.match(renderAccess(joining,{origin:base}),/Guest list · View[\s\S]*Mood board · View/);
+});
 
 test('shared invitation URL retains the app path and removes previous auth parameters',()=>{
   const created=invitationURL(base+'?code=private#access_token=private',id);

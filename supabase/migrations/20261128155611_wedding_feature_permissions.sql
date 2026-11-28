@@ -93,3 +93,242 @@ revoke all on function private.feature_permission_for(uuid, private.wedding_feat
   from public, anon, authenticated;
 revoke all on function private.set_feature_permission(uuid, uuid, private.wedding_feature, private.feature_permission)
   from public, anon, authenticated;
+
+-- Legacy policies and privileged commands use this predicate to authorize the
+-- full planner. Scoped collaborators use separately authorized entry points.
+-- Keep the existing function identity so dependent policies use this check.
+create or replace function private.is_member(w uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select from public.wedding_members
+    where wedding_id = w and user_id = auth.uid() and is_owner
+  );
+$$;
+
+-- Explicit field lists keep new wedding settings and cross-feature data out of
+-- the scoped response by default. The caller's grants and data share a snapshot.
+create function private.shared_planner_snapshot(w uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  with membership as (
+    select m.wedding_id, m.is_owner
+    from public.wedding_members m
+    where m.wedding_id = w and m.user_id = auth.uid()
+  ), access as materialized (
+    select m.wedding_id, m.is_owner,
+           private.feature_permission_for(w, 'guests') >= 'view' as see_guests,
+           private.feature_permission_for(w, 'moodboard') >= 'view' as see_moodboard,
+           (select jsonb_object_agg(f.feature, private.feature_permission_for(w, f.feature))
+            from unnest(enum_range(null::private.wedding_feature)) as f(feature)) as permissions
+    from membership m
+  )
+  select jsonb_build_object(
+    'owner', a.is_owner,
+    'permissions', a.permissions,
+    'wedding', jsonb_build_object('id', wedding.id, 'name', wedding.name)
+      || case when a.see_guests then jsonb_build_object('planning_headcount', wedding.planning_headcount) else '{}'::jsonb end
+      || case when a.see_moodboard then jsonb_build_object('pinterest_board_url', wedding.pinterest_board_url) else '{}'::jsonb end
+  ) || case when a.see_guests then jsonb_build_object(
+    'invitations', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', i.id, 'household_name', i.household_name, 'contact_email', i.contact_email,
+        'phone', i.phone, 'mailing_address', i.mailing_address, 'notes', i.notes,
+        'save_the_date_sent_on', i.save_the_date_sent_on, 'invitation_sent_on', i.invitation_sent_on,
+        'version', i.version
+      ) order by i.household_name, i.id)
+      from public.invitations i where i.wedding_id = a.wedding_id and i.is_active
+    ), '[]'::jsonb),
+    'guests', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', g.id, 'invitation_id', g.invitation_id, 'name', g.name,
+        'is_companion', g.is_companion, 'rsvp', g.rsvp, 'tag', g.tag,
+        'gift_received', g.gift_received, 'dietary_flags', g.dietary_flags,
+        'dietary_notes', g.dietary_notes, 'caterer_confirmation', g.caterer_confirmation,
+        'invited_by', g.invited_by, 'version', g.version
+      ) order by g.name, g.id)
+      from public.guests g
+      join public.invitations i on i.wedding_id = g.wedding_id and i.id = g.invitation_id
+      where g.wedding_id = a.wedding_id and g.is_active and i.is_active
+    ), '[]'::jsonb),
+    'members', coalesce((
+      select jsonb_agg(jsonb_build_object('user_id', m.user_id, 'display_name', m.display_name) order by m.display_name, m.user_id)
+      from public.wedding_members m
+      where m.wedding_id = a.wedding_id and exists (
+        select from public.guests g
+        join public.invitations i on i.wedding_id = g.wedding_id and i.id = g.invitation_id
+        where g.wedding_id = a.wedding_id and g.invited_by = m.user_id and g.is_active and i.is_active
+      )
+    ), '[]'::jsonb)
+  ) else '{}'::jsonb end
+  from access a join public.weddings wedding on wedding.id = a.wedding_id;
+$$;
+
+create function public.shared_planner_snapshot(w uuid) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select private.shared_planner_snapshot(w);
+$$;
+
+revoke all on function private.shared_planner_snapshot(uuid), public.shared_planner_snapshot(uuid)
+  from public, anon, authenticated;
+grant execute on function private.shared_planner_snapshot(uuid), public.shared_planner_snapshot(uuid)
+  to authenticated;
+
+alter table private.planner_invitations add column feature_grants jsonb;
+
+-- Existing links have no recorded grant selection. Founder links and accepted
+-- invitations keep their original meaning.
+update private.planner_invitations
+set revoked_at = now()
+where target_wedding is not null and accepted_by is null and revoked_at is null;
+
+create function private.issue_scoped_planner_invite(w uuid, recipient text, grants jsonb) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  actor uuid := auth.uid();
+  address text := lower(trim(recipient));
+  invitation private.planner_invitations;
+  issued_id uuid;
+begin
+  if actor is null or private.verified_planner_email() is null then
+    raise exception 'Confirm your email before inviting anyone';
+  end if;
+  if w is null or not private.is_member(w) then
+    raise exception 'Wedding owner access required' using errcode = '42501';
+  end if;
+  if jsonb_typeof(grants) is distinct from 'object' then
+    raise exception 'Choose feature permissions for this invitation';
+  end if;
+  -- Expand this allowlist alongside the matching data policies and controls.
+  if exists (
+    select from jsonb_each_text(grants) as g(feature, permission)
+    where g.feature not in ('guests','moodboard') or g.permission is distinct from 'view'
+  ) then
+    raise exception 'Invalid feature permissions';
+  end if;
+  if address is null or length(address)>254 or address !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' then
+    raise exception 'Enter a valid email address';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(w::text||':'||address,0));
+  select * into invitation from private.planner_invitations
+  where target_wedding = w and email = address and accepted_by is null
+    and revoked_at is null and expires_at > clock_timestamp() for update;
+
+  if exists (
+    select from auth.users u join public.wedding_members m on m.user_id = u.id
+    where m.wedding_id = w and lower(u.email) = address and u.email_confirmed_at is not null
+  ) then
+    raise exception 'That person already belongs to this wedding';
+  end if;
+
+  if invitation.id is not null then
+    if invitation.feature_grants = grants then return invitation.id; end if;
+    update private.planner_invitations set revoked_at = now() where id = invitation.id;
+  end if;
+
+  insert into private.planner_invitations(email,target_wedding,issued_by,feature_grants)
+  values (address,w,actor,grants) returning id into issued_id;
+  return issued_id;
+end $$;
+
+create or replace function private.planner_access(link_id uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  with caller as materialized (select auth.uid() uid, private.verified_planner_email() email),
+  member_weddings as materialized (
+    select w.id, w.name, m.is_owner
+    from public.weddings w join public.wedding_members m on m.wedding_id = w.id
+    where m.user_id = (select uid from caller)
+  ), operator as materialized (
+    select exists(select from private.beta_operators where user_id = (select uid from caller)) as allowed
+  ), active as materialized (
+    select i.*, w.name wedding_name,
+           case when i.target_wedding is null then (select allowed from operator)
+                else i.target_wedding in (select id from member_weddings where is_owner) end as can_manage
+    from private.planner_invitations i left join public.weddings w on w.id = i.target_wedding
+    where i.revoked_at is null and i.accepted_by is null and i.expires_at > now()
+  )
+  select jsonb_build_object(
+    'operator', email is not null and (select allowed from operator),
+    'feature_permissions_ready', true,
+    'weddings', coalesce((select jsonb_agg(m order by name,id) from member_weddings m), '[]'),
+    'incoming', coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'wedding',a.wedding_name,
+      'feature_grants',a.feature_grants) order by a.expires_at) from active a where a.email = caller.email), '[]'),
+    'outgoing', coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'email',a.email,'target',a.target_wedding,
+      'wedding',a.wedding_name,'expires_at',a.expires_at,'feature_grants',a.feature_grants) order by a.expires_at)
+      from active a where a.can_manage), '[]'),
+    'accepted_wedding', (select accepted_wedding from private.planner_invitations
+      where id = link_id and accepted_by = uid and accepted_wedding in (select id from member_weddings))
+  ) from caller where uid is not null;
+$$;
+
+create function public.issue_scoped_planner_invite(w uuid, recipient text, grants jsonb) returns uuid
+language sql security invoker set search_path = '' as $$
+  select private.issue_scoped_planner_invite(w,recipient,grants);
+$$;
+
+revoke all on function private.issue_scoped_planner_invite(uuid,text,jsonb),
+  public.issue_scoped_planner_invite(uuid,text,jsonb) from public,anon,authenticated;
+grant execute on function private.issue_scoped_planner_invite(uuid,text,jsonb),
+  public.issue_scoped_planner_invite(uuid,text,jsonb) to authenticated;
+
+-- Keep the existing founder flow and retire the old collaborator signature.
+alter function private.issue_planner_invite(uuid,text) rename to issue_legacy_planner_invite;
+revoke all on function private.issue_legacy_planner_invite(uuid,text) from public,anon,authenticated;
+create function private.issue_planner_invite(w uuid, recipient text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+begin
+  if w is not null then raise exception 'Choose feature permissions for this invitation'; end if;
+  return private.issue_legacy_planner_invite(null, recipient);
+end $$;
+revoke all on function private.issue_planner_invite(uuid,text) from public,anon,authenticated;
+grant execute on function private.issue_planner_invite(uuid,text) to authenticated;
+
+create or replace function public.issue_planner_invite(w uuid, recipient text) returns uuid
+language sql security invoker set search_path = '' as $$
+  select private.issue_planner_invite(w,recipient);
+$$;
+
+create or replace function private.accept_planner_invite(invitation uuid, member_name text, wedding_name text, zone text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  i private.planner_invitations;
+  w uuid;
+  actor uuid := auth.uid();
+  verified text := private.verified_planner_email();
+begin
+  select * into i from private.planner_invitations where id = invitation for update;
+  if not found or verified is null or i.email <> verified or i.revoked_at is not null then
+    raise exception 'Invitation unavailable for this account';
+  end if;
+  if i.accepted_by = actor and exists (
+    select from public.wedding_members where wedding_id = i.accepted_wedding and user_id = actor
+  ) then return i.accepted_wedding; end if;
+  if i.accepted_by is not null or i.expires_at <= clock_timestamp() then
+    raise exception 'Invitation expired or already used. Ask for a new link.';
+  end if;
+  if coalesce(length(trim(member_name)),0) not between 1 and 100 then
+    raise exception 'Enter your display name (1–100 characters)';
+  end if;
+
+  w := i.target_wedding;
+  if w is null then
+    if coalesce(length(trim(wedding_name)),0) not between 1 and 120 then
+      raise exception 'Enter a wedding name (1–120 characters)';
+    end if;
+    if not exists(select from pg_catalog.pg_timezone_names where name = zone) then
+      raise exception 'Choose a valid wedding time zone';
+    end if;
+    insert into public.weddings(name,time_zone) values(trim(wedding_name),zone) returning id into w;
+  elsif i.feature_grants is null then
+    raise exception 'Invitation unavailable. Ask for a new link.';
+  end if;
+
+  insert into public.wedding_members(wedding_id,user_id,display_name)
+  values (w,actor,trim(member_name)) on conflict do nothing;
+  if found and i.target_wedding is not null then
+    insert into private.wedding_feature_grants(wedding_id,user_id,feature,permission)
+    select w, actor, g.feature::private.wedding_feature, g.permission::private.feature_permission
+    from jsonb_each_text(i.feature_grants) as g(feature,permission);
+  end if;
+  update private.planner_invitations set accepted_by=actor,accepted_wedding=w where id=i.id;
+  return w;
+end $$;

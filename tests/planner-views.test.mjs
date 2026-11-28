@@ -1,6 +1,23 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {renderGuests,renderPlanning} from '../docs/planner-views.js';
+import {renderMoodboard} from '../docs/features.js';
+
+test('shared guest and mood board views expose information without edit controls',()=>{
+  const data={
+    planner_ready:true,feedback_ready:true,archive_ready:true,members:[],
+    wedding:{pinterest_board_url:'https://www.pinterest.com/test/board/'},
+    invitations:[{id:'h',household_name:'Household',contact_email:'test@example.invalid',phone:'',mailing_address:'Test address'}],
+    guests:[{id:'g',invitation_id:'h',name:'Guest name',rsvp:'yes',dietary_notes:'Test dietary note'}],
+  };
+  const guests=renderGuests(data,{search:'',rsvp:'',tag:'',view:'active'},{readOnly:true});
+  assert.match(guests,/test@example.invalid[\s\S]*Test address[\s\S]*Guest name[\s\S]*RSVP · Attending[\s\S]*Test dietary note/);
+  assert.doesNotMatch(guests,/data-action="(?:settings|household-|guest-|guests-import)/);
+  assert.match(guests,/data-action="guests-export"/);
+  const board=renderMoodboard(data,{readOnly:true});
+  assert.match(board,/class="moodboard-frame"/);
+  assert.doesNotMatch(board,/moodboard-edit/);
+});
 test('guest rendering escapes household, contact and guest content',()=>{
   const markup=renderGuests({planner_ready:true,wedding:{},members:[],invitations:[{id:'h',household_name:'<script>unsafe</script>',contact_email:'',phone:'',mailing_address:'',notes:'',archived:false}],guests:[{id:'g',invitation_id:'h',name:'<img src=x>',rsvp:'yes',tag:'<b>test</b>',dietary_flags:[]}]},{search:'',rsvp:'',tag:'',view:'active'});
   assert.ok(!markup.includes('<script>'));assert.ok(!markup.includes('<img src=x>'));assert.ok(markup.includes('&lt;img src=x&gt;'));

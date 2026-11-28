@@ -38,9 +38,13 @@ test('feedback flows render and save through the app; Forecast survives polling 
     fetch:async()=>{throw new Error('Unexpected real network request in app fixture');}
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
-  let historyDelay, snapshotDelay, secondWedding, archiveEntries;
+  let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot;
   const archiveRequests=[];
   globalThis.fetch=async(url,options)=>{
+    if (sharedSnapshot && String(url).endsWith('/rpc/shared_planner_snapshot')) {
+      assert.equal(JSON.parse(options.body).w, secondWedding.id);
+      return Response.json(sharedSnapshot);
+    }
     if (archiveEntries && String(url).endsWith('/rpc/manage_archive')) {
       const body=JSON.parse(options.body);
       archiveRequests.push(body);
@@ -55,6 +59,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
     if(secondWedding && String(url).endsWith('/rpc/planner_access')){
       const access=await response.json();
       access.weddings.push(secondWedding);
+      if(sharedSnapshot) access.feature_permissions_ready=true;
       return Response.json(access);
     }
     if(secondWedding && String(url).endsWith('/rpc/budget_snapshot') && JSON.parse(options.body).w===secondWedding.id){
@@ -297,6 +302,23 @@ test('feedback flows render and save through the app; Forecast survives polling 
   URL.revokeObjectURL(exported);
   assert.match(secondCSV,/Second-only guest/);
   assert.doesNotMatch(secondCSV,/Alex Rivera/);
+  secondWedding.is_owner=false;
+  sharedSnapshot={
+    wedding:{id:secondWedding.id,name:secondWedding.name,pinterest_board_url:'https://www.pinterest.com/test/board/'},
+    permissions:{guests:'view',moodboard:'view'},members:[],
+    invitations:[{id:'shared-household',household_name:'Shared household',contact_email:'',phone:''}],
+    guests:[{id:'shared-guest',invitation_id:'shared-household',name:'Shared guest',rsvp:'pending'}]
+  };
+  await click('wedding-access');
+  await click('open-wedding',secondWedding.id);
+  assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"[\s\S]*Shared guest/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="(?:tab-budget|tab-seating|guest-rsvp)"/);
+  await click('tab-moodboard');
+  assert.match(el('main').innerHTML,/class="moodboard-frame"/);
+  sharedSnapshot={...sharedSnapshot,wedding:{id:secondWedding.id,name:secondWedding.name},permissions:{guests:'view',moodboard:'none'}};
+  poll.fn();await settle();
+  assert.doesNotMatch(el('main').innerHTML,/moodboard-frame|tab-moodboard|pinterest\.com/);
+  assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"/);
   await click('logout');
   assert.equal(document.title,'Our Big Day');
   assert.doesNotMatch(el('main').innerHTML,/Second wedding|Second-only guest/);
