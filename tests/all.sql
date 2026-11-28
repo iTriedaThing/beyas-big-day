@@ -34,3 +34,4 @@
 \ir ../supabase/migrations/20261126020841_delete_comparison_checklist.sql
 \ir comparison-access.sql
 \ir archive-access.sql
+\ir feature-permissions-access.sql
