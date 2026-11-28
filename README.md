@@ -47,6 +47,8 @@ end $$;
 
 **Adding deletable features.** Register the entity in `private.archive_types`, define its owned relationships in `private.archive_links` and install the corresponding active-row policies, foreign keys, and archive cleanup trigger in its migration. Extend the dependency view for the purge preview. Identify optional references and file cleanup explicitly. Use the existing versioned Delete RPC and confirmation UI. Add a local SQL regression for parent-only archive, restore, purge impact, and owner isolation. The archive suite also runs the migration against pre-existing alpha data.
 
+The [vendor photo upload migration](supabase/migrations/20261128153728_fix_vendor_photo_upload.sql) lets Storage check a new upload before the planner saves its attachment record. The upload policy is limited to the vendor photo bucket and the upload operation. Gallery downloads still require an active attachment.
+
 ## Local development
 
 ### Vendor and package comparisons
