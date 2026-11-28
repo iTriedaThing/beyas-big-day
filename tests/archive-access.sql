@@ -94,8 +94,33 @@ update public.expenses set preferred_quote_id=:'quote',booked_quote_id=:'quote',
 select pg_temp.assert(pg_temp.denied(format('select public.delete_record(%L,%L,1)','quotes',:'quote')),'booked quote protected');
 select gen_random_uuid() as photo \gset
 select :'w'||'/'||:'vendor'||'/'||:'photo'||'.png' as path \gset
-insert into storage.objects(bucket_id,name) values('vendor-photos',:'path');
+select format('insert into storage.objects(bucket_id,name) values(%L,%L) on conflict(bucket_id,name) do update set name=excluded.name returning id','vendor-photos',:'path') as upload \gset
+select set_config('storage.operation','storage.object.upload',true);
+select pg_temp.assert(pg_temp.denied(:'upload'),'archive policy rejects Storage upsert before fix');
+reset role;
+\ir ../supabase/migrations/20261128153728_fix_vendor_photo_upload.sql
+set local role authenticated;
+select set_config('request.jwt.claim.sub',:'helper',true);
+:upload \gset
+:upload \gset
+select set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+select pg_temp.assert(pg_temp.denied(:'upload'),'nonmembers cannot upload or retry another wedding photo');
+select set_config('request.jwt.claim.sub',:'helper',true);
+select set_config('storage.operation','storage.object.get_authenticated',true);
+select pg_temp.assert(not exists(select from storage.objects where name=:'path'),'unregistered file cannot be downloaded');
+select set_config('storage.operation','storage.object.list',true);
+select pg_temp.assert(not exists(select from storage.objects where name=:'path'),'unregistered file cannot be listed');
 insert into public.vendor_photos(id,wedding_id,vendor_id,storage_path) values(:'photo',:'w',:'vendor',:'path');
+select set_config('storage.operation','storage.object.get_authenticated',true);
+select pg_temp.assert(exists(select from storage.objects where name=:'path'),'registered picture is readable by a member');
+select public.delete_record('vendor_photos',:'photo',1);
+select pg_temp.assert(not exists(select from storage.objects where name=:'path'),'archived picture is no longer readable');
+select set_config('storage.operation','storage.object.upload',true);
+select pg_temp.assert(pg_temp.denied(:'upload'),'upload probe cannot overwrite an archived picture while its vendor is active');
+select set_config('storage.operation','',true);
+select set_config('request.jwt.claim.sub',:'owner',true);
+select e->>'token' as photo_token from jsonb_array_elements(private.archive_inventory(:'w')) e where e->>'record_id'=:'photo' \gset
+select public.manage_archive(:'w',:'photo_token','restore');
 insert into public.itinerary_items(wedding_id,title,start_time,vendor_id) values(:'w','Lunch','12:00',:'vendor');
 select public.create_comparison(:'w',gen_random_uuid(),'Caterers','[{"label":"Staffing"}]',:'vendor',:'quote') as comparison \gset
 select public.delete_record('comparison_lists',:'comparison',1);
@@ -105,6 +130,9 @@ select public.manage_archive(:'w',:'list_token','restore');
 select pg_temp.assert(exists(select from public.comparison_options),'checklist restore brings columns back');
 select public.delete_record('vendors',:'vendor',3);
 select pg_temp.assert(not exists(select from storage.objects),'hidden vendor picture inaccessible');
+select set_config('storage.operation','storage.object.upload',true);
+select pg_temp.assert(pg_temp.denied(:'upload'),'upload to an archived vendor remains forbidden');
+select set_config('storage.operation','',true);
 select e->>'token' as vendor_token from jsonb_array_elements(private.archive_inventory(:'w')) e where e->>'record_id'=:'vendor' \gset
 select public.manage_archive(:'w',:'vendor_token','preview') as impact \gset
 select pg_temp.assert(jsonb_array_length(:'impact'::jsonb->'picture_files')=1,'purge preview names stored files');
