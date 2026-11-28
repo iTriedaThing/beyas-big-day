@@ -15,7 +15,7 @@ insert into public.tasks(wedding_id,title,planning_window,archived) values(:'w',
 insert into public.categories(wedding_id,name) values(:'w','Old deletion') returning id as obsolete \gset
 select public.delete_record('categories',:'obsolete',1);
 reset role;
-\ir ../supabase/migrations/20261127001810_wedding_archive.sql
+\ir ../supabase/migrations/20261128152502_wedding_archive.sql
 update public.wedding_members set is_owner=true where user_id=:'owner';
 set local role authenticated;
 select pg_temp.assert(jsonb_array_length(private.archive_inventory(:'w'))=1,'existing archive survives, old deletions excluded');
