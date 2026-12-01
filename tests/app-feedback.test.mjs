@@ -39,13 +39,20 @@ test('feedback flows render and save through the app; Forecast survives polling 
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot;
-  const archiveRequests=[], grantRequests=[];
+  const archiveRequests=[], grantRequests=[], guestRequests=[];
   globalThis.fetch=async(url,options)=>{
     if (sharedSnapshot && String(url).endsWith('/rpc/feature_management')) {
       return Response.json({owner:false,members:[{user_id:'third-member',display_name:'Third member',grants:{moodboard:'view'}}]});
     }
     if (sharedSnapshot && String(url).endsWith('/rpc/update_feature_grant')) {
       grantRequests.push(JSON.parse(options.body));
+      return Response.json(null);
+    }
+    if (sharedSnapshot && String(url).endsWith('/rpc/save_guest_record')) {
+      const body=JSON.parse(options.body);
+      guestRequests.push(body);
+      sharedSnapshot.guests=sharedSnapshot.guests.map(guest=>guest.id===body.record_id
+        ? {...guest,...body.changes,version:guest.version+1} : guest);
       return Response.json(null);
     }
     if (sharedSnapshot && String(url).endsWith('/rpc/shared_planner_snapshot')) {
@@ -90,7 +97,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   el('login').values={email:'example@example.invalid',password:'mock-only'};
   await el('login').onsubmit({preventDefault(){},currentTarget:el('login')});await settle();
   let focusedAction;
-  const click=async(action,id='')=>{const target={dataset:{action,id},disabled:false,isConnected:true,focus(){focusedAction=action;}};await listeners.get('click')({preventDefault(){},target:{closest:()=>target}});await settle();};
+  const click=async(action,id='',value)=>{const target={dataset:{action,id,value},disabled:false,isConnected:true,focus(){focusedAction=action;}};await listeners.get('click')({preventDefault(){},target:{closest:()=>target}});await settle();};
   const submit=async (values,expectedError=/^$/)=>{el('edit-form').values=values;await el('edit-form').onsubmit({preventDefault(){},currentTarget:el('edit-form')});await settle();assert.match(el('form-error').textContent,expectedError);};
   await click('task-new');
   assert.equal(el('editor').open,true);
@@ -317,12 +324,18 @@ test('feedback flows render and save through the app; Forecast survives polling 
     wedding:{id:secondWedding.id,name:secondWedding.name,pinterest_board_url:'https://www.pinterest.com/test/board/'},
     permissions:{guests:'view',moodboard:'view'},members:[],
     invitations:[{id:'shared-household',household_name:'Shared household',contact_email:'',phone:''}],
-    guests:[{id:'shared-guest',invitation_id:'shared-household',name:'Shared guest',rsvp:'pending'}]
+    guests:[{id:'shared-guest',invitation_id:'shared-household',name:'Shared guest',rsvp:'pending',version:1}]
   };
   await click('wedding-access');
   await click('open-wedding',secondWedding.id);
   assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"[\s\S]*Shared guest/);
   assert.doesNotMatch(el('main').innerHTML,/data-action="(?:tab-budget|tab-seating|guest-rsvp)"/);
+  sharedSnapshot.permissions.guests='edit';
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/data-action="guest-rsvp"/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="(?:guest-delete|settings)"/);
+  await click('guest-rsvp','shared-guest','yes');
+  assert.deepEqual(guestRequests,[{w:secondWedding.id,kind:'guests',record_id:'shared-guest',expected:1,changes:{rsvp:'yes'}}]);
   await click('tab-moodboard');
   assert.match(el('main').innerHTML,/class="moodboard-frame"/);
   assert.doesNotMatch(el('main').innerHTML,/moodboard-edit|moodboard-remove/);

@@ -158,7 +158,7 @@ select pg_temp.assert(public.feature_management(:'wedding') @> jsonb_build_objec
   jsonb_build_array(jsonb_build_object('user_id',:'invitee','grants',jsonb_build_object('moodboard','edit')))),
   'owner can inspect and update current grants');
 select pg_temp.assert_denied(format('select public.update_feature_grant(%L,%L,%L,%L)',
-  :'wedding',:'invitee','guests','edit'));
+  :'wedding',:'invitee','archive','edit'));
 select set_config('request.jwt.claim.sub', :'invitee', true);
 select (public.shared_planner_snapshot(:'wedding')->'wedding'->>'board_version')::int as board_version \gset
 select public.save_shared_board(:'wedding',:'board_version','https://www.pinterest.com/test/replacement/');
@@ -190,5 +190,58 @@ select public.update_feature_grant(:'wedding',:'guest_viewer','moodboard','none'
 select set_config('request.jwt.claim.sub', :'guest_viewer', true);
 select pg_temp.assert_denied(format('select public.save_shared_board(%L,%L,%L)',
   :'wedding',:'board_version','https://www.pinterest.com/test/replacement/'));
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'invitee','guests','manage');
+reset role;
+insert into public.seating_units(wedding_id,event,label,shape,capacity,position)
+values(:'wedding','reception','Table 1','round',4,1) returning id as seat_unit \gset
+insert into public.seating_placements(wedding_id,event,unit_id,guest_id)
+values(:'wedding','reception',:'seat_unit',:'guest');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','guests','edit');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select public.save_guest_record(:'wedding','guests',:'guest',1,'{"rsvp":"yes","dietary_flags":["vegan"]}');
+select public.save_guest_record(:'wedding','guests',:'guest',1,'{"rsvp":"yes","dietary_flags":["vegan"]}');
+select public.save_guest_record(:'wedding','guests',:'guest',2,'{"dietary_flags":[]}');
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding')->'guests'->0->'dietary_flags' = '[]',
+  'guest editing retries safely and can remove dietary flags');
+select pg_temp.assert_denied(format('select public.save_guest_record(%L,%L,%L,3,%L)',
+  :'wedding','guests',:'guest','{"rsvp":"no"}'));
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,3)','guests',:'guest'));
+select gen_random_uuid() as new_guest, gen_random_uuid() as new_household, gen_random_uuid() as import_id \gset
+select public.create_shared_household(
+  jsonb_build_object('id',:'new_household','wedding_id',:'wedding','household_name','Added household'),
+  jsonb_build_array(jsonb_build_object('id',:'new_guest','name','Added guest')));
+select public.save_guest_record(:'wedding','invitations',:'new_household',1,'{"phone":"555-0100"}');
+select public.import_guest_csv(:'wedding',:'import_id',
+  '[{"line":2,"household":"Imported household","people":[{"line":2,"name":"Imported guest","companion":false,"rsvp":"pending"}]}]');
+select pg_temp.assert(jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'guests')=3,
+  'guest editor can create a household and import a CSV');
+
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','guests','delete');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,3)','guests',:'guest'));
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,1)','invitations',:'household'));
+select public.delete_record('guests',:'new_guest',1);
+select pg_temp.assert(jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'guests')=2,
+  'guest Delete can archive an eligible guest without Archive access');
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+select pg_temp.assert(exists(select from public.seating_placements where guest_id=:'guest')
+  and exists(select from public.guests where id=:'guest' and rsvp='yes'),
+  'denied guest changes preserve the RSVP and active placement');
+insert into public.menu_courses(wedding_id,name) values(:'wedding','Main') returning id as course \gset
+insert into public.guest_meals(wedding_id,guest_id,course_id) values(:'wedding',:'guest',:'course');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert_denied(format('select public.save_guest_record(%L,%L,%L,3,%L)',
+  :'wedding','guests',:'guest','{"rsvp":"pending"}'));
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','guests','none');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert_denied(format('select public.save_guest_record(%L,%L,%L,3,%L)',
+  :'wedding','guests',:'guest','{"name":"Unavailable"}'));
 reset role;
 rollback;

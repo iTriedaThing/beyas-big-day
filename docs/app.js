@@ -297,15 +297,16 @@ async function reload() {
     if (epoch !== sessionEpoch) return;
     if (!snapshot?.wedding) { resetPrivateUI(); $('#main').innerHTML = `<h1>Wedding access removed</h1>${btn('wedding-access','Weddings & invitations')}`; renderAccount(); return; }
     if (shared) {
-      const boardGrantChanged = data?.shared && data.permissions.moodboard !== snapshot.permissions.moodboard;
-      if (boardGrantChanged && dialog.open) {
+      const grantChanged = data?.shared && Object.keys(snapshot.permissions)
+        .some(feature=>data.permissions[feature] !== snapshot.permissions[feature]);
+      if (grantChanged && dialog.open) {
         dialog.close();
         $('#edit-form').onsubmit = null;
         $('#fields').replaceChildren();
         $('#dialog-title').textContent = '';
         $('#form-error').textContent = '';
       }
-      data = {...snapshot,shared:true,planner_ready:true,feedback_ready:true,archive_ready:true};
+      data = {...snapshot,shared:true,planner_ready:true,feedback_ready:true,archive_ready:true,guest_import_ready:true};
       render();
       return;
     }
@@ -342,11 +343,11 @@ function isSharedWedding() {
 function canViewSharedFeature(feature) {
   return ['view','edit','delete','manage'].includes(data.permissions[feature]);
 }
-function canEditSharedBoard() {
-  return ['edit','delete','manage'].includes(data.permissions.moodboard);
+function canEditSharedFeature(feature) {
+  return ['edit','delete','manage'].includes(data.permissions[feature]);
 }
-function canRemoveSharedBoard() {
-  return ['delete','manage'].includes(data.permissions.moodboard);
+function canDeleteSharedFeature(feature) {
+  return ['delete','manage'].includes(data.permissions[feature]);
 }
 function renderSharedWedding() {
   const sections = sharedFeatures.filter(([feature])=>canViewSharedFeature(feature));
@@ -355,11 +356,11 @@ function renderSharedWedding() {
   renderAccount();
   document.title = data.wedding.name+' · Our Big Day';
   $('#main').innerHTML = `<section class="intro"><h1>${esc(data.wedding.name)}</h1></section>
-    <div class="section-head utility-bar">${btn('refresh','Refresh')}</div>
+    <div class="section-head utility-bar"><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}</div></div>
     ${sections.length ? `<nav class="planner-nav" aria-label="Planner sections">${sections.map(([feature,label])=>
       `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
-    ${tab==='guests' ? renderGuests(data,guestFilters,{readOnly:true})
-      : tab==='moodboard' ? renderMoodboard(data,{readOnly:!canEditSharedBoard(),canRemove:canRemoveSharedBoard()})
+    ${tab==='guests' ? renderGuests(data,guestFilters,{readOnly:!canEditSharedFeature('guests'),canDelete:canDeleteSharedFeature('guests')})
+      : tab==='moodboard' ? renderMoodboard(data,{readOnly:!canEditSharedFeature('moodboard'),canRemove:canDeleteSharedFeature('moodboard')})
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
   const nextBoard = $('.moodboard-frame');
   if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
@@ -572,9 +573,10 @@ function householdForm(id) {
   openForm(household?'Edit household':'Invite your people',fields,async f=>{
     const record={household_name:f.household_name.trim(),contact_email:f.contact_email.trim(),phone:f.phone.trim(),mailing_address:f.mailing_address,
       save_the_date_sent_on:f.save_the_date_sent_on||null,invitation_sent_on:f.invitation_sent_on||null,notes:f.notes};
-    if(household)return update('invitations',household,record);
+    if(household)return saveGuestRecord('invitations',household,record);
     const guests=householdGuests(f.guest_names,Number(f.unnamed_count)).map(g=>({...g,id:crypto.randomUUID(),...(data.feedback_ready?{invited_by:f.invited_by||null}:{})}));
-    return operation('rpc/create_household',{i:{...record,id:householdId,wedding_id:weddingId},g:guests});
+    return operation(data.shared?'rpc/create_shared_household':'rpc/create_household',
+      {i:{...record,id:householdId,wedding_id:weddingId},g:guests});
   });
   $('#f-mailing_address').maxLength=1000;
 }
@@ -598,9 +600,15 @@ function guestForm(id,invitationId) {
       if(!name&&!is_companion)throw new Error('Enter a name or mark this guest as an unnamed companion.');
       const record={...(data.menu_ready&&!data.seating_ready?{meal_table:f.meal_table.trim()}:{}),...(data.feedback_ready?{invited_by:f.invited_by||null}:{}),invitation_id:f.invitation_id,name,is_companion,rsvp:f.rsvp,tag:f.tag,gift_received:f.gift_received==='on',
         dietary_flags:DIETARY_FLAGS.filter(([key])=>f[`diet_${key}`]==='on').map(([key])=>key),dietary_notes:f.dietary_notes,caterer_confirmation:f.caterer_confirmation};
-      return guest?update('guests',guest,record):insert('guests',record);
+      return saveGuestRecord('guests',guest,record);
     });
   $('#f-dietary_notes').maxLength=2000;$('#f-caterer_confirmation').maxLength=2000;
+}
+function saveGuestRecord(table,record,changes) {
+  if (!data.shared) return record ? update(table,record,changes) : insert(table,changes);
+  return operation('rpc/save_guest_record',{
+    w:weddingId,kind:table,record_id:record?.id||crypto.randomUUID(),expected:record?.version??null,changes
+  });
 }
 function taskForm(id) {
   if(!requirePlanner())return;
@@ -623,7 +631,7 @@ async function seedTasks() {
 }
 async function changePlannerRecord(table,id,fields) {
   const record=data[table].find(r=>r.id===id);if(!record)throw new Error('This record changed. Refresh and try again.');
-  await update(table,record,fields);await reload();
+  await (data.shared ? saveGuestRecord(table,record,fields) : update(table,record,fields));await reload();
 }
 function importGuests() {
   if (!data.guest_import_ready) throw new Error('The guest import database update is required.');
@@ -1123,11 +1131,13 @@ const actions = {
 document.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]'); if (!target) return;
   const action = target.dataset.action;
-  if (data?.shared && !['wedding-access','refresh','logout','back-to-top'].includes(action)
+  if (data?.shared && !['wedding-access','refresh','logout','back-to-top','retry'].includes(action)
       && !(canViewSharedFeature('guests') && ['tab-guests','guests-export'].includes(action))
+      && !(canEditSharedFeature('guests') && ['household-new','household-edit','guest-new','guest-edit','guest-rsvp','guests-import'].includes(action))
+      && !(canDeleteSharedFeature('guests') && ['household-delete','guest-delete'].includes(action))
       && !(canViewSharedFeature('moodboard') && ['tab-moodboard','moodboard-refresh'].includes(action))
-      && !(action==='moodboard-edit' && canEditSharedBoard())
-      && !(action==='moodboard-remove' && canRemoveSharedBoard())) return;
+      && !(action==='moodboard-edit' && canEditSharedFeature('moodboard'))
+      && !(action==='moodboard-remove' && canDeleteSharedFeature('moodboard'))) return;
   const wasOpen = dialog.open;
   event.preventDefault(); target.disabled=true;
   try {
