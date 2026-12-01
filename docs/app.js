@@ -62,7 +62,8 @@ const plannerSections = {
   seating: {label:'Seating chart', render:() => renderSeating(data,seatingEvent,seatingUnit)}
 };
 const vendorComparison = setupComparison({
-  getData:() => data, openForm, insert, update, operation, reload,
+  getData:() => data, openForm, insert:(table,fields)=>savePlanningRecord(table,null,fields),
+  update:savePlanningRecord, operation, reload,
   deleteCriterion:id => deleteForm('comparison_criteria',id),
   deleteChecklist:id => deleteForm('comparison_lists',id),
   show:() => { tab='vendors'; render(); },
@@ -299,6 +300,8 @@ async function reload() {
     if (shared) {
       const grantChanged = data?.shared && Object.keys(snapshot.permissions)
         .some(feature=>data.permissions[feature] !== snapshot.permissions[feature]);
+      if (data?.shared && data.permissions.vendors !== snapshot.permissions.vendors) vendorComparison.reset();
+      const restoreComparison = vendorComparison.open && rememberComparisonViewport();
       if (grantChanged && dialog.open) {
         dialog.close();
         $('#edit-form').onsubmit = null;
@@ -308,7 +311,8 @@ async function reload() {
       }
       data = {
         guests:[],invitations:[],tasks:[],events:[],itinerary_items:[],vendors:[],expenses:[],
-        categories:[],quotes:[],payments:[],installments:[],amendments:[],...snapshot,shared:true,
+        categories:[],quotes:[],payments:[],installments:[],amendments:[],vendor_photos:[],
+        comparison_lists:[],comparison_criteria:[],comparison_options:[],comparison_answers:[],...snapshot,shared:true,
         seating_ready:Array.isArray(snapshot.seating_units),menu_ready:Array.isArray(snapshot.menu_courses),
         planner_ready:true,feedback_ready:true,archive_ready:true,guest_import_ready:true,itinerary_ready:true
       };
@@ -319,8 +323,11 @@ async function reload() {
         if (!data.expenses.some(expense=>expense.id===selectedExpense)) selectedExpense='';
         totals = summarize(data);
       } else totals = null;
+      if (menuFilters.vendor && !data.vendors.some(vendor=>vendor.id===menuFilters.vendor)) menuFilters.vendor='';
       menuPhotos.retain(new Set((data.menu_options||[]).map(dish=>dish.photo_path)));
+      vendorPhotoCache.retain(new Set(data.vendor_photos.map(photo=>photo.storage_path)));
       render();
+      if (restoreComparison) restoreComparison();
       if (data.archive_files_pending) void cleanupArchiveFiles();
       return;
     }
@@ -366,6 +373,9 @@ function canDeleteSharedFeature(feature) {
 const canEditBudget = () => !data.shared || canEditSharedFeature('budget');
 const canDeleteBudget = () => !data.shared || canDeleteSharedFeature('budget');
 const canSeeVendors = () => !data.shared || canViewSharedFeature('vendors');
+const canEditVendors = () => !data.shared || canEditSharedFeature('vendors');
+const canDeleteVendors = () => !data.shared || canDeleteSharedFeature('vendors');
+const canSeeBudget = () => !data.shared || canViewSharedFeature('budget');
 function visibleMenuEstimate() {
   if (data.shared && !canViewSharedFeature('guests')
       && data.menu_options.some(dish=>dish.selected && dish.pricing_basis==='per_choice')) return null;
@@ -388,6 +398,7 @@ function renderSharedWedding() {
     ${sections.length ? `<nav class="planner-nav" aria-label="Planner sections">${sections.map(([feature,label])=>
       `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
     ${tab==='budget' ? renderBudget()
+      : tab==='vendors' ? renderVendors()
       : tab==='guests' ? renderGuests(data,guestFilters,{readOnly,canDelete,canEditSeating:canEditSharedFeature('seating'),canEditMenu:canEditSharedFeature('menu')})
       : tab==='planning' ? renderPlanning(data,taskFilter,today(),{readOnly,canDelete})
       : tab==='schedule' ? renderSchedule(data,today(),scheduleFilter,{readOnly,canDelete,canEditTask:canEditSharedFeature('planning'),canRecordPayment:canEditSharedFeature('budget')})
@@ -402,6 +413,7 @@ function renderSharedWedding() {
   const nextBoard = $('.moodboard-frame');
   if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
   if (tab==='menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
+  if (tab==='vendors') void displayPhotos(data.vendor_photos,'storage_path','data-photo',vendorPhotoCache);
   updateBackToTop();
 }
 function render() {
@@ -484,27 +496,28 @@ function expenseTable(rows) {
 }
 function renderQuote(q, expense) {
   const vendor = data.vendors.find(v => v.id === q.vendor_id);
-  const booked = q.id === expense.booked_quote_id;
-  return `<article class="quote ${q.id === expense.preferred_quote_id ? 'preferred' : ''}">
+  const booked = q.id === expense?.booked_quote_id;
+  const preferred = q.id === expense?.preferred_quote_id;
+  return `<article class="quote ${preferred ? 'preferred' : ''}">
     <h3>${esc(q.package_name)}</h3><p>${esc(vendorName(q.vendor_id))}</p><p class="muted">${esc([vendor?.contact_name,vendor?.email,vendor?.phone].filter(Boolean).join(' · '))} ${websiteLink(vendor?.website||'')}</p>
     <p class="amount">${fmt(quoteTotal(q))}</p>
     <small>${quotePriceBasis(q,data.wedding.currency)}</small>
     <p>${esc(q.details)}</p><p>Rating: ${q.rating ? `${q.rating}/5` : 'Not rated'}</p><p>${esc(q.notes)}</p>
     ${booked ? '<p class="badge">BOOKED · preserved offer</p>' : `
-      ${q.id === expense.preferred_quote_id ? '<p class="badge">PREFERRED</p>' : ''}
-      <div class="actions">${btn('quote-edit', 'Edit quote', q.id)}
-      ${expense.agreed_cents === null ? btn('prefer', 'Prefer this quote', q.id) + btn('book-quote', 'Book this package', q.id) : ''}</div>`}
+      ${preferred ? '<p class="badge">PREFERRED</p>' : ''}
+      <div class="actions">${canEditVendors()?btn('quote-edit', 'Edit quote', q.id):''}
+      ${expense?.agreed_cents===null&&canEditVendors()&&canEditBudget()?btn('prefer','Prefer this quote',q.id)+btn('book-quote','Book this package',q.id):''}</div>`}
   ${data.comparison_ready?btn('compare-quote','Compare package',q.id):''}
-  ${data.feedback_ready&&!booked?btn('quote-delete','Delete quote',q.id):''}</article>`;
+  ${data.feedback_ready&&canDeleteVendors()&&!booked?btn('quote-delete','Delete quote',q.id):''}</article>`;
 }
 function renderExpense(id) {
   const e = data.expenses.find(e => e.id === id); if (!e) return '';
   const quotes = data.quotes.filter(q => q.expense_id === id);
-  return `<section class="panel" id="expense-detail"><div class="section-head"><h2>${esc(e.title)}</h2><div class="actions">${canEditBudget()?btn('expense-edit', 'Edit expense', id)+(e.agreed_cents!==null?btn('amend','Amend agreement',id)+(data.feedback_ready?btn('unbook','Unbook agreement',id):'')+btn('installment-new','Add installment',id):btn('book','Book expense',id)):''}${!data.shared?btn('quote-new','Add quote',id):''}</div></div><p>${esc(e.notes)}</p>
+  return `<section class="panel" id="expense-detail"><div class="section-head"><h2>${esc(e.title)}</h2><div class="actions">${canEditBudget()?btn('expense-edit', 'Edit expense', id)+(e.agreed_cents!==null?btn('amend','Amend agreement',id)+(data.feedback_ready?btn('unbook','Unbook agreement',id):'')+btn('installment-new','Add installment',id):btn('book','Book expense',id)):''}${canEditVendors()?btn('quote-new','Add quote',id):''}</div></div><p>${esc(e.notes)}</p>
     ${e.menu_linked?`<p class="good">Linked menu estimate: <strong>${fmt(e.menu_estimate_cents)}</strong>. ${e.agreed_cents!==null?'The booked agreement remains the Forecast.':'The menu supplies Forecast while linked, ahead of quotes or the budgeted amount.'} ${btn('tab-menu','Review menu')}</p>`:''}
     ${e.agreed_cents !== null ? `<p>Agreed price: <strong>${fmt(e.agreed_cents)}</strong>. Quote and menu edits do not change this agreement.</p>` : canSeeVendors()?`<p class="muted">Compare offers below. ${e.menu_linked?'Unlink the menu to use the preferred quote or budgeted amount in Forecast.':'Prefer one to use its total in the forecast.'}</p>`:''}
     ${canSeeVendors()?`<div class="quote-grid">${quotes.map(q => renderQuote(q,e)).join('') || '<p class="empty">No quotes yet. Add offers for this job to compare packages side by side.</p>'}</div>`:''}
-    ${!data.shared && e.agreed_cents === null && e.preferred_quote_id ? btn('clear-preferred',e.menu_linked?'Clear preferred quote (menu stays linked)':'Use budgeted amount instead', e.id) : ''}
+    ${canEditBudget()&&canEditVendors()&&e.agreed_cents===null&&e.preferred_quote_id?btn('clear-preferred',e.menu_linked?'Clear preferred quote (menu stays linked)':'Use budgeted amount instead',e.id):''}
     ${data.amendments.filter(a => a.expense_id === id).map(a => `<p><small>Amendment ${esc(a.created_at.slice(0,10))} · ${fmt(a.previous_cents)} → ${a.agreed_cents===null?'Unbooked':fmt(a.agreed_cents)} · ${esc(a.reason)} · ${esc(memberName(a.entered_by))}</small></p>`).join('')}
     <p class="muted">Installment schedule: ${fmt(data.installments.filter(i => i.expense_id === id).reduce((s,i) => s+i.amount_cents,0))} · Agreed: ${fmt(e.agreed_cents)}. Unlinked payments need reconciliation against the schedule.</p></section>`;
 }
@@ -523,11 +536,29 @@ function renderVendorTours(tours) {
 }
 function renderVendors() {
   if (data.comparison_ready && vendorComparison.open) return vendorComparison.render();
-  const tours = data.feedback_ready ? upcomingVendorTours(data.events,today()) : [];
-  return `<section class="panel"><div class="section-head"><h2>Your vendors</h2><div class="actions">${data.comparison_ready?btn('compare-home','Compare vendors'):''}${btn('vendor-new','Add vendor','','')}</div></div><p class="muted">Contact details live here. Bookings and balances come from the same expenses as your budget.</p>${[...data.vendors].sort((a,b)=>(b.rating||0)-(a.rating||0)||a.name.localeCompare(b.name)).map(v => {
-    const rows = totals.rows.filter(e => e.vendor_id === v.id && e.agreed_cents !== null);
-    return `<article class="panel"><div class="section-head"><h3>${esc(v.name)}</h3><div class="actions">${data.comparison_ready?btn('compare-vendor','Compare',v.id):''}${btn('vendor-edit','Edit details',v.id)}${data.feedback_ready?btn('photo-new','Attach picture',v.id)+btn('event-vendor','Schedule visit',v.id)+btn('vendor-delete','Delete',v.id):''}</div></div><p>${esc(v.contact_name)} · ${esc(v.email)} · ${esc(v.phone)}</p><p class="vendor-website">${websiteLink(v.website)}</p><p>${esc(v.vendor_kind==='venue'?'Venue':'Vendor')} · ${v.rating?`${v.rating}/5 overall rating`:'Not rated yet'}</p>${data.feedback_ready?renderVendorTours(tours.filter(tour=>tour.vendor_id===v.id)): ''}${v.next_step?`<p><strong>Next step</strong> · ${esc(v.next_step)}</p>`:''}${vendorPhotos(v.id)}<p>${esc(v.notes)}</p>${data.menu_ready?`<p>${data.menu_options.filter(o=>o.vendor_id===v.id).length} menu dishes ${btn('menu-vendor-open','View dishes',v.id)}</p>`:''}${rows.length ? expenseTable(rows) : '<p class="muted">No booked expenses yet.</p>'}</article>`;
-  }).join('') || '<p class="empty">Add vendor contacts, then add packages to an expense to compare quotes.</p>'}</section><section class="panel"><h2>Compare offers by expense</h2>${expenseTable(totals.rows)}</section>${selectedExpense ? renderExpense(selectedExpense) : ''}`;
+  const seeSchedule = data.feedback_ready && (!data.shared || canViewSharedFeature('schedule'));
+  const canSchedule = data.feedback_ready && (!data.shared || canEditSharedFeature('schedule'));
+  const tours = seeSchedule ? upcomingVendorTours(data.events,today()) : [];
+  const budget = canSeeBudget();
+  return `<section class="panel"><div class="section-head"><h2>Your vendors</h2><div class="actions">${data.comparison_ready?btn('compare-home','Compare vendors'):''}${canEditVendors()?btn('vendor-new','Add vendor','',''):''}</div></div>
+    ${[...data.vendors].sort((a,b)=>(b.rating||0)-(a.rating||0)||a.name.localeCompare(b.name)).map(v => {
+      const rows = budget ? totals.rows.filter(e=>e.vendor_id===v.id&&e.agreed_cents!==null) : [];
+      const quotes = data.shared ? data.quotes.filter(q=>q.vendor_id===v.id) : [];
+      return `<article class="panel"><div class="section-head"><h3>${esc(v.name)}</h3><div class="actions">
+        ${data.comparison_ready?btn('compare-vendor','Compare',v.id):''}
+        ${canEditVendors()?btn('vendor-edit','Edit details',v.id)+(data.feedback_ready?btn('photo-new','Attach picture',v.id):''):''}
+        ${data.shared&&budget&&canEditVendors()&&data.expenses.length?btn('vendor-quote-new','Add quote',v.id):''}
+        ${canSchedule?btn('event-vendor','Schedule visit',v.id):''}
+        ${data.feedback_ready&&canDeleteVendors()?btn('vendor-delete','Delete',v.id):''}</div></div>
+        <p>${esc([v.contact_name,v.email,v.phone].filter(Boolean).join(' · '))}</p><p class="vendor-website">${websiteLink(v.website)}</p>
+        <p>${esc(v.vendor_kind==='venue'?'Venue':'Vendor')} · ${v.rating?`${v.rating}/5 overall rating`:'Not rated yet'}</p>
+        ${seeSchedule?renderVendorTours(tours.filter(tour=>tour.vendor_id===v.id)):''}
+        ${v.next_step?`<p><strong>Next step</strong> · ${esc(v.next_step)}</p>`:''}${vendorPhotos(v.id)}<p>${esc(v.notes)}</p>
+        ${data.menu_ready?`<p>${data.menu_options.filter(o=>o.vendor_id===v.id).length} menu dishes ${btn('menu-vendor-open','View dishes',v.id)}</p>`:''}
+        ${quotes.length?`<div class="quote-grid">${quotes.map(q=>renderQuote(q,budget?data.expenses.find(e=>e.id===q.expense_id):undefined)).join('')}</div>`:''}
+        ${budget?(rows.length?expenseTable(rows):'<p class="muted">No booked expenses yet.</p>'):''}</article>`;
+    }).join('')||'<p class="empty">No vendors yet.</p>'}</section>
+    ${budget?`<section class="panel"><h2>Compare offers by expense</h2>${expenseTable(totals.rows)}</section>${selectedExpense?renderExpense(selectedExpense):''}`:''}`;
 }
 function openForm(title, fields, save, submitLabel='Save') {
   const epoch = sessionEpoch;
@@ -742,7 +773,7 @@ function categoryForm(id) {
 function vendorForm(id, guided = false) {
   const v = data.vendors.find(v => v.id === id);
   if (id && guided && !v) throw new Error('This vendor is no longer available. Refresh Aisle to choose another.');
-  const nextStep = aisleReady(data.wedding) ? input('next_step',guided?'What will you do next?':'Next step (optional)',v?.next_step||'','text',`maxlength="500" placeholder="Ask for a quote" ${guided?'required':''}`) : '';
+  const nextStep = data.shared||aisleReady(data.wedding) ? input('next_step',guided?'What will you do next?':'Next step (optional)',v?.next_step||'','text',`maxlength="500" placeholder="Ask for a quote" ${guided?'required':''}`) : '';
   openForm(guided && v ? 'Record a vendor follow-up' : v ? 'Edit vendor' : 'Add vendor',
     input('name','Vendor name',v?.name || '','text','required maxlength="120"')
     + nextStep + input('contact_name','Contact person',v?.contact_name)
@@ -753,7 +784,7 @@ function vendorForm(id, guided = false) {
       const record={...f,...(data.feedback_ready?{rating:f.rating?Number(f.rating):null}:{})};
       if ('next_step' in f) record.next_step=f.next_step.trim() || null;
       if (guided && !record.next_step) throw new Error('Enter what you’ll do next with this vendor.');
-      return v ? update('vendors',v,record) : insert('vendors',record);
+      return savePlanningRecord('vendors',v,record);
     });
 }
 function expenseForm(id) {
@@ -790,12 +821,13 @@ function expenseForm(id) {
     $('#f-paid_on').required = mode === 'paid';
   };
 }
-function quoteForm(id, expenseId) {
+function quoteForm(id, expenseId, vendorId) {
   if (!data.vendors.length) { notify('Add a vendor contact first, then add its quote.'); vendorForm(); return; }
   const q = data.quotes.find(q => q.id === id);
-  openForm(q ? 'Edit quote' : 'Add a package quote',input('package_name','Package name',q?.package_name || '','text','required maxlength="160"') + select('vendor_id','Vendor',opts(data.vendors),q?.vendor_id || data.vendors[0].id) + select('pricing_basis','Pricing basis',[['fixed','Fixed package'],['per_person','Per guest']],q?.pricing_basis || 'fixed') + amount('unit','Package price / price per guest',q?.unit_cents ?? null,true) + input('headcount','Planning headcount for per-guest offers',q?.headcount || data.wedding.planning_headcount || 1,'number','min="1" max="100000" required') + area('details','What’s included',q?.details) + select('rating','Your rating',[['','Not rated'],...['1','2','3','4','5'].map(r => [r,`${r}/5`])],String(q?.rating || '')) + area('notes','Notes',q?.notes), f => {
+  if (!q && (!canSeeBudget() || !data.expenses.length)) throw new Error('Choose a visible Budget expense for the quote.');
+  openForm(q ? 'Edit quote' : 'Add a package quote',input('package_name','Package name',q?.package_name || '','text','required maxlength="160"') + (!q&&!expenseId?select('expense_id','Budget expense',opts(data.expenses,'title'),data.expenses[0].id):'') + select('vendor_id','Vendor',opts(data.vendors),q?.vendor_id || vendorId || data.vendors[0].id) + select('pricing_basis','Pricing basis',[['fixed','Fixed package'],['per_person','Per guest']],q?.pricing_basis || 'fixed') + amount('unit','Package price / price per guest',q?.unit_cents ?? null,true) + input('headcount','Planning headcount for per-guest offers',q?.headcount || data.wedding.planning_headcount || 1,'number','min="1" max="100000" required') + area('details','What’s included',q?.details) + select('rating','Your rating',[['','Not rated'],...['1','2','3','4','5'].map(r => [r,`${r}/5`])],String(q?.rating || '')) + area('notes','Notes',q?.notes), f => {
     const fields = {package_name:f.package_name.trim(),pricing_basis:f.pricing_basis,unit_cents:cents(f.unit),headcount:Number(f.headcount),details:f.details,rating:f.rating ? Number(f.rating) : null,notes:f.notes};
-    return q ? update('quotes',q,fields) : insert('quotes',{...fields,vendor_id:f.vendor_id,expense_id:expenseId});
+    return savePlanningRecord('quotes',q,q?fields:{...fields,vendor_id:f.vendor_id,expense_id:expenseId||f.expense_id});
   });
   if (q) $('#f-vendor_id').disabled = true;
 }
@@ -1085,7 +1117,7 @@ function removeSharedBoard() {
     ()=>saveSharedBoard(wedding,''),'Remove board');
 }
 function vendorPhotos(id) {
-  return `<div class="vendor-photos">${data.vendor_photos.filter(p=>p.vendor_id===id).map(p=>`<figure><img data-photo="${esc(p.id)}" alt="${esc(p.caption||'Vendor or venue picture')}" loading="lazy"><figcaption>${esc(p.caption)} ${btn('photo-delete','Delete picture',p.id)}</figcaption><small data-photo-error="${esc(p.id)}"></small></figure>`).join('')}</div>`;
+  return `<div class="vendor-photos">${data.vendor_photos.filter(p=>p.vendor_id===id).map(p=>`<figure><img data-photo="${esc(p.id)}" alt="${esc(p.caption||'Vendor or venue picture')}" loading="lazy"><figcaption>${esc(p.caption)} ${canDeleteVendors()?btn('photo-delete','Delete picture',p.id):''}</figcaption><small data-photo-error="${esc(p.id)}"></small></figure>`).join('')}</div>`;
 }
 async function displayPhotos(records, pathField, attribute, cache) {
   await Promise.all(records.map(async record => {
@@ -1112,7 +1144,9 @@ function photoForm(vendorId) {
       if(epoch!==sessionEpoch)return;
       uploaded=true;$('#f-file').disabled=true;
     }
-    return insert('vendor_photos',{id,vendor_id:vendorId,storage_path:path,caption:f.caption});
+    if (!data.shared) return insert('vendor_photos',{id,vendor_id:vendorId,storage_path:path,caption:f.caption});
+    return operation('rpc/save_planning_record',{w:weddingId,kind:'vendor_photos',record_id:id,expected:null,
+      changes:{vendor_id:vendorId,storage_path:path,caption:f.caption}});
   });
 }
 function exportCSVs() {
@@ -1200,8 +1234,9 @@ const actions = {
   'expense-new': () => expenseForm(), 'expense-edit': expenseForm,
   'expense-open': id => {selectedExpense=id;render();$('#expense-detail').scrollIntoView({block:'start'});},
   'quote-new': id => quoteForm('',id), 'quote-edit': id => quoteForm(id),
-  prefer: async id => {const q=data.quotes.find(q => q.id===id);await update('expenses',data.expenses.find(e => e.id===q.expense_id),{preferred_quote_id:id});await reload();},
-  'clear-preferred': async id => {await update('expenses',data.expenses.find(e => e.id===id),{preferred_quote_id:null});await reload();},
+  'vendor-quote-new': id => quoteForm('','',id),
+  prefer: async id => {const q=data.quotes.find(q => q.id===id);await savePlanningRecord('expenses',data.expenses.find(e => e.id===q.expense_id),{preferred_quote_id:id});await reload();},
+  'clear-preferred': async id => {await savePlanningRecord('expenses',data.expenses.find(e => e.id===id),{preferred_quote_id:null});await reload();},
   book: id => bookForm(id), 'book-quote': id => {const q=data.quotes.find(q => q.id===id);bookForm(q.expense_id,id);}, amend: amendForm,
   'installment-new': id => installmentForm('',id), 'installment-edit': id => installmentForm(id),
   'payment-new': () => paymentForm(), 'payment-expense': id => paymentForm(id),
@@ -1244,6 +1279,16 @@ document.addEventListener('click', async event => {
       && !(canEditSharedFeature('budget') && ['category-new','category-edit','expense-new','expense-edit','book','amend','unbook',
         'installment-new','installment-edit','payment-new','payment-installment','payment-expense','payment-edit'].includes(action))
       && !(canDeleteSharedFeature('budget') && ['category-delete','expense-delete','installment-delete','payment-delete'].includes(action))
+      && !(canViewSharedFeature('vendors') && ['tab-vendors','compare-home','compare-close','compare-vendor','compare-quote',
+        'compare-list','compare-filter','compare-questions','compare-decisions'].includes(action))
+      && !(canEditSharedFeature('vendors') && ['vendor-new','vendor-edit','photo-new','quote-edit',
+        'compare-create','compare-add','compare-criterion','compare-answer','compare-remove'].includes(action))
+      && !(canDeleteSharedFeature('vendors') && ['vendor-delete','photo-delete','quote-delete','compare-delete','compare-criterion-delete'].includes(action))
+      && !(canViewSharedFeature('vendors') && canViewSharedFeature('budget') && action==='compare-expense')
+      && !(canEditSharedFeature('vendors') && canViewSharedFeature('budget') && ['quote-new','vendor-quote-new'].includes(action))
+      && !(canEditSharedFeature('vendors') && canEditSharedFeature('budget') && ['prefer','clear-preferred','book-quote'].includes(action))
+      && !(canViewSharedFeature('vendors') && canEditSharedFeature('schedule') && action==='event-vendor')
+      && !(canViewSharedFeature('vendors') && canViewSharedFeature('menu') && action==='menu-vendor-open')
       && !(action==='archive-files' && data.archive_files_pending)
       && !(canViewSharedFeature('moodboard') && ['tab-moodboard','moodboard-refresh'].includes(action))
       && !(action==='moodboard-edit' && canEditSharedFeature('moodboard'))

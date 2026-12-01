@@ -1,5 +1,4 @@
--- Run through tests/all.sql. Set vendor_permissions_contract=true to exercise
--- the acceptance cases for the upcoming Vendors & quotes implementation.
+-- Run through tests/all.sql on a disposable PostgreSQL database.
 \set ON_ERROR_STOP on
 begin;
 
@@ -101,7 +100,6 @@ select pg_temp.assert_denied(format('select public.shared_planner_snapshot(%L)',
 select pg_temp.assert_denied(format('select from storage.objects where name=%L',:'photo_path'));
 set local role authenticated;
 
-\if :{?vendor_permissions_contract}
 select set_config('request.jwt.claim.sub',:'owner',true);
 select public.update_feature_grant(:'w',:'viewer','schedule','none');
 select public.update_feature_grant(:'w',:'viewer','menu','none');
@@ -213,6 +211,25 @@ select pg_temp.assert_denied(format('select public.delete_record(%L,%L,2)','vend
 select public.delete_record('vendor_photos',:'staged_photo',1);
 select pg_temp.assert(not exists(select from storage.objects where name=:'staged_path'),
   'archiving a vendor photo removes its download access');
+select p->>'token' as photo_token
+from jsonb_array_elements(public.shared_planner_snapshot(:'w')->'archive_entries') p
+where p->>'kind'='vendor_photos' and p->>'label'='Editor upload' \gset
+select public.manage_archive(:'w',:'photo_token','preview') as photo_impact \gset
+select public.manage_archive(:'w',:'photo_token','purge',:'photo_impact');
+select pg_temp.assert(jsonb_array_length(public.pending_archive_files(:'w'))=1,
+  'Vendor and Archive Delete can read the pending vendor photo cleanup');
+select pg_temp.assert_denied(format('select public.save_planning_record(%L,%L,%L,null,%L)',
+  :'w','vendor_photos',:'staged_photo',
+  jsonb_build_object('vendor_id',:'vendor','storage_path',:'staged_path','caption','Pending cleanup')));
+select set_config('storage.operation','storage.object.upload',true);
+with changed as (
+  update storage.objects set name=name where bucket_id='vendor-photos' and name=:'staged_path' returning id
+)
+select pg_temp.assert(not exists(select from changed),'scoped upload cannot update a path pending cleanup');
+select set_config('storage.operation','',true);
+delete from storage.objects where bucket_id='vendor-photos' and name=:'staged_path';
+select pg_temp.assert(jsonb_array_length(public.pending_archive_files(:'w'))=0,
+  'scoped cleanup removes the file and clears the receipt');
 select public.delete_record('comparison_lists',:'new_list',1);
 select public.delete_record('vendors',:'standalone',1);
 select public.delete_record('vendors',:'itinerary_vendor',1);
@@ -226,7 +243,15 @@ select pg_temp.assert((select vendor_id=:'itinerary_vendor' from public.itinerar
   and exists(select from public.menu_options where id=:'dish')
   and exists(select from public.expenses where id=:'booked'),
   'denied vendor archive and purge preview leave dependent records intact');
+select public.update_feature_grant(:'w',:'viewer','itinerary','edit');
+select set_config('request.jwt.claim.sub',:'viewer',true);
+select public.manage_archive(:'w',:'itinerary_token','preview') as itinerary_impact \gset
+select public.manage_archive(:'w',:'itinerary_token','purge',:'itinerary_impact');
+select pg_temp.assert(exists(select from jsonb_array_elements(public.shared_planner_snapshot(:'w')->'itinerary_items') i
+  where i->>'id'=:'activity' and i->>'vendor_id' is null),
+  'purging a vendor with Itinerary Edit clears the link and keeps the activity');
 
+select set_config('request.jwt.claim.sub',:'owner',true);
 select public.update_feature_grant(:'w',:'viewer','vendors','manage');
 select set_config('request.jwt.claim.sub',:'viewer',true);
 select public.update_feature_grant(:'w',:'teammate','vendors','edit');
@@ -239,7 +264,6 @@ select pg_temp.assert_denied(format('select public.save_planning_record(%L,%L,%L
 select pg_temp.assert(not (public.shared_planner_snapshot(:'w') ? 'vendors')
   and not exists(select from storage.objects where name=:'photo_path'),
   'revocation removes snapshot, write and photo access for an existing session');
-\endif
 
 reset role;
 rollback;

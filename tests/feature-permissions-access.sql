@@ -158,7 +158,7 @@ select pg_temp.assert(public.feature_management(:'wedding') @> jsonb_build_objec
   jsonb_build_array(jsonb_build_object('user_id',:'invitee','grants',jsonb_build_object('moodboard','edit')))),
   'owner can inspect and update current grants');
 select pg_temp.assert_denied(format('select public.update_feature_grant(%L,%L,%L,%L)',
-  :'wedding',:'invitee','vendors','edit'));
+  :'wedding',:'co_owner','vendors','edit'));
 select set_config('request.jwt.claim.sub', :'invitee', true);
 select (public.shared_planner_snapshot(:'wedding')->'wedding'->>'board_version')::int as board_version \gset
 select public.save_shared_board(:'wedding',:'board_version','https://www.pinterest.com/test/replacement/');

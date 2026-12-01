@@ -411,7 +411,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   sharedSnapshot.permissions.budget='delete';
   poll.fn();await settle();
   assert.match(el('main').innerHTML,/data-action="expense-delete"/);
-  if (process.env.BIG_DAY_VENDOR_PERMISSIONS_CONTRACT==='1') {
+  await t.test('scoped Vendor cards and comparisons respect source grants',async()=>{
     const budgetSnapshot=sharedSnapshot;
     const venue={id:'venue',name:'Shared venue',contact_name:'Venue contact',notes:'Visible vendor notes',version:1};
     const quote={id:'shared-quote',vendor_id:venue.id,package_name:'Venue package',pricing_basis:'fixed',
@@ -436,7 +436,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
     await click('compare-home');
     assert.match(el('main').innerHTML,/Venue shortlist/);
     assert.doesNotMatch(el('main').innerHTML,/data-action="compare-create"/);
+    const writesBeforeOpening=planningRequests.length;
+    await click('compare-vendor',venue.id);
     await click('compare-list','shared-comparison');
+    assert.equal(planningRequests.length,writesBeforeOpening,'opening via a vendor shortcut cannot add a column for View');
     assert.match(el('main').innerHTML,/Accessibility[\s\S]*Ramps included/);
     assert.doesNotMatch(el('main').innerHTML,/data-action="(?:quote-edit|compare-expense|compare-add|compare-answer|compare-criterion|compare-remove|compare-delete)"/);
     await click('compare-close');
@@ -483,7 +486,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
     await refreshShared();
     assert.doesNotMatch(el('main').innerHTML,/tab-vendors|Venue shortlist|Ramps included/,
       'revocation clears the comparison view and navigation');
-  }
+  });
   secondWedding.can_manage_features=true;
   await click('wedding-access');
   await click('feature-management',secondWedding.id);

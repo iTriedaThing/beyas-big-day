@@ -121,6 +121,14 @@ language sql immutable set search_path = '' as $$
     when 'expenses' then 'budget'
     when 'installments' then 'budget'
     when 'payments' then 'budget'
+    when 'contract_amendments' then 'budget'
+    when 'vendors' then 'vendors'
+    when 'quotes' then 'vendors'
+    when 'vendor_photos' then 'vendors'
+    when 'comparison_lists' then 'vendors'
+    when 'comparison_criteria' then 'vendors'
+    when 'comparison_options' then 'vendors'
+    when 'comparison_answers' then 'vendors'
   end::private.wedding_feature;
 $$;
 revoke all on function private.scoped_record_feature(text) from public,anon,authenticated;
@@ -147,6 +155,43 @@ $$;
 revoke all on function private.budget_dependencies_allowed(uuid,text,uuid,private.feature_permission,boolean)
   from public,anon,authenticated;
 
+create function private.vendor_dependencies_allowed(w uuid, kind text, record_id uuid,
+  minimum private.feature_permission, purge boolean) returns boolean
+language sql stable set search_path='' as $$
+  with recursive independently_archived(kind,id) as (
+    select 'expenses',id::text from public.expenses where wedding_id=w and not is_active
+    union all select 'events',id::text from public.events where wedding_id=w and not is_active
+    union all select 'menu_options',id::text from public.menu_options where wedding_id=w and not is_active
+    union all select 'quotes',id::text from public.quotes where wedding_id=w and not is_active
+  ), affected(kind,id) as (
+    select kind,record_id::text
+    union select d.child,d.child_id from affected a
+      join private.archive_dependencies d on d.wedding_id=w and d.parent=a.kind and d.parent_id=a.id
+    where purge or not exists(select from independently_archived x where x.kind=d.child and x.id=d.child_id)
+  )
+  select not exists (
+    select from affected a where private.feature_permission_for(w,private.scoped_record_feature(a.kind)) < minimum
+  ) and (
+    private.feature_permission_for(w,'menu') >= 'edit' or not exists (
+      select from public.weddings wedding join affected a on a.kind='expenses' and a.id=wedding.menu_expense_id::text
+      where wedding.id=w
+    )
+  ) and (not purge or (
+    (private.feature_permission_for(w,'itinerary') >= 'edit' or not exists (
+      select from public.itinerary_items i join affected a on a.kind='vendors' and a.id=i.vendor_id::text where i.wedding_id=w
+    )) and
+    (private.feature_permission_for(w,'budget') >= 'edit' or not exists (
+      select from public.expenses e join affected a on a.kind='quotes' and a.id=e.preferred_quote_id::text
+      where e.wedding_id=w and not exists(select from affected x where x.kind='expenses' and x.id=e.id::text)
+    )) and
+    (private.feature_permission_for(w,'guests') >= 'view' or not exists (
+      select from public.guest_meals m join affected a on a.kind='guest_meals' and a.id=m.id::text where m.wedding_id=w
+    ))
+  ));
+$$;
+revoke all on function private.vendor_dependencies_allowed(uuid,text,uuid,private.feature_permission,boolean)
+  from public,anon,authenticated;
+
 -- Scoped Archive actions currently operate on records from the scoped cards.
 -- Guest and household actions also check dependent seats and choices.
 create function private.scoped_archive_allowed(entry private.archive_entries, minimum private.feature_permission)
@@ -160,6 +205,8 @@ returns boolean language sql stable set search_path = '' as $$
     and private.feature_permission_for(entry.wedding_id,private.scoped_record_feature(entry.kind)) >= minimum
     and (minimum='view' or entry.kind not in ('categories','expenses')
       or private.budget_dependencies_allowed(entry.wedding_id,entry.kind,entry.record_id,minimum,minimum='delete'))
+    and (minimum='view' or private.scoped_record_feature(entry.kind)<>'vendors'
+      or private.vendor_dependencies_allowed(entry.wedding_id,entry.kind,entry.record_id,minimum,minimum='delete'))
     and (minimum <> 'delete' or entry.kind <> 'seating_units'
       or private.feature_permission_for(entry.wedding_id,'guests') >= 'view'
       or not exists(select from private.held_seats h where h.wedding_id=entry.wedding_id and h.unit_id=entry.record_id))
@@ -245,11 +292,54 @@ language sql stable set search_path = '' as $$
       'previous_cents',a.previous_cents,'agreed_cents',a.agreed_cents,'reason',a.reason,'entered_by',a.entered_by,
       'created_at',a.created_at) order by a.created_at,a.id)
       from public.contract_amendments a join expenses e on e.id=a.expense_id where a.wedding_id=w),'[]')
-  ) || case when see_vendors then jsonb_build_object('quotes',
-    coalesce((select jsonb_agg(to_jsonb(q) - 'wedding_id' order by q.package_name,q.id) from active_quotes q),'[]'))
-    else '{}'::jsonb end;
+  );
 $$;
 revoke all on function private.scoped_budget_records(uuid,boolean,boolean) from public,anon,authenticated;
+
+create function private.scoped_vendor_records(w uuid, see_budget boolean) returns jsonb
+language sql stable set search_path='' as $$
+  with vendors as materialized (
+    select * from public.vendors where wedding_id=w and is_active
+  ), quotes as materialized (
+    select q.* from public.quotes q join vendors v on v.id=q.vendor_id
+    join public.expenses e on e.wedding_id=q.wedding_id and e.id=q.expense_id
+    join public.categories c on c.wedding_id=e.wedding_id and c.id=e.category_id
+    left join public.vendors ev on ev.wedding_id=e.wedding_id and ev.id=e.vendor_id
+    where q.wedding_id=w and q.is_active and e.is_active and c.is_active and (e.vendor_id is null or ev.is_active)
+  ), lists as materialized (
+    select * from public.comparison_lists where wedding_id=w and is_active
+  ), criteria as materialized (
+    select c.* from public.comparison_criteria c join lists l on l.id=c.list_id
+    where c.wedding_id=w and c.is_active and not c.removed
+  ), options as materialized (
+    select o.* from public.comparison_options o join lists l on l.id=o.list_id join vendors v on v.id=o.vendor_id
+    left join quotes q on q.id=o.quote_id where o.wedding_id=w and (o.quote_id is null or q.id is not null)
+  )
+  select jsonb_build_object(
+    'comparison_ready',true,
+    'vendors',coalesce((select jsonb_agg(jsonb_build_object('id',v.id,'name',v.name,'contact_name',v.contact_name,
+      'email',v.email,'phone',v.phone,'website',v.website,'notes',v.notes,'next_step',v.next_step,
+      'vendor_kind',v.vendor_kind,'rating',v.rating,'version',v.version) order by v.name,v.id) from vendors v),'[]'),
+    'quotes',coalesce((select jsonb_agg(jsonb_build_object('id',q.id,'vendor_id',q.vendor_id,'package_name',q.package_name,
+      'pricing_basis',q.pricing_basis,'unit_cents',q.unit_cents,'headcount',q.headcount,'details',q.details,
+      'rating',q.rating,'notes',q.notes,'version',q.version)
+      || case when see_budget then jsonb_build_object('expense_id',q.expense_id) else '{}'::jsonb end
+      order by q.package_name,q.id) from quotes q),'[]'),
+    'vendor_photos',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'vendor_id',p.vendor_id,
+      'storage_path',p.storage_path,'caption',p.caption,'version',p.version) order by p.id)
+      from public.vendor_photos p join vendors v on v.id=p.vendor_id where p.wedding_id=w and p.is_active),'[]'),
+    'comparison_lists',coalesce((select jsonb_agg(jsonb_build_object('id',l.id,'name',l.name,'version',l.version) order by l.name,l.id) from lists l),'[]'),
+    'comparison_criteria',coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'list_id',c.list_id,'label',c.label,
+      'section',c.section,'position',c.position,'must_have',c.must_have,'version',c.version) order by c.position,c.id) from criteria c),'[]'),
+    'comparison_options',coalesce((select jsonb_agg(jsonb_build_object('id',o.id,'list_id',o.list_id,'vendor_id',o.vendor_id,
+      'quote_id',o.quote_id,'selected',o.selected,'version',o.version) order by o.id) from options o),'[]'),
+    'comparison_answers',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'list_id',a.list_id,'criterion_id',a.criterion_id,
+      'option_id',a.option_id,'offer',a.offer,'fit',a.fit,'notes',a.notes,'version',a.version) order by a.id)
+      from public.comparison_answers a join options o on o.id=a.option_id join criteria c on c.id=a.criterion_id
+      where a.wedding_id=w),'[]')
+  );
+$$;
+revoke all on function private.scoped_vendor_records(uuid,boolean) from public,anon,authenticated;
 
 -- Explicit field lists keep new wedding settings and cross-feature data out of
 -- the scoped response by default. The caller's grants and data share a snapshot.
@@ -280,7 +370,7 @@ language sql stable security definer set search_path = '' as $$
     'permissions', a.permissions,
     'wedding', jsonb_build_object('id', wedding.id, 'name', wedding.name)
       || case when a.guest_permission >= 'view' then jsonb_build_object('planning_headcount', wedding.planning_headcount) else '{}'::jsonb end
-      || case when a.see_menu or a.budget_permission >= 'view' then jsonb_build_object('currency',wedding.currency) else '{}'::jsonb end
+      || case when a.see_menu or a.see_vendors or a.budget_permission >= 'view' then jsonb_build_object('currency',wedding.currency) else '{}'::jsonb end
       || case when a.budget_permission >= 'view' then jsonb_build_object('cap_cents',wedding.cap_cents) else '{}'::jsonb end
       || case when a.budget_permission >= 'view' and a.see_menu then jsonb_build_object(
         'menu_expense_id',case when exists (
@@ -323,6 +413,8 @@ language sql stable security definer set search_path = '' as $$
     else '{}'::jsonb end
   || case when a.budget_permission >= 'view' then private.scoped_budget_records(a.wedding_id,a.see_vendors,a.see_menu)
     else '{}'::jsonb end
+  || case when a.see_vendors then private.scoped_vendor_records(a.wedding_id,a.budget_permission >= 'view')
+    || jsonb_build_object('archive_files_pending',private.has_archive_files(a.wedding_id)) else '{}'::jsonb end
   || case when a.guest_permission >= 'view' then jsonb_build_object(
     'invitations', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -448,6 +540,7 @@ returns boolean language sql immutable set search_path = '' as $$
     when 'seating' then permission > 'none'
     when 'menu' then permission > 'none'
     when 'budget' then permission > 'none'
+    when 'vendors' then permission > 'none'
     else false end;
 $$;
 revoke all on function private.supports_feature_permission(private.wedding_feature,private.feature_permission)
@@ -820,6 +913,12 @@ begin
       'preferred_quote_id','booked_quote_id','amendment_reason']
     when 'installments' then array['expense_id','label','amount_cents','due_date']
     when 'payments' then array['expense_id','installment_id','kind','amount_cents','paid_on','payer_id','notes']
+    when 'vendors' then array['name','contact_name','email','phone','website','notes','next_step','vendor_kind','rating']
+    when 'quotes' then array['vendor_id','expense_id','package_name','pricing_basis','unit_cents','headcount','details','rating','notes']
+    when 'vendor_photos' then array['vendor_id','storage_path','caption']
+    when 'comparison_criteria' then array['list_id','label','section','position','must_have']
+    when 'comparison_options' then array['list_id','vendor_id','quote_id','selected']
+    when 'comparison_answers' then array['list_id','criterion_id','option_id','offer','fit','notes']
   end;
   if allowed is null or record_id is null or jsonb_typeof(changes) is distinct from 'object'
      or changes = '{}'::jsonb or changes - allowed <> '{}'::jsonb then
@@ -838,11 +937,48 @@ begin
   ) then raise exception 'Related vendor is unavailable' using errcode = '42501'; end if;
 
   execute format('select to_jsonb(r) from public.%I r where id=$1 and wedding_id=$2 and %s',
-    kind,case when kind='guest_meals' then 'not deleted' else 'is_active' end)
+    kind,case when kind='guest_meals' then 'not deleted'
+      when kind in ('comparison_options','comparison_answers') then 'true' else 'is_active' end)
     into prior using record_id,w;
   if prior is not null and private.has_inactive_parent(w,kind,record_id) then
     raise exception 'Record unavailable' using errcode = '42501';
   end if;
+  if kind='quotes' and (prior is null or changes ? 'expense_id') then
+    if private.feature_permission_for(w,'budget') < 'view' or not exists (
+      select from public.expenses e where e.wedding_id=w and e.id=(changes->>'expense_id')::uuid and e.is_active
+        and not private.has_inactive_parent(w,'expenses',e.id)
+    ) then raise exception 'Expense unavailable for this quote' using errcode='42501'; end if;
+  end if;
+  if kind='quotes' and prior is not null and private.feature_permission_for(w,'budget') < 'view'
+    and exists(select from public.expenses e where e.wedding_id=w and e.booked_quote_id=record_id and e.is_active) then
+    raise exception 'Package change unavailable' using errcode='42501';
+  end if;
+  if kind='vendor_photos' and changes ? 'storage_path' and (
+    not exists(select from storage.objects where bucket_id='vendor-photos' and name=changes->>'storage_path')
+    or exists(select from private.archive_files where bucket='vendor-photos' and path=changes->>'storage_path')
+  ) then raise exception 'Vendor photo unavailable' using errcode='42501'; end if;
+  if kind in ('comparison_criteria','comparison_options','comparison_answers') and changes ? 'list_id'
+    and not exists(select from public.comparison_lists where wedding_id=w and id=(changes->>'list_id')::uuid and is_active)
+  then raise exception 'Comparison unavailable' using errcode='42501'; end if;
+  if kind='comparison_options' and changes->>'quote_id' is not null and (
+    not exists(select from public.quotes where wedding_id=w and id=(changes->>'quote_id')::uuid and is_active)
+    or private.has_inactive_parent(w,'quotes',(changes->>'quote_id')::uuid)
+  ) then raise exception 'Related package unavailable' using errcode='42501'; end if;
+  if kind='comparison_answers' and (
+    (changes ? 'criterion_id' and not exists (
+      select from public.comparison_criteria where wedding_id=w and id=(changes->>'criterion_id')::uuid and is_active
+    )) or (changes ? 'option_id' and (
+      not exists(select from public.comparison_options where wedding_id=w and id=(changes->>'option_id')::uuid)
+      or private.has_inactive_parent(w,'comparison_options',(changes->>'option_id')::uuid)
+    ))
+  ) then raise exception 'Comparison row or column unavailable' using errcode='42501'; end if;
+  if prior is not null and exists (
+    select from jsonb_each(changes) c where c.value is distinct from prior->c.key and
+      ((kind='vendor_photos' and c.key in ('vendor_id','storage_path'))
+      or (kind='comparison_criteria' and c.key='list_id')
+      or (kind='comparison_options' and c.key in ('list_id','vendor_id','quote_id'))
+      or (kind='comparison_answers' and c.key in ('list_id','criterion_id','option_id')))
+  ) then raise exception 'Record links cannot change' using errcode='42501'; end if;
   if kind = 'expenses' then
     if changes ? 'agreed_cents' and changes->'agreed_cents'='null'::jsonb and prior->>'agreed_cents' is not null
       and (prior->>'preferred_quote_id' is not null or prior->>'booked_quote_id' is not null) then
@@ -937,6 +1073,41 @@ revoke all on function private.save_planning_record(uuid,text,uuid,integer,jsonb
 grant execute on function private.save_planning_record(uuid,text,uuid,integer,jsonb),
   public.save_planning_record(uuid,text,uuid,integer,jsonb), private.seed_shared_checklist(uuid,jsonb),
   public.seed_shared_checklist(uuid,jsonb) to authenticated;
+
+create function private.create_scoped_comparison(w uuid, list uuid, title text, starters jsonb,
+  vendor uuid, quote uuid) returns uuid
+language plpgsql security definer set search_path='' as $$
+begin
+  perform private.lock_wedding_feature(w,'vendors','edit');
+  if vendor is not null and not exists(select from public.vendors where id=vendor and wedding_id=w and is_active)
+     or quote is not null and (
+       not exists(select from public.quotes where id=quote and wedding_id=w and vendor_id=vendor and is_active)
+       or private.has_inactive_parent(w,'quotes',quote)
+     ) then raise exception 'Vendor or package unavailable' using errcode='42501'; end if;
+  if jsonb_typeof(starters) is distinct from 'array' or jsonb_array_length(starters)>100 then
+    raise exception 'Invalid starter criteria';
+  end if;
+  insert into public.comparison_lists(id,wedding_id,name) values(list,w,trim(title)) on conflict(id) do nothing;
+  if not found then
+    if not exists(select from public.comparison_lists where id=list and wedding_id=w and name=trim(title) and is_active)
+    then raise exception 'Comparison already exists. Refresh and review.'; end if;
+    return list;
+  end if;
+  insert into public.comparison_criteria(wedding_id,list_id,label,section,position)
+    select w,list,item->>'label',coalesce(item->>'section',''),ordinality*10
+    from jsonb_array_elements(starters) with ordinality as rows(item,ordinality);
+  if vendor is not null then
+    insert into public.comparison_options(wedding_id,list_id,vendor_id,quote_id) values(w,list,vendor,quote);
+  end if;
+  return list;
+end $$;
+create or replace function public.create_comparison(w uuid, list uuid, title text, starters jsonb,
+  vendor uuid default null, quote uuid default null) returns uuid
+language sql security invoker set search_path='' as $$
+  select private.create_scoped_comparison(w,list,title,starters,vendor,quote);
+$$;
+revoke all on function private.create_scoped_comparison(uuid,uuid,text,jsonb,uuid,uuid) from public,anon,authenticated;
+grant execute on function private.create_scoped_comparison(uuid,uuid,text,jsonb,uuid,uuid) to authenticated;
 
 create function private.record_shared_payment(p jsonb) returns uuid
 language plpgsql security definer set search_path = '' as $$
@@ -1070,11 +1241,39 @@ create policy scoped_menu_photo_update on storage.objects for update to authenti
   using (bucket_id='menu-photos' and private.can_access_shared_menu_photo(name,true))
   with check (bucket_id='menu-photos' and private.can_access_shared_menu_photo(name,true));
 
+create function private.can_access_scoped_vendor_photo(path text, staging boolean) returns boolean
+language sql stable security definer set search_path='' as $$
+  select exists (
+    select from public.vendors v
+    left join public.vendor_photos p on p.wedding_id=v.wedding_id and p.vendor_id=v.id and p.storage_path=path
+    where v.wedding_id::text=split_part(path,'/',1) and v.id::text=split_part(path,'/',2)
+      and path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](jpg|png|webp)$' and v.is_active
+      and case when staging then private.feature_permission_for(v.wedding_id,'vendors') >= 'edit' and p.id is null
+        and not exists(select from private.archive_files f where f.bucket='vendor-photos' and f.path=$1)
+        else private.feature_permission_for(v.wedding_id,'vendors') >= 'view' and p.is_active end
+  );
+$$;
+revoke all on function private.can_access_scoped_vendor_photo(text,boolean) from public,anon,authenticated;
+grant execute on function private.can_access_scoped_vendor_photo(text,boolean) to authenticated;
+
+create policy scoped_vendor_photo_read on storage.objects for select to authenticated
+  using (bucket_id='vendor-photos' and (
+    private.can_access_scoped_vendor_photo(name,false)
+    or (storage.allow_only_operation('storage.object.upload') and private.can_access_scoped_vendor_photo(name,true))
+  ));
+create policy scoped_vendor_photo_insert on storage.objects for insert to authenticated
+  with check (bucket_id='vendor-photos' and private.can_access_scoped_vendor_photo(name,true));
+create policy scoped_vendor_photo_update on storage.objects for update to authenticated
+  using (bucket_id='vendor-photos' and private.can_access_scoped_vendor_photo(name,true))
+  with check (bucket_id='vendor-photos' and private.can_access_scoped_vendor_photo(name,true));
+
 create function private.can_clean_archive_file(w uuid, bucket text) returns boolean
 language sql stable set search_path = '' as $$
-  select private.wedding_owner(w) or (bucket='menu-photos'
-    and private.feature_permission_for(w,'archive') >= 'delete'
-    and private.feature_permission_for(w,'menu') >= 'delete');
+  select private.wedding_owner(w) or (
+    private.feature_permission_for(w,'archive') >= 'delete' and
+    case bucket when 'menu-photos' then private.feature_permission_for(w,'menu') >= 'delete'
+      when 'vendor-photos' then private.feature_permission_for(w,'vendors') >= 'delete' else false end
+  );
 $$;
 revoke all on function private.can_clean_archive_file(uuid,text) from public,anon,authenticated;
 
@@ -1093,7 +1292,8 @@ $$;
 create or replace function private.pending_archive_files(w uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 begin
-  if not private.can_clean_archive_file(w,'menu-photos') then raise exception 'Archive access required'; end if;
+  if not (private.can_clean_archive_file(w,'menu-photos') or private.can_clean_archive_file(w,'vendor-photos'))
+    then raise exception 'Archive access required'; end if;
   delete from private.archive_files f where wedding_id=w and private.can_clean_archive_file(w,f.bucket)
     and not exists(select from storage.objects o where o.bucket_id=f.bucket and o.name=f.path);
   return coalesce((select jsonb_agg(jsonb_build_object('bucket',bucket,'path',path)) from private.archive_files f
@@ -1241,6 +1441,14 @@ begin
  if t in ('categories','expenses') and not private.is_member(w)
    and not private.budget_dependencies_allowed(w,t,r,'delete',false) then
    raise exception 'This change requires additional feature access' using errcode='42501';
+ end if;
+ if private.scoped_record_feature(t)='vendors' and not private.is_member(w)
+   and not private.vendor_dependencies_allowed(w,t,r,'delete',false) then
+   raise exception 'This change requires additional feature access' using errcode='42501';
+ end if;
+ if t='quotes' and not private.is_member(w) and private.feature_permission_for(w,'budget') < 'view'
+   and exists(select from public.expenses where wedding_id=w and booked_quote_id=r and is_active) then
+   raise exception 'Package change unavailable' using errcode='42501';
  end if;
  if t in ('guests','invitations') and not private.is_member(w) then
    if private.feature_permission_for(w,'seating') < 'edit' and exists (

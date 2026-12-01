@@ -15,8 +15,7 @@ function wedding() {
     comparison_answers:[{id:'a',option_id:'base',criterion_id:'suite',list_id:'list',offer:'extra',fit:'auto',notes:'500 USD for the day'}]
   };
 }
-const vendorPermissionsPending=process.env.BIG_DAY_VENDOR_PERMISSIONS_CONTRACT!=='1';
-test('comparison View shows vendor terms without editing or Budget navigation', {skip:vendorPermissionsPending}, () => {
+test('comparison View shows vendor terms without editing or Budget navigation', () => {
   const data={...wedding(),shared:true,archive_ready:true,permissions:{vendors:'view',budget:'none'},
     comparison_lists:[{id:'list',name:'Venue shortlist',version:1}]};
   const picker=listPicker(data);
@@ -29,8 +28,7 @@ test('comparison View shows vendor terms without editing or Budget navigation', 
   assert.doesNotMatch(html,/data-action="(?:quote-edit|compare-expense|compare-add|compare-answer|compare-criterion|compare-criterion-delete|compare-remove|compare-delete)"/);
 });
 
-test('comparison Edit permits changes and Budget navigation, with archive controls reserved for Delete',
-  {skip:vendorPermissionsPending}, () => {
+test('comparison Edit permits changes and Budget navigation, with archive controls reserved for Delete', () => {
     const data={...wedding(),shared:true,archive_ready:true,permissions:{vendors:'edit',budget:'view'}};
     const list={id:'list',name:'Venue shortlist',version:1};
     const edit=comparisonView(data,list,{filter:'all'});
