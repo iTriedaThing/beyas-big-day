@@ -13,11 +13,12 @@ function ring(parts,total,label) {
     offset+=percent;return circle;
   }).join('')}</svg>`;
 }
-export function plannerOverview(data,today) {
+export function plannerOverview(data,today,{showGuests=true,showChecklist=true}={}) {
+  if (!showGuests && !showChecklist) return '';
   const guests=guestSummary(data.invitations,data.guests), tasks=taskSummary(data.tasks,data.wedding.wedding_date,today);
   return `<section class="planning-glance" aria-label="Your wedding at a glance">
-    <article class="glance-card"><span class="eyebrow">OUR FAVORITE PEOPLE</span><div class="glance-value">${data.planner_ready?guests.yes:'—'} <span>attending</span></div><p>${guests.pending} awaiting a reply · ${guests.invited} invited seats</p>${btn('tab-guests','Open guest list →','','text-button')}</article>
-    <article class="glance-card"><span class="eyebrow">ONE THING AT A TIME</span><div class="glance-value">${tasks.done}<span> / ${tasks.total} tasks complete</span></div>${progress(tasks.done,tasks.total,'Checklist completion')}<p>${tasks.upcoming[0]?`Next: ${esc(tasks.upcoming[0].title)}`:'Your plans, a little more together.'}</p>${btn('tab-planning','Open checklist →','','text-button')}</article>
+    ${showGuests?`<article class="glance-card"><span class="eyebrow">OUR FAVORITE PEOPLE</span><div class="glance-value">${data.planner_ready?guests.yes:'—'} <span>attending</span></div><p>${guests.pending} awaiting a reply · ${guests.invited} invited seats</p>${btn('tab-guests','Open guest list →','','text-button')}</article>`:''}
+    ${showChecklist?`<article class="glance-card"><span class="eyebrow">ONE THING AT A TIME</span><div class="glance-value">${tasks.done}<span> / ${tasks.total} tasks complete</span></div>${progress(tasks.done,tasks.total,'Checklist completion')}<p>${tasks.upcoming[0]?`Next: ${esc(tasks.upcoming[0].title)}`:'Your plans, a little more together.'}</p>${btn('tab-planning','Open checklist →','','text-button')}</article>`:''}
   </section>`;
 }
 const waiting = () => `<section class="panel empty-state"><span class="empty-mark">✦</span><h2>A little more planning, coming together.</h2><p>These shared planning features are being prepared. Your budget is ready to use.</p>${btn('tab-budget','Back to budget')}</section>`;

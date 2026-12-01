@@ -399,5 +399,96 @@ select pg_temp.assert(jsonb_array_length(public.pending_archive_files(:'wedding'
 delete from storage.objects where name=:'dish_photo';
 select pg_temp.assert(jsonb_array_length(public.pending_archive_files(:'wedding'))=0,
   'cleaning up the scoped photo clears its queue entry');
+
+-- Budget owns the ledger and categories. The forecast, expense details and
+-- dashboard must not disclose records from a feature without its own grant.
+select set_config('request.jwt.claim.sub', :'owner', true);
+insert into public.categories(wedding_id,name) values(:'wedding','Budget permissions') returning id as budget_cat \gset
+insert into public.expenses(wedding_id,category_id,title,target_cents,agreed_cents)
+values(:'wedding',:'budget_cat','Budget-only expense',12000,11000) returning id as budget_expense \gset
+insert into public.expenses(wedding_id,category_id,title,target_cents,vendor_id)
+values(:'wedding',:'budget_cat','Quote-linked expense',9100,:'venue') returning id as quoted_expense \gset
+insert into public.quotes(wedding_id,expense_id,vendor_id,package_name,pricing_basis,unit_cents)
+values(:'wedding',:'quoted_expense',:'venue','Private package','fixed',8675) returning id as hidden_quote \gset
+update public.expenses set preferred_quote_id=:'hidden_quote' where id=:'quoted_expense';
+insert into public.expenses(wedding_id,category_id,title,target_cents)
+values(:'wedding',:'budget_cat','Catering expense',9900) returning id as linked_expense \gset
+update public.weddings set menu_expense_id=:'linked_expense' where id=:'wedding';
+insert into public.installments(wedding_id,expense_id,label,amount_cents,due_date)
+values(:'wedding',:'budget_expense','Budget-only deposit',2000,'2027-05-21');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert(not (public.shared_planner_snapshot(:'wedding') ?| array['expenses','payments','installments','categories']),
+  'other feature grants do not expose Budget data');
+select pg_temp.assert(not exists(select from public.expenses),'legacy expense API cannot bypass a Budget grant');
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'invitee','guests','none');
+select public.update_feature_grant(:'wedding',:'invitee','planning','none');
+select public.update_feature_grant(:'wedding',:'invitee','menu','none');
+select public.update_feature_grant(:'wedding',:'invitee','budget','view');
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select pg_temp.assert((with snapshot as materialized (select public.shared_planner_snapshot(:'wedding') doc)
+  select jsonb_array_length(doc->'expenses')=3 and jsonb_array_length(doc->'installments')=1
+    and not (doc ?| array['quotes','vendors','menu_options','guests','tasks'])
+    and not (doc->'wedding' ? 'menu_expense_id')
+    and not exists (select from jsonb_array_elements(doc->'expenses') e
+      where e ?| array['vendor_id','preferred_quote_id','booked_quote_id','menu_estimate_cents','menu_linked'])
+    and (select count(*) from jsonb_array_elements(doc->'expenses') e where e->'forecast_cents'='null')=2
+  from snapshot), 'Budget View exposes the ledger and hides forecast sources and amounts from restricted features');
+select pg_temp.assert_denied(format('select public.save_planning_record(%L,%L,%L,1,%L)',
+  :'wedding','expenses',:'budget_expense','{"title":"Blocked edit"}'));
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,1)','expenses',:'budget_expense'));
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'invitee','budget','edit');
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select public.save_planning_record(:'wedding','expenses',:'budget_expense',1,'{"title":"Allowed edit"}');
+select pg_temp.assert_denied(format('select public.save_planning_record(%L,%L,%L,2,%L)',
+  :'wedding','expenses',:'quoted_expense','{"preferred_quote_id":null}'));
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,2)','expenses',:'budget_expense'));
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'invitee','budget','delete');
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,2)','expenses',:'quoted_expense'));
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,1)','expenses',:'linked_expense'));
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,1)','categories',:'budget_cat'));
+select public.delete_record('expenses',:'budget_expense',2);
+select pg_temp.assert(jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'expenses')=2,
+  'Budget Delete archives an eligible expense and its Budget-only installments');
+
+select pg_temp.assert_denied(format('select public.save_shared_menu_link(%L,%L,null)',:'wedding',:'linked_expense'));
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'invitee','menu','edit');
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select public.save_shared_menu_link(:'wedding',:'linked_expense',null);
+select public.save_shared_menu_link(:'wedding',:'linked_expense',null);
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding')->'wedding'->>'menu_expense_id' is null,
+  'changing the catering link requires both Edit grants and can safely be retried');
+select gen_random_uuid() as purchase, gen_random_uuid() as payment \gset
+select jsonb_build_object('wedding_id',:'wedding','id',:'purchase','category_id',:'budget_cat',
+  'title','Purchase and payment','agreed_cents',2500) as purchase_record,
+  jsonb_build_object('wedding_id',:'wedding','id',:'payment','expense_id',:'purchase',
+    'kind','payment','amount_cents',2500,'paid_on','2027-05-20','payer_id',:'owner') as payment_record \gset
+select public.create_shared_expense(:'purchase_record',:'payment_record');
+select public.create_shared_expense(:'purchase_record',:'payment_record');
+select public.save_planning_record(:'wedding','payments',:'payment',1,'{"notes":"Updated memo"}');
+select pg_temp.assert((with snapshot as materialized (select public.shared_planner_snapshot(:'wedding') doc)
+  select jsonb_array_length(doc->'payments')=1 and doc->'payments'->0->>'entered_by'=:'invitee'
+    and doc->'payments'->0->>'notes'='Updated memo' from snapshot),
+  'a shared purchase and payment commit once with the actual recorder');
+select pg_temp.assert(jsonb_array_length(public.shared_payment_history(:'wedding',:'payment'))=1,
+  'Budget viewers can read authorized payment history');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert(public.shared_payment_history(:'wedding',:'payment')='[]',
+  'payment history remains hidden without Budget View');
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'invitee','budget','manage');
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','budget','view');
+select pg_temp.assert_denied(format('select public.update_feature_grant(%L,%L,%L,%L)',
+  :'wedding',:'guest_viewer','budget','manage'));
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert(jsonb_array_length(public.shared_payment_history(:'wedding',:'payment'))=1,
+  'a Budget manager can grant View to an existing member');
 reset role;
 rollback;

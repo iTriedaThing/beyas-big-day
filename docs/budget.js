@@ -27,6 +27,7 @@ function expenseForecast(expense, quotes) {
   if (expense.agreed_cents != null) return expense.agreed_cents;
   // A linked menu owns the forecast even while its estimate is incomplete.
   if (expense.menu_linked) return expense.menu_estimate_cents;
+  if (Object.hasOwn(expense,'forecast_cents')) return expense.forecast_cents;
   const quote = quotes.find(q => q.id === expense.preferred_quote_id);
   return quote ? quoteTotal(quote) : expense.target_cents;
 }

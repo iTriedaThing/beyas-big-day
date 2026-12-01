@@ -117,9 +117,35 @@ language sql immutable set search_path = '' as $$
     when 'menu_courses' then 'menu'
     when 'menu_options' then 'menu'
     when 'guest_meals' then 'menu'
+    when 'categories' then 'budget'
+    when 'expenses' then 'budget'
+    when 'installments' then 'budget'
+    when 'payments' then 'budget'
   end::private.wedding_feature;
 $$;
 revoke all on function private.scoped_record_feature(text) from public,anon,authenticated;
+
+create function private.budget_dependencies_allowed(w uuid, kind text, record_id uuid,
+  minimum private.feature_permission, purge boolean) returns boolean
+language sql stable set search_path = '' as $$
+  with affected as (
+    select e.id from public.expenses e where e.wedding_id=w and (
+      (kind='expenses' and e.id=record_id) or (kind='categories' and e.category_id=record_id)
+    ) and (purge or kind='expenses' or e.is_active)
+  )
+  select (
+    private.feature_permission_for(w,'vendors') >= minimum or not exists (
+      select from public.quotes q join affected e on e.id=q.expense_id
+      where q.wedding_id=w and (purge or q.is_active)
+    )
+  ) and (
+    private.feature_permission_for(w,'menu') >= 'edit' or not exists (
+      select from public.weddings wedding join affected e on e.id=wedding.menu_expense_id where wedding.id=w
+    )
+  );
+$$;
+revoke all on function private.budget_dependencies_allowed(uuid,text,uuid,private.feature_permission,boolean)
+  from public,anon,authenticated;
 
 -- Scoped Archive actions currently operate on records from the scoped cards.
 -- Guest and household actions also check dependent seats and choices.
@@ -132,6 +158,8 @@ returns boolean language sql stable set search_path = '' as $$
   )
   select private.feature_permission_for(entry.wedding_id,'archive') >= minimum
     and private.feature_permission_for(entry.wedding_id,private.scoped_record_feature(entry.kind)) >= minimum
+    and (minimum='view' or entry.kind not in ('categories','expenses')
+      or private.budget_dependencies_allowed(entry.wedding_id,entry.kind,entry.record_id,minimum,minimum='delete'))
     and (minimum <> 'delete' or entry.kind <> 'seating_units'
       or private.feature_permission_for(entry.wedding_id,'guests') >= 'view'
       or not exists(select from private.held_seats h where h.wedding_id=entry.wedding_id and h.unit_id=entry.record_id))
@@ -172,6 +200,57 @@ $$;
 revoke all on function private.scoped_archive_allowed(private.archive_entries,private.feature_permission),
   private.scoped_archive_entries(uuid) from public,anon,authenticated;
 
+-- Keep linked amounts opaque when their source feature is unavailable. All
+-- financial rows and their dependents are read under the same MVCC snapshot.
+create function private.scoped_budget_records(w uuid, see_vendors boolean, see_menu boolean) returns jsonb
+language sql stable set search_path = '' as $$
+  with expenses as materialized (
+    select e.* from public.expenses e
+    join public.categories c on c.wedding_id=e.wedding_id and c.id=e.category_id
+    left join public.vendors v on v.wedding_id=e.wedding_id and v.id=e.vendor_id
+    where e.wedding_id=w and e.is_active and c.is_active and (e.vendor_id is null or v.is_active)
+  ), active_quotes as materialized (
+    select q.* from public.quotes q join expenses e on e.id=q.expense_id
+    join public.vendors v on v.wedding_id=q.wedding_id and v.id=q.vendor_id
+    where q.wedding_id=w and q.is_active and v.is_active
+  )
+  select jsonb_build_object(
+    'categories',coalesce((select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'version',c.version) order by c.name,c.id)
+      from public.categories c where c.wedding_id=w and c.is_active),'[]'),
+    'expenses',coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'category_id',e.category_id,
+      'title',e.title,'target_cents',e.target_cents,'agreed_cents',e.agreed_cents,'notes',e.notes,'version',e.version,
+      'forecast_cents',case
+        when e.agreed_cents is not null then e.agreed_cents
+        when e.id=wedding.menu_expense_id then null
+        when q.id is not null then case when see_vendors then q.unit_cents * case when q.pricing_basis='per_person' then q.headcount else 1 end end
+        else e.target_cents end)
+      || case when see_vendors then jsonb_build_object('vendor_id',e.vendor_id,
+        'preferred_quote_id',q.id,'booked_quote_id',booked.id) else '{}'::jsonb end
+      || case when see_menu and e.id=wedding.menu_expense_id then '{"menu_linked":true}'::jsonb else '{}'::jsonb end
+      order by e.title,e.id)
+      from expenses e join public.weddings wedding on wedding.id=w
+      left join active_quotes q on q.id=e.preferred_quote_id
+      left join active_quotes booked on booked.id=e.booked_quote_id),'[]'),
+    'installments',coalesce((select jsonb_agg(jsonb_build_object('id',i.id,'expense_id',i.expense_id,
+      'label',i.label,'amount_cents',i.amount_cents,'due_date',i.due_date,'version',i.version) order by i.due_date,i.id)
+      from public.installments i join expenses e on e.id=i.expense_id
+      where i.wedding_id=w and i.is_active and e.agreed_cents is not null),'[]'),
+    'payments',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'expense_id',p.expense_id,
+      'installment_id',case when i.is_active then p.installment_id end,'kind',p.kind,'amount_cents',p.amount_cents,
+      'paid_on',p.paid_on,'payer_id',p.payer_id,'entered_by',p.entered_by,'notes',p.notes,'version',p.version)
+      order by p.paid_on,p.created_at,p.id) from public.payments p join expenses e on e.id=p.expense_id
+      left join public.installments i on i.wedding_id=p.wedding_id and i.id=p.installment_id
+      where p.wedding_id=w and p.is_active),'[]'),
+    'amendments',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'expense_id',a.expense_id,
+      'previous_cents',a.previous_cents,'agreed_cents',a.agreed_cents,'reason',a.reason,'entered_by',a.entered_by,
+      'created_at',a.created_at) order by a.created_at,a.id)
+      from public.contract_amendments a join expenses e on e.id=a.expense_id where a.wedding_id=w),'[]')
+  ) || case when see_vendors then jsonb_build_object('quotes',
+    coalesce((select jsonb_agg(to_jsonb(q) - 'wedding_id' order by q.package_name,q.id) from active_quotes q),'[]'))
+    else '{}'::jsonb end;
+$$;
+revoke all on function private.scoped_budget_records(uuid,boolean,boolean) from public,anon,authenticated;
+
 -- Explicit field lists keep new wedding settings and cross-feature data out of
 -- the scoped response by default. The caller's grants and data share a snapshot.
 create function private.shared_planner_snapshot(w uuid) returns jsonb
@@ -189,6 +268,7 @@ language sql stable security definer set search_path = '' as $$
            private.feature_permission_for(w, 'archive') >= 'view' as see_archive,
            private.feature_permission_for(w, 'seating') >= 'view' as see_seating,
            private.feature_permission_for(w, 'menu') >= 'view' as see_menu,
+           private.feature_permission_for(w, 'budget') as budget_permission,
            private.feature_permission_for(w, 'vendors') >= 'view' as see_vendors,
            private.feature_permission_for(w, 'moodboard') >= 'view' as see_moodboard,
            (select jsonb_object_agg(f.feature, private.feature_permission_for(w, f.feature))
@@ -200,21 +280,29 @@ language sql stable security definer set search_path = '' as $$
     'permissions', a.permissions,
     'wedding', jsonb_build_object('id', wedding.id, 'name', wedding.name)
       || case when a.guest_permission >= 'view' then jsonb_build_object('planning_headcount', wedding.planning_headcount) else '{}'::jsonb end
-      || case when a.see_menu then jsonb_build_object('currency',wedding.currency) else '{}'::jsonb end
+      || case when a.see_menu or a.budget_permission >= 'view' then jsonb_build_object('currency',wedding.currency) else '{}'::jsonb end
+      || case when a.budget_permission >= 'view' then jsonb_build_object('cap_cents',wedding.cap_cents) else '{}'::jsonb end
+      || case when a.budget_permission >= 'view' and a.see_menu then jsonb_build_object(
+        'menu_expense_id',case when exists (
+          select from public.expenses e where e.wedding_id=w and e.id=wedding.menu_expense_id and e.is_active
+            and not private.has_inactive_parent(w,'expenses',e.id)
+        ) then wedding.menu_expense_id end
+      ) else '{}'::jsonb end
       || case when a.see_moodboard then jsonb_build_object(
         'pinterest_board_url', wedding.pinterest_board_url, 'board_version', wedding.version
       ) else '{}'::jsonb end
       || case when a.checklist_permission >= 'view' or a.see_schedule or a.see_itinerary then jsonb_build_object(
         'wedding_date', wedding.wedding_date
       ) else '{}'::jsonb end
-      || case when a.checklist_permission >= 'view' or a.see_schedule or a.see_itinerary or a.see_archive then jsonb_build_object(
+      || case when a.checklist_permission >= 'view' or a.see_schedule or a.see_itinerary or a.see_archive
+          or a.budget_permission >= 'view' then jsonb_build_object(
         'time_zone', wedding.time_zone
       ) else '{}'::jsonb end,
     'members', coalesce((
       select jsonb_agg(jsonb_build_object('user_id', m.user_id, 'display_name', m.display_name) order by m.display_name, m.user_id)
       from public.wedding_members m
       where m.wedding_id = a.wedding_id and (
-        a.guest_permission >= 'edit' or a.checklist_permission >= 'edit'
+        a.guest_permission >= 'edit' or a.checklist_permission >= 'edit' or a.budget_permission >= 'edit'
         or (a.guest_permission >= 'view' and exists (
           select from public.guests g
           join public.invitations i on i.wedding_id = g.wedding_id and i.id = g.invitation_id
@@ -223,9 +311,17 @@ language sql stable security definer set search_path = '' as $$
         or (a.checklist_permission >= 'view' and exists (
           select from public.tasks t where t.wedding_id = a.wedding_id and t.assignee_id = m.user_id and t.is_active
         ))
+        or (a.budget_permission >= 'view' and (
+          exists(select from public.payments p where p.wedding_id=a.wedding_id and p.is_active
+            and m.user_id in (p.payer_id,p.entered_by) and not private.has_inactive_parent(a.wedding_id,'payments',p.id))
+          or exists(select from public.contract_amendments x where x.wedding_id=a.wedding_id
+            and x.entered_by=m.user_id and not private.has_inactive_parent(a.wedding_id,'contract_amendments',x.id))
+        ))
       )
     ), '[]'::jsonb)
   ) || case when a.see_archive then jsonb_build_object('archive_entries',private.scoped_archive_entries(a.wedding_id))
+    else '{}'::jsonb end
+  || case when a.budget_permission >= 'view' then private.scoped_budget_records(a.wedding_id,a.see_vendors,a.see_menu)
     else '{}'::jsonb end
   || case when a.guest_permission >= 'view' then jsonb_build_object(
     'invitations', coalesce((
@@ -351,6 +447,7 @@ returns boolean language sql immutable set search_path = '' as $$
     when 'archive' then permission > 'none'
     when 'seating' then permission > 'none'
     when 'menu' then permission > 'none'
+    when 'budget' then permission > 'none'
     else false end;
 $$;
 revoke all on function private.supports_feature_permission(private.wedding_feature,private.feature_permission)
@@ -718,6 +815,11 @@ begin
     when 'menu_courses' then array['name','sort_order','choices_offered']
     when 'menu_options' then array['course_id','name','selected','rating','vendor_id','pricing_basis','unit_cents','quantity','unit','notes','photo_path']
     when 'guest_meals' then array['guest_id','course_id','option_id']
+    when 'categories' then array['name']
+    when 'expenses' then array['category_id','vendor_id','title','target_cents','agreed_cents','notes',
+      'preferred_quote_id','booked_quote_id','amendment_reason']
+    when 'installments' then array['expense_id','label','amount_cents','due_date']
+    when 'payments' then array['expense_id','installment_id','kind','amount_cents','paid_on','payer_id','notes']
   end;
   if allowed is null or record_id is null or jsonb_typeof(changes) is distinct from 'object'
      or changes = '{}'::jsonb or changes - allowed <> '{}'::jsonb then
@@ -741,6 +843,33 @@ begin
   if prior is not null and private.has_inactive_parent(w,kind,record_id) then
     raise exception 'Record unavailable' using errcode = '42501';
   end if;
+  if kind = 'expenses' then
+    if changes ? 'agreed_cents' and changes->'agreed_cents'='null'::jsonb and prior->>'agreed_cents' is not null
+      and (prior->>'preferred_quote_id' is not null or prior->>'booked_quote_id' is not null) then
+      changes := changes || '{"preferred_quote_id":null,"booked_quote_id":null}'::jsonb;
+    end if;
+    if changes ?| array['preferred_quote_id','booked_quote_id'] and (
+      private.feature_permission_for(w,'vendors') < 'edit' or exists (
+        select from jsonb_each_text(changes) c(key,value)
+        where c.key in ('preferred_quote_id','booked_quote_id') and c.value is not null and (
+          not exists(select from public.quotes q where q.wedding_id=w and q.id=c.value::uuid and q.is_active)
+          or private.has_inactive_parent(w,'quotes',c.value::uuid)
+        )
+      )
+    ) then raise exception 'Related quote unavailable' using errcode = '42501'; end if;
+    if changes ? 'category_id' and not exists (
+      select from public.categories where wedding_id=w and id=(changes->>'category_id')::uuid and is_active
+    ) then raise exception 'Category unavailable' using errcode = '42501'; end if;
+  end if;
+  if kind in ('installments','payments') then
+    if changes ? 'expense_id' and (
+      not exists(select from public.expenses where wedding_id=w and id=(changes->>'expense_id')::uuid and is_active)
+      or private.has_inactive_parent(w,'expenses',(changes->>'expense_id')::uuid)
+    ) then raise exception 'Expense unavailable' using errcode = '42501'; end if;
+    if changes->>'installment_id' is not null and not exists (
+      select from public.installments where wedding_id=w and id=(changes->>'installment_id')::uuid and is_active
+    ) then raise exception 'Installment unavailable' using errcode = '42501'; end if;
+  end if;
   if kind in ('menu_options','guest_meals') and changes ? 'course_id' and not exists (
     select from public.menu_courses where wedding_id=w and id=(changes->>'course_id')::uuid and is_active
   ) then raise exception 'Course unavailable' using errcode = '42501'; end if;
@@ -761,13 +890,16 @@ begin
   if prior is not null then
     execute format('select to_jsonb(r) from jsonb_populate_record(null::public.%I,$1) r',kind)
       into proposed using prior || changes;
+    if kind='expenses' and changes ? 'amendment_reason' then
+      proposed := jsonb_set(proposed,'{amendment_reason}','""');
+    end if;
     if prior = proposed then return; end if;
     if (prior->>'version')::integer is distinct from expected then
       raise exception 'The record changed. Refresh and review.';
     end if;
     execute format('update public.%1$I set (%2$s)=(select %2$s from jsonb_populate_record(null::public.%1$I,$1)) where id=$2 and wedding_id=$3',kind,fields)
       using changes,record_id,w;
-  elsif expected is null then
+  elsif expected is null and kind not in ('expenses','payments') then
     execute format('insert into public.%1$I(id,wedding_id,%2$s) select $2,$3,%2$s from jsonb_populate_record(null::public.%1$I,$1)',kind,fields)
       using changes,record_id,w;
   else
@@ -805,6 +937,109 @@ revoke all on function private.save_planning_record(uuid,text,uuid,integer,jsonb
 grant execute on function private.save_planning_record(uuid,text,uuid,integer,jsonb),
   public.save_planning_record(uuid,text,uuid,integer,jsonb), private.seed_shared_checklist(uuid,jsonb),
   public.seed_shared_checklist(uuid,jsonb) to authenticated;
+
+create function private.record_shared_payment(p jsonb) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  w uuid := (p->>'wedding_id')::uuid;
+  expense uuid := (p->>'expense_id')::uuid;
+begin
+  perform private.lock_wedding_feature(w,'budget','edit');
+  if not exists(select from public.expenses where wedding_id=w and id=expense and is_active)
+     or private.has_inactive_parent(w,'expenses',expense) then
+    raise exception 'Expense unavailable' using errcode = '42501';
+  end if;
+  if p->>'installment_id' is not null and not exists (
+    select from public.installments where wedding_id=w and expense_id=expense
+      and id=(p->>'installment_id')::uuid and is_active
+  ) then raise exception 'Installment unavailable' using errcode = '42501'; end if;
+  if exists(select from public.payments where id=(p->>'id')::uuid and (wedding_id<>w or not is_active)) then
+    raise exception 'Payment unavailable' using errcode = '42501';
+  end if;
+  return public.record_payment(p);
+end $$;
+
+create function public.record_shared_payment(p jsonb) returns uuid
+language sql security invoker set search_path = '' as $$
+  select private.record_shared_payment(p);
+$$;
+
+create function private.create_shared_expense(e jsonb, p jsonb default null) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  w uuid := (e->>'wedding_id')::uuid;
+  expense uuid := (e->>'id')::uuid;
+begin
+  perform private.lock_wedding_feature(w,'budget','edit');
+  if not exists(select from public.categories where wedding_id=w and id=(e->>'category_id')::uuid and is_active)
+    or exists(select from public.expenses where id=expense and (wedding_id<>w or not is_active)) then
+    raise exception 'Category or expense unavailable' using errcode = '42501';
+  end if;
+  if e->>'vendor_id' is not null and (private.feature_permission_for(w,'vendors') < 'view' or not exists (
+    select from public.vendors where wedding_id=w and id=(e->>'vendor_id')::uuid and is_active
+  )) then raise exception 'Related vendor unavailable' using errcode = '42501'; end if;
+  if p is not null and exists (
+    select from public.payments where id=(p->>'id')::uuid and (wedding_id<>w or not is_active)
+  ) then raise exception 'Payment unavailable' using errcode = '42501'; end if;
+  return public.create_expense(e,p);
+end $$;
+
+create function public.create_shared_expense(e jsonb, p jsonb default null) returns uuid
+language sql security invoker set search_path = '' as $$
+  select private.create_shared_expense(e,p);
+$$;
+
+create function private.shared_payment_history(w uuid, payment uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('created_at',h.created_at,'entered_by',h.entered_by,
+    'previous',h.previous,'current_record',h.current_record) order by h.created_at desc,h.id),'[]')
+  from public.record_history h join public.payments p on p.wedding_id=h.wedding_id and p.id=h.record_id
+  where h.wedding_id=w and h.table_name='payments' and p.id=payment and p.is_active
+    and private.feature_permission_for(w,'budget') >= 'view' and not private.has_inactive_parent(w,'payments',p.id);
+$$;
+
+create function public.shared_payment_history(w uuid, payment uuid) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select private.shared_payment_history(w,payment);
+$$;
+
+create function private.save_shared_menu_link(w uuid, previous_expense uuid, next_expense uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare current_expense uuid;
+begin
+  perform private.lock_wedding_feature(w,'menu','edit');
+  if private.feature_permission_for(w,'budget') < 'edit' then
+    raise exception 'Budget Edit is required to link a catering expense' using errcode = '42501';
+  end if;
+  select menu_expense_id into current_expense from public.weddings where id=w;
+  if current_expense is not distinct from next_expense then return; end if;
+  if current_expense is not null and not exists (
+    select from public.expenses e where e.wedding_id=w and e.id=current_expense and e.is_active
+      and not private.has_inactive_parent(w,'expenses',e.id)
+  ) then current_expense := null; end if;
+  if current_expense is distinct from previous_expense then
+    raise exception 'The linked catering expense changed. Refresh and review.';
+  end if;
+  if next_expense is not null and not exists (
+    select from public.expenses e where e.wedding_id=w and e.id=next_expense and e.is_active
+      and not private.has_inactive_parent(w,'expenses',e.id)
+  ) then raise exception 'Expense unavailable' using errcode = '42501'; end if;
+  update public.weddings set menu_expense_id=next_expense where id=w;
+end $$;
+
+create function public.save_shared_menu_link(w uuid, previous_expense uuid, next_expense uuid)
+returns void language sql security invoker set search_path = '' as $$
+  select private.save_shared_menu_link(w,previous_expense,next_expense);
+$$;
+
+revoke all on function private.record_shared_payment(jsonb), public.record_shared_payment(jsonb),
+  private.create_shared_expense(jsonb,jsonb), public.create_shared_expense(jsonb,jsonb),
+  private.shared_payment_history(uuid,uuid), public.shared_payment_history(uuid,uuid),
+  private.save_shared_menu_link(uuid,uuid,uuid), public.save_shared_menu_link(uuid,uuid,uuid) from public,anon,authenticated;
+grant execute on function private.record_shared_payment(jsonb), public.record_shared_payment(jsonb),
+  private.create_shared_expense(jsonb,jsonb), public.create_shared_expense(jsonb,jsonb),
+  private.shared_payment_history(uuid,uuid), public.shared_payment_history(uuid,uuid),
+  private.save_shared_menu_link(uuid,uuid,uuid), public.save_shared_menu_link(uuid,uuid,uuid) to authenticated;
 
 -- Keep scoped Storage access bound to active dishes and their own bucket.
 create function private.can_access_shared_menu_photo(path text, write_access boolean)
@@ -1003,6 +1238,10 @@ begin
  if (item->>'version')::int is distinct from v then raise exception 'Someone changed this record. Refresh and review.'; end if;
  if private.has_inactive_parent(w,t,r)
  then raise exception 'Restore the archived parent first'; end if;
+ if t in ('categories','expenses') and not private.is_member(w)
+   and not private.budget_dependencies_allowed(w,t,r,'delete',false) then
+   raise exception 'This change requires additional feature access' using errcode='42501';
+ end if;
  if t in ('guests','invitations') and not private.is_member(w) then
    if private.feature_permission_for(w,'seating') < 'edit' and exists (
      select from public.seating_placements p join public.guests g on g.wedding_id=p.wedding_id and g.id=p.guest_id

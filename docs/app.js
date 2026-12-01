@@ -307,10 +307,18 @@ async function reload() {
         $('#form-error').textContent = '';
       }
       data = {
-        guests:[],invitations:[],tasks:[],events:[],itinerary_items:[],vendors:[],expenses:[],...snapshot,shared:true,
+        guests:[],invitations:[],tasks:[],events:[],itinerary_items:[],vendors:[],expenses:[],
+        categories:[],quotes:[],payments:[],installments:[],amendments:[],...snapshot,shared:true,
         seating_ready:Array.isArray(snapshot.seating_units),menu_ready:Array.isArray(snapshot.menu_courses),
         planner_ready:true,feedback_ready:true,archive_ready:true,guest_import_ready:true,itinerary_ready:true
       };
+      if (canViewSharedFeature('budget')) {
+        const linked = data.expenses.find(expense=>expense.menu_linked);
+        if (linked) linked.menu_estimate_cents = visibleMenuEstimate();
+        if (!data.categories.some(category=>category.id===selectedCategory)) selectedCategory='';
+        if (!data.expenses.some(expense=>expense.id===selectedExpense)) selectedExpense='';
+        totals = summarize(data);
+      } else totals = null;
       menuPhotos.retain(new Set((data.menu_options||[]).map(dish=>dish.photo_path)));
       render();
       if (data.archive_files_pending) void cleanupArchiveFiles();
@@ -355,6 +363,14 @@ function canEditSharedFeature(feature) {
 function canDeleteSharedFeature(feature) {
   return ['delete','manage'].includes(data.permissions[feature]);
 }
+const canEditBudget = () => !data.shared || canEditSharedFeature('budget');
+const canDeleteBudget = () => !data.shared || canDeleteSharedFeature('budget');
+const canSeeVendors = () => !data.shared || canViewSharedFeature('vendors');
+function visibleMenuEstimate() {
+  if (data.shared && !canViewSharedFeature('guests')
+      && data.menu_options.some(dish=>dish.selected && dish.pricing_basis==='per_choice')) return null;
+  return menuEstimate(data).cents;
+}
 function renderSharedWedding() {
   const sections = sharedFeatures.filter(([feature])=>canViewSharedFeature(feature));
   const previousBoard = $('.moodboard-frame');
@@ -367,16 +383,19 @@ function renderSharedWedding() {
   renderAccount();
   document.title = data.wedding.name+' · Our Big Day';
   $('#main').innerHTML = `<section class="intro"><h1>${esc(data.wedding.name)}</h1></section>
-    <div class="section-head utility-bar"><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}</div></div>
+    <div class="section-head utility-bar"><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}
+      ${tab==='budget'?btn('export','Budget CSVs')+(readOnly?'':budgetActions()):''}</div></div>
     ${sections.length ? `<nav class="planner-nav" aria-label="Planner sections">${sections.map(([feature,label])=>
       `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
-    ${tab==='guests' ? renderGuests(data,guestFilters,{readOnly,canDelete,canEditSeating:canEditSharedFeature('seating'),canEditMenu:canEditSharedFeature('menu')})
+    ${tab==='budget' ? renderBudget()
+      : tab==='guests' ? renderGuests(data,guestFilters,{readOnly,canDelete,canEditSeating:canEditSharedFeature('seating'),canEditMenu:canEditSharedFeature('menu')})
       : tab==='planning' ? renderPlanning(data,taskFilter,today(),{readOnly,canDelete})
-      : tab==='schedule' ? renderSchedule(data,today(),scheduleFilter,{readOnly,canDelete,canEditTask:canEditSharedFeature('planning'),canRecordPayment:false})
+      : tab==='schedule' ? renderSchedule(data,today(),scheduleFilter,{readOnly,canDelete,canEditTask:canEditSharedFeature('planning'),canRecordPayment:canEditSharedFeature('budget')})
       : tab==='moodboard' ? renderMoodboard(data,{readOnly,canRemove:canDelete})
       : tab==='itinerary' ? renderItinerary(data,itineraryTrack,{readOnly,canDelete})
       : tab==='menu' ? renderMenu(data,menuFilters,{readOnly,canDelete,canSeeGuests:canViewSharedFeature('guests'),
-        canEditGuests:canEditSharedFeature('guests'),canSeeBudget:false})
+        canEditGuests:canEditSharedFeature('guests'),canSeeBudget:canViewSharedFeature('budget'),
+        canLinkBudget:canEditSharedFeature('budget')})
       : tab==='archive' ? renderArchive(data)
       : tab==='seating' ? renderSeating(data,seatingEvent,seatingUnit,{readOnly,canDelete,canSeeGuests:canViewSharedFeature('guests')})
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
@@ -435,11 +454,11 @@ function renderBudget() {
   const next = totals.upcoming[0];
   return `<div class="cards"><article class="card feature forecast-card"><a class="forecast-link" href="#expenses">Forecast</a><span class="amount">${fmt(totals.forecast)}</span><small>${totals.unknown ? `${totals.unknown} item(s) awaiting estimate; total incomplete` : 'One price per expense'}</small></article>
     <article class="card"><a href="#payments">Paid, net of refunds</a><span class="amount">${fmt(totals.paid)}</span></article><article class="card"><a href="#expenses">Still owed</a><span class="amount">${fmt(totals.owed)}</span><small>Booked expenses only · ${fmt(totals.credit)} vendor credit</small></article><article class="card"><a href="#expenses">${room < 0 ? 'Over wedding cap' : 'Budget room'}</a><span class="amount ${room < 0 ? 'warning' : ''}">${fmt(Math.abs(room))}</span><small>Cap ${fmt(data.wedding.cap_cents)}${totals.unknown ? ' · provisional' : ''}</small></article></div>
-    <section class="panel"><div class="section-head"><h2>Next payment</h2><a href="#installments">All installments</a></div>${next ? `<p><strong>${fmt(next.remaining)}</strong> · ${esc(next.label)} · ${esc(expenseName(next.expense_id))}</p><p>${esc(vendorName(data.expenses.find(e => e.id === next.expense_id)?.vendor_id))} · Due ${esc(next.due_date)} ${next.due_date < today() ? '<span class="warning">Overdue</span>' : ''}</p>${btn('payment-installment', 'Record payment', next.id)}` : '<p class="muted">No outstanding installments. Add a due date to a booked expense below.</p>'}
+    <section class="panel"><div class="section-head"><h2>Next payment</h2><a href="#installments">All installments</a></div>${next ? `<p><strong>${fmt(next.remaining)}</strong> · ${esc(next.label)} · ${esc(expenseName(next.expense_id))}</p><p>${canSeeVendors()?esc(vendorName(data.expenses.find(e => e.id === next.expense_id)?.vendor_id))+' · ':''}Due ${esc(next.due_date)} ${next.due_date < today() ? '<span class="warning">Overdue</span>' : ''}</p>${canEditBudget()?btn('payment-installment', 'Record payment', next.id):''}` : '<p class="muted">No outstanding installments. Add a due date to a booked expense below.</p>'}
     <p class="muted">${fmt(totals.allocated)} allocated to budgeted amounts · ${fmt(data.wedding.cap_cents - totals.allocated)} left to allocate</p></section>
-    ${plannerOverview(data,today())}
+    ${plannerOverview(data,today(),{showGuests:!data.shared||canViewSharedFeature('guests'),showChecklist:!data.shared||canViewSharedFeature('planning')})}
     <div class="twocol"><section class="panel"><div class="section-head"><h2>Budget vs. paid</h2><select aria-label="Chart comparison" id="comparison"><option value="paid" ${comparison==='paid'?'selected':''}>Paid</option><option value="forecast" ${comparison==='forecast'?'selected':''}>Forecast</option></select></div><div class="legend"><span>Lilac: budgeted amounts</span><span>Green: paid / forecast</span></div><div id="bars">${bars(comparison)}</div></section><section class="panel"><h2>Spending breakdown</h2>${breakdown()}</section></div>
-    <section class="panel"><div class="section-head"><h2>Category amounts & overages</h2>${btn('category-new', 'Add category')}</div><p class="muted">Budgeted amounts come from the expenses in each category. Select a category to see its items.</p><div class="table-wrap"><table><thead><tr><th>Category</th><th>Budgeted amount</th><th>Forecast</th><th>Paid</th><th>Forecast vs. budgeted amount</th><th></th></tr></thead><tbody>${totals.categories.map(c => `<tr><td>${btn('filter-category', esc(c.name), c.id)}</td><td>${fmt(c.target)}</td><td>${fmt(c.forecast)}${c.unknown ? ' + unknown' : ''}</td><td>${fmt(c.paid)}</td><td class="${c.forecast > c.target ? 'warning' : 'good'}">${variance(c.forecast - c.target)}</td><td>${btn('category-edit', 'Rename', c.id)}${data.feedback_ready?btn('category-delete','Delete',c.id):''}</td></tr>`).join('')}</tbody></table></div></section>
+    <section class="panel"><div class="section-head"><h2>Category amounts & overages</h2>${canEditBudget()?btn('category-new', 'Add category'):''}</div><p class="muted">Budgeted amounts come from the expenses in each category. Select a category to see its items.</p><div class="table-wrap"><table><thead><tr><th>Category</th><th>Budgeted amount</th><th>Forecast</th><th>Paid</th><th>Forecast vs. budgeted amount</th><th></th></tr></thead><tbody>${totals.categories.map(c => `<tr><td>${btn('filter-category', esc(c.name), c.id)}</td><td>${fmt(c.target)}</td><td>${fmt(c.forecast)}${c.unknown ? ' + unknown' : ''}</td><td>${fmt(c.paid)}</td><td class="${c.forecast > c.target ? 'warning' : 'good'}">${variance(c.forecast - c.target)}</td><td>${canEditBudget()?btn('category-edit', 'Rename', c.id):''}${canDeleteBudget()&&data.feedback_ready?btn('category-delete','Delete',c.id):''}</td></tr>`).join('')}</tbody></table></div></section>
     <section class="panel" id="expenses"><div class="section-head"><h2>Expenses</h2>${select('category-filter', 'Filter category', [['', 'All categories'], ...opts(data.categories)], selectedCategory)}</div>${expenseTable(totals.rows.filter(e => !selectedCategory || e.category_id === selectedCategory))}</section>
     ${selectedExpense ? renderExpense(selectedExpense) : ''}
     ${renderInstallments()}${renderPayments()}`;
@@ -461,7 +480,7 @@ function breakdown() {
   return `<div class="breakdown"><svg class="donut" viewBox="0 0 42 42" role="img" aria-label="Category shares of payments net of refunds; amounts and percentages listed alongside">${circles}</svg><ul>${totals.categories.filter(c => c.paid > 0).map(c => `<li>${esc(c.name)}: ${fmt(c.paid)} (${(100 * c.paid / totals.paid).toFixed(1)}%)</li>`).join('')}</ul></div>`;
 }
 function expenseTable(rows) {
-  return rows.length ? `<div class="table-wrap"><table><thead><tr><th>Expense / vendor</th><th>Budgeted amount</th><th>Forecast</th><th>Paid</th><th>Owed / credit</th><th>Actions</th></tr></thead><tbody>${rows.map(e => `<tr><td><strong>${esc(e.title)}</strong><small>${esc(vendorName(e.vendor_id))} · ${e.agreed_cents === null ? 'Planning' : 'Booked'}</small></td><td>${fmt(e.target_cents)}</td><td>${fmt(e.forecast)}${e.variance !== null ? `<small class="${e.variance > 0 ? 'warning' : ''}">${variance(e.variance)}</small>` : ''}</td><td>${fmt(e.paid)}</td><td>${fmt(e.owed)}${e.credit ? `<small>${fmt(e.credit)} credit</small>` : ''}</td><td>${btn('expense-open', 'Details & quotes', e.id)}${btn('payment-expense', 'Payment / refund', e.id)}${data.feedback_ready?btn('expense-delete','Delete',e.id):''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No expenses here yet. Add a planned expense or a purchase paid in full.</p>';
+  return rows.length ? `<div class="table-wrap"><table><thead><tr><th>Expense / vendor</th><th>Budgeted amount</th><th>Forecast</th><th>Paid</th><th>Owed / credit</th><th>Actions</th></tr></thead><tbody>${rows.map(e => `<tr><td><strong>${esc(e.title)}</strong><small>${canSeeVendors()?`${esc(vendorName(e.vendor_id))} · `:''}${e.agreed_cents === null ? 'Planning' : 'Booked'}</small></td><td>${fmt(e.target_cents)}</td><td>${fmt(e.forecast)}${e.variance !== null ? `<small class="${e.variance > 0 ? 'warning' : ''}">${variance(e.variance)}</small>` : ''}</td><td>${fmt(e.paid)}</td><td>${fmt(e.owed)}${e.credit ? `<small>${fmt(e.credit)} credit</small>` : ''}</td><td>${btn('expense-open', canSeeVendors()?'Details & quotes':'Details', e.id)}${canEditBudget()?btn('payment-expense', 'Payment / refund', e.id):''}${canDeleteBudget()&&data.feedback_ready?btn('expense-delete','Delete',e.id):''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No expenses here yet. Add a planned expense or a purchase paid in full.</p>';
 }
 function renderQuote(q, expense) {
   const vendor = data.vendors.find(v => v.id === q.vendor_id);
@@ -481,22 +500,22 @@ function renderQuote(q, expense) {
 function renderExpense(id) {
   const e = data.expenses.find(e => e.id === id); if (!e) return '';
   const quotes = data.quotes.filter(q => q.expense_id === id);
-  return `<section class="panel" id="expense-detail"><div class="section-head"><h2>${esc(e.title)}</h2><div class="actions">${btn('expense-edit', 'Edit expense', id)}${e.agreed_cents !== null ? btn('amend', 'Amend agreement', id)+(data.feedback_ready?btn('unbook','Unbook agreement',id):'') : btn('book', 'Book expense', id)}${btn('quote-new', 'Add quote', id)}${e.agreed_cents !== null ? btn('installment-new', 'Add installment', id) : ''}</div></div><p>${esc(e.notes)}</p>
+  return `<section class="panel" id="expense-detail"><div class="section-head"><h2>${esc(e.title)}</h2><div class="actions">${canEditBudget()?btn('expense-edit', 'Edit expense', id)+(e.agreed_cents!==null?btn('amend','Amend agreement',id)+(data.feedback_ready?btn('unbook','Unbook agreement',id):'')+btn('installment-new','Add installment',id):btn('book','Book expense',id)):''}${!data.shared?btn('quote-new','Add quote',id):''}</div></div><p>${esc(e.notes)}</p>
     ${e.menu_linked?`<p class="good">Linked menu estimate: <strong>${fmt(e.menu_estimate_cents)}</strong>. ${e.agreed_cents!==null?'The booked agreement remains the Forecast.':'The menu supplies Forecast while linked, ahead of quotes or the budgeted amount.'} ${btn('tab-menu','Review menu')}</p>`:''}
-    ${e.agreed_cents !== null ? `<p>Agreed price: <strong>${fmt(e.agreed_cents)}</strong>. Quote and menu edits do not change this agreement.</p>` : `<p class="muted">Compare offers below. ${e.menu_linked?'Unlink the menu to use the preferred quote or budgeted amount in Forecast.':'Prefer one to use its total in the forecast.'}</p>`}
-    <div class="quote-grid">${quotes.map(q => renderQuote(q,e)).join('') || '<p class="empty">No quotes yet. Add offers for this job to compare packages side by side.</p>'}</div>
-    ${e.agreed_cents === null && e.preferred_quote_id ? btn('clear-preferred',e.menu_linked?'Clear preferred quote (menu stays linked)':'Use budgeted amount instead', e.id) : ''}
+    ${e.agreed_cents !== null ? `<p>Agreed price: <strong>${fmt(e.agreed_cents)}</strong>. Quote and menu edits do not change this agreement.</p>` : canSeeVendors()?`<p class="muted">Compare offers below. ${e.menu_linked?'Unlink the menu to use the preferred quote or budgeted amount in Forecast.':'Prefer one to use its total in the forecast.'}</p>`:''}
+    ${canSeeVendors()?`<div class="quote-grid">${quotes.map(q => renderQuote(q,e)).join('') || '<p class="empty">No quotes yet. Add offers for this job to compare packages side by side.</p>'}</div>`:''}
+    ${!data.shared && e.agreed_cents === null && e.preferred_quote_id ? btn('clear-preferred',e.menu_linked?'Clear preferred quote (menu stays linked)':'Use budgeted amount instead', e.id) : ''}
     ${data.amendments.filter(a => a.expense_id === id).map(a => `<p><small>Amendment ${esc(a.created_at.slice(0,10))} · ${fmt(a.previous_cents)} → ${a.agreed_cents===null?'Unbooked':fmt(a.agreed_cents)} · ${esc(a.reason)} · ${esc(memberName(a.entered_by))}</small></p>`).join('')}
     <p class="muted">Installment schedule: ${fmt(data.installments.filter(i => i.expense_id === id).reduce((s,i) => s+i.amount_cents,0))} · Agreed: ${fmt(e.agreed_cents)}. Unlinked payments need reconciliation against the schedule.</p></section>`;
 }
 function renderInstallments() {
   return `<section class="panel" id="installments"><h2>Installments & due dates</h2><p class="muted">Balances use linked payments and refunds. Unlinked transactions are included in the expense balance, but do not settle an installment.</p>${data.installments.length ? `<div class="table-wrap"><table><thead><tr><th>Due</th><th>Expense / installment</th><th>Scheduled</th><th>Remaining</th><th></th></tr></thead><tbody>${data.installments.map(i => {
     const balance = installmentBalance(i, data.payments);
-    return `<tr><td>${esc(i.due_date)}${balance > 0 && i.due_date < today() ? '<small class="warning">Overdue</small>' : ''}</td><td>${esc(expenseName(i.expense_id))}<small>${esc(i.label)}</small></td><td>${fmt(i.amount_cents)}</td><td>${fmt(Math.max(0,balance))}${balance < 0 ? `<small>${fmt(-balance)} credit</small>` : ''}</td><td>${btn('payment-installment','Payment / refund',i.id)}${btn('installment-edit','Edit',i.id)}${data.feedback_ready?btn('installment-delete','Delete',i.id):''}</td></tr>`;
+    return `<tr><td>${esc(i.due_date)}${balance > 0 && i.due_date < today() ? '<small class="warning">Overdue</small>' : ''}</td><td>${esc(expenseName(i.expense_id))}<small>${esc(i.label)}</small></td><td>${fmt(i.amount_cents)}</td><td>${fmt(Math.max(0,balance))}${balance < 0 ? `<small>${fmt(-balance)} credit</small>` : ''}</td><td>${canEditBudget()?btn('payment-installment','Payment / refund',i.id)+btn('installment-edit','Edit',i.id):''}${canDeleteBudget()&&data.feedback_ready?btn('installment-delete','Delete',i.id):''}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<p class="empty">Open a booked expense to add its deposit and balance dates.</p>'}</section>`;
 }
 function renderPayments() {
-  return `<section class="panel" id="payments"><h2>Payment ledger</h2><p class="muted">${data.feedback_ready?'Edit or delete incorrect records below. Changes keep a private history and update balances; they do not move money.':'Payments are preserved. Record an offsetting transaction to correct a mistake.'} ${fmt(totals.unallocated)} net payments are not linked to installments.</p>${data.payments.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Expense / installment</th><th>Type / amount</th><th>Payer / entered by</th><th>Notes / actions</th></tr></thead><tbody>${[...data.payments].reverse().map(p => `<tr><td>${esc(p.paid_on)}</td><td>${esc(expenseName(p.expense_id))}<small>${esc(data.installments.find(i => i.id === p.installment_id)?.label || (p.installment_id?'Schedule paused while unbooked':'Unallocated — reconcile if scheduled'))}</small></td><td>${esc(p.kind)}<small>${fmt(p.amount_cents)}</small></td><td>${esc(memberName(p.payer_id))}<small>Entered by ${esc(memberName(p.entered_by))}</small></td><td>${esc(p.notes)}${data.feedback_ready?btn('payment-edit','Edit',p.id)+btn('payment-delete','Delete',p.id)+btn('payment-history','History',p.id):''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Your first deposit, purchase, or refund will appear here.</p>'}</section>`;
+  return `<section class="panel" id="payments"><h2>Payment ledger</h2><p class="muted">${data.feedback_ready?'Edit or delete incorrect records below. Changes keep a private history and update balances; they do not move money.':'Payments are preserved. Record an offsetting transaction to correct a mistake.'} ${fmt(totals.unallocated)} net payments are not linked to installments.</p>${data.payments.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Expense / installment</th><th>Type / amount</th><th>Payer / entered by</th><th>Notes / actions</th></tr></thead><tbody>${[...data.payments].reverse().map(p => `<tr><td>${esc(p.paid_on)}</td><td>${esc(expenseName(p.expense_id))}<small>${esc(data.installments.find(i => i.id === p.installment_id)?.label || (p.installment_id?'Schedule paused while unbooked':'Unallocated — reconcile if scheduled'))}</small></td><td>${esc(p.kind)}<small>${fmt(p.amount_cents)}</small></td><td>${esc(memberName(p.payer_id))}<small>Entered by ${esc(memberName(p.entered_by))}</small></td><td>${esc(p.notes)}${data.feedback_ready?(canEditBudget()?btn('payment-edit','Edit',p.id):'')+(canDeleteBudget()?btn('payment-delete','Delete',p.id):'')+btn('payment-history','History',p.id):''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Your first deposit, purchase, or refund will appear here.</p>'}</section>`;
 }
 function renderVendorTours(tours) {
   if (!tours.length) return '<p class="muted">No upcoming tours.</p>';
@@ -717,7 +736,8 @@ function exportGuests() {
 }
 function categoryForm(id) {
   const c = data.categories.find(c => c.id === id);
-  openForm(c ? 'Rename category' : 'Add category',input('name','Category name',c?.name || '','text','required maxlength="100"'), f => c ? update('categories',c,{name:f.name.trim()}) : insert('categories',{name:f.name.trim()}));
+  openForm(c ? 'Rename category' : 'Add category',input('name','Category name',c?.name || '','text','required maxlength="100"'),
+    f => savePlanningRecord('categories',c,{name:f.name.trim()}));
 }
 function vendorForm(id, guided = false) {
   const v = data.vendors.find(v => v.id === id);
@@ -740,13 +760,14 @@ function expenseForm(id) {
   if (!data.categories.length) { categoryForm(); return; }
   const e = data.expenses.find(e => e.id === id), expenseId = e?.id || crypto.randomUUID(), paymentId = crypto.randomUUID();
   const booked = e?.agreed_cents !== null && !!e;
+  const canLinkVendor = !booked && canSeeVendors();
   const fields = (!e ? select('mode','Entry type',[
     ['planned','Planned expense'],['booked','Booked / agreed price'],['paid','Purchase paid in full'],
   ]) : '')
     + input('title','Expense name',e?.title || '','text','required maxlength="160"')
     + select('category_id','Category',opts(data.categories),e?.category_id || data.categories[0].id)
     + amount('target','Budgeted amount (blank = unknown; 0 is a real amount)',e?.target_cents ?? null)
-    + (!booked ? select('vendor_id','Vendor (optional)',[['','No vendor linked'],...opts(data.vendors)],e?.vendor_id || '') : '')
+    + (canLinkVendor ? select('vendor_id','Vendor (optional)',[['','No vendor linked'],...opts(data.vendors)],e?.vendor_id || '') : '')
     + area('notes','Notes',e?.notes)
     + (!e ? '<div id="agreement-fields" hidden>'
       + amount('agreed','Agreed price / full purchase amount') + '</div><div id="purchase-fields" hidden>'
@@ -754,12 +775,12 @@ function expenseForm(id) {
       + select('payer_id','Purchase paid by',data.members.map(m => [m.user_id,m.display_name]),api.session.user.id)
       + '<p class="muted">Save once to record this purchase and its full payment together. No installment entry is needed. A free purchase records an agreed price of zero without a payment.</p></div>' : '');
   openForm(e ? 'Edit expense' : 'Add expense or purchase', fields, async f => {
-    const fields = {title:f.title.trim(),category_id:f.category_id,target_cents:cents(f.target,true),notes:f.notes,...(!booked ? {vendor_id:f.vendor_id || null} : {})};
-    if (e) return update('expenses',e,fields);
+    const fields = {title:f.title.trim(),category_id:f.category_id,target_cents:cents(f.target,true),notes:f.notes,...(canLinkVendor ? {vendor_id:f.vendor_id || null} : {})};
+    if (e) return savePlanningRecord('expenses',e,fields);
     const agreed = f.mode === 'planned' ? null : cents(f.agreed);
     const expense = {id:expenseId,wedding_id:weddingId,...fields,agreed_cents:agreed};
     const payment = f.mode === 'paid' && agreed > 0 ? {id:paymentId,wedding_id:weddingId,expense_id:expenseId,kind:'payment',amount_cents:agreed,paid_on:f.paid_on,payer_id:f.payer_id,notes:'Paid in full at purchase'} : null;
-    return operation('rpc/create_expense',{e:expense,p:payment});
+    return operation(data.shared?'rpc/create_shared_expense':'rpc/create_expense',{e:expense,p:payment});
   });
   if (!e) $('#f-mode').onchange = () => {
     const mode = $('#f-mode').value;
@@ -781,20 +802,31 @@ function quoteForm(id, expenseId) {
 function bookForm(id, quoteId) {
   const e = data.expenses.find(e => e.id === id), q = data.quotes.find(q => q.id === quoteId);
   if (e.agreed_cents !== null) throw new Error('This expense is already booked. Use an amendment.');
-  openForm('Record the agreement', `<p>${esc(e.title)}${q ? ` · ${esc(q.package_name)} · ${esc(vendorName(q.vendor_id))}` : ''}</p>` + amount('agreed','Agreed price',q ? quoteTotal(q) : null,true) + (!q ? select('vendor_id','Vendor',[['','No vendor linked'],...opts(data.vendors)],e.vendor_id || '') : '') + '<p class="muted">Booking uses this existing expense. Other offers stay available for reference.</p>', f => update('expenses',e,{agreed_cents:cents(f.agreed),booked_quote_id:q?.id || null,preferred_quote_id:q?.id || e.preferred_quote_id,vendor_id:q?.vendor_id || f.vendor_id || null}));
+  openForm('Record the agreement', `<p>${esc(e.title)}${q ? ` · ${esc(q.package_name)} · ${esc(vendorName(q.vendor_id))}` : ''}</p>`
+    + amount('agreed','Agreed price',q ? quoteTotal(q) : null,true)
+    + (!q&&canSeeVendors() ? select('vendor_id','Vendor',[['','No vendor linked'],...opts(data.vendors)],e.vendor_id || '') : '')
+    + '<p class="muted">Booking uses this existing expense. Other offers stay available for reference.</p>', f => {
+      const fields = {agreed_cents:cents(f.agreed)};
+      if (q || !data.shared) {
+        fields.booked_quote_id=q?.id || null;
+        fields.preferred_quote_id=q?.id || e.preferred_quote_id;
+      }
+      if (canSeeVendors()) fields.vendor_id=q?.vendor_id || f.vendor_id || null;
+      return savePlanningRecord('expenses',e,fields);
+    });
 }
 function amendForm(id) {
   const e = data.expenses.find(e => e.id === id);
   openForm('Amend the agreed price',amount('agreed','New agreed price',e.agreed_cents,true) + area('reason','Reason for contract amendment') + '<p class="muted">The original quote stays preserved. This change is recorded in the expense’s amendment history.</p>', f => {
     if (f.reason.trim().length < 3) throw new Error('Explain the contract amendment.');
-    return update('expenses',e,{agreed_cents:cents(f.agreed),amendment_reason:f.reason.trim()});
+    return savePlanningRecord('expenses',e,{agreed_cents:cents(f.agreed),amendment_reason:f.reason.trim()});
   });
 }
 function installmentForm(id, expenseId) {
   const i = data.installments.find(i => i.id === id);
   openForm(i ? 'Edit installment' : 'Add installment',input('label','Installment name',i?.label || '','text','required maxlength="120"') + amount('amount','Scheduled amount',i?.amount_cents ?? null,true) + input('due_date','Due date',i?.due_date || today(),'date','required'), f => {
     const fields = {label:f.label.trim(),amount_cents:cents(f.amount),due_date:f.due_date};
-    return i ? update('installments',i,fields) : insert('installments',{...fields,expense_id:expenseId});
+    return savePlanningRecord('installments',i,i?fields:{...fields,expense_id:expenseId});
   });
 }
 function paymentForm(expenseId = '', installmentId = '', paymentId = '') {
@@ -805,7 +837,8 @@ function paymentForm(expenseId = '', installmentId = '', paymentId = '') {
   openForm(payment?'Edit payment or refund':'Record payment or refund',select('expense_id','Expense',opts(data.expenses,'title'),chosen) + select('kind','Transaction type',[['payment','Payment / deposit'],['refund','Refund from vendor']],payment?.kind||'payment') + amount('amount','Amount',payment?.amount_cents??null,true) + input('paid_on','Payment / refund date',payment?.paid_on||today(),'date','required') + select('payer_id','Paid by / refunded to',data.members.map(m => [m.user_id,m.display_name]),payment?.payer_id||api.session.user.id) + '<div id="installment-select"></div>' + area('notes','Notes',payment?.notes||'') + '<p class="muted">Recording or editing a transaction does not move money. Original recorder attribution and change history are preserved.</p>', f => {
     const record={expense_id:f.expense_id,installment_id:f.installment_id || null,kind:f.kind,amount_cents:cents(f.amount),paid_on:f.paid_on,payer_id:f.payer_id,notes:f.notes};
     if(!record.amount_cents)throw new Error('Payments and refunds must be greater than zero.');
-    return payment?update('payments',payment,record):operation('rpc/record_payment',{p:{id,wedding_id:weddingId,...record}});
+    return payment?savePlanningRecord('payments',payment,record)
+      :operation(data.shared?'rpc/record_shared_payment':'rpc/record_payment',{p:{id,wedding_id:weddingId,...record}});
   });
   const draw = () => {
     const expense = $('#f-expense_id').value;
@@ -829,7 +862,9 @@ function unbookForm(id) {
   requireFeedback();const e=data.expenses.find(e=>e.id===id);
   openForm('Unbook agreement',`<p>Return ${esc(e.title)} to planning. Forecast returns to ${e.menu_linked?'its linked menu estimate':'its budgeted amount'}. Existing payments and agreement history stay recorded; installment reminders pause until it is booked again. This does not cancel a real vendor contract or refund money.</p>`+area('reason','Reason for unbooking'),f=>{
     if(f.reason.trim().length<3)throw new Error('Enter a reason for unbooking.');
-    return update('expenses',e,{agreed_cents:null,preferred_quote_id:null,booked_quote_id:null,amendment_reason:f.reason.trim()});
+    const fields = {agreed_cents:null,amendment_reason:f.reason.trim()};
+    if (!data.shared) Object.assign(fields,{preferred_quote_id:null,booked_quote_id:null});
+    return savePlanningRecord('expenses',e,fields);
   });
 }
 let cleaningFiles = false;
@@ -905,8 +940,10 @@ function deleteForm(table,id) {
 }
 async function paymentHistory(id) {
   const epoch = sessionEpoch;
-  const history=await api.request(`record_history?table_name=eq.payments&record_id=eq.${encodeURIComponent(id)}&order=created_at.desc`);
-  if (epoch !== sessionEpoch) return;
+  const history=await (data.shared
+    ? api.request('rpc/shared_payment_history',{method:'POST',body:{w:weddingId,payment:id}})
+    : api.request(`record_history?table_name=eq.payments&record_id=eq.${encodeURIComponent(id)}&order=created_at.desc`));
+  if (epoch !== sessionEpoch || (data.shared && !canViewSharedFeature('budget'))) return;
   openForm('Payment change history',history.map(h=>`<article><p>${esc(h.created_at)} · ${esc(memberName(h.entered_by))}</p><p>${esc(h.previous.kind)} ${fmt(h.previous.amount_cents)} on ${esc(h.previous.paid_on)} → ${esc(h.current_record.kind)} ${fmt(h.current_record.amount_cents)} on ${esc(h.current_record.paid_on)}</p><p>Payer: ${esc(memberName(h.previous.payer_id))} → ${esc(memberName(h.current_record.payer_id))}</p><p>Expense: ${esc(expenseName(h.previous.expense_id))} → ${esc(expenseName(h.current_record.expense_id))}</p><p>Installment: ${esc(h.previous.installment_id||'Unallocated')} → ${esc(h.current_record.installment_id||'Unallocated')}</p><p>Notes: ${esc(h.previous.notes)} → ${esc(h.current_record.notes)}</p></article>`).join('')||'<p>No edits recorded yet.</p>',()=>{});
   $('#save').hidden=true;
 }
@@ -980,10 +1017,12 @@ function menuMealForm(guestId) {
   };draw();$('#f-course_id').onchange=draw;
 }
 function menuLinkForm() {
-  requireMenu();const estimate=menuEstimate(data),wedding=data.wedding;
+  requireMenu();const estimate=visibleMenuEstimate(),wedding=data.wedding;
   openForm('Link our catering expense',select('expense_id','One existing expense',[['','No expense linked'],...opts(data.expenses,'title')],data.wedding.menu_expense_id||'')
-    +`<p>Current menu estimate: ${fmt(estimate.cents)}. Unbooked Forecast uses the linked menu estimate instead of its preferred quote or budgeted amount. Booked agreements and payments stay unchanged. This does not create an expense.</p>`
-    +'<p>To include catering fees, rentals, tax, or service in this estimate, add selected fixed-price package lines. Unlinking restores the usual quote/budget forecast.</p>',f=>update('weddings',wedding,{menu_expense_id:f.expense_id||null}));
+    +`<p>Current menu estimate: ${fmt(estimate)}. Unbooked Forecast uses the linked menu estimate instead of its preferred quote or budgeted amount. Booked agreements and payments stay unchanged. This does not create an expense.</p>`
+    +'<p>To include catering fees, rentals, tax, or service in this estimate, add selected fixed-price package lines. Unlinking restores the usual quote/budget forecast.</p>',f=>data.shared
+      ? operation('rpc/save_shared_menu_link',{w:wedding.id,previous_expense:wedding.menu_expense_id||null,next_expense:f.expense_id||null})
+      : update('weddings',wedding,{menu_expense_id:f.expense_id||null}));
 }
 function menuPhotoForm(id) {
   requireMenu();const dish=data.menu_options.find(o=>o.id===id);let path='',uploaded=false;
@@ -1081,7 +1120,13 @@ function exportCSVs() {
     const url = URL.createObjectURL(new Blob([csv(rows)],{type:'text/csv;charset=utf-8'}));
     const a = document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
   };
-  download('wedding-expenses.csv', [['expense_id','category','title','vendor','currency','target_cents','forecast_cents','agreed_cents','paid_net_cents','owed_cents','credit_cents','preferred_quote_id','booked_quote_id','notes'],...totals.rows.map(e => [e.id,data.categories.find(c => c.id === e.category_id)?.name,e.title,vendorName(e.vendor_id),data.wedding.currency,e.target_cents,e.forecast,e.agreed_cents,e.paid,e.owed,e.credit,e.preferred_quote_id,e.booked_quote_id,e.notes])]);
+  const vendorColumns = canSeeVendors();
+  download('wedding-expenses.csv', [['expense_id','category','title',...(vendorColumns?['vendor']:[]),
+    'currency','target_cents','forecast_cents','agreed_cents','paid_net_cents','owed_cents','credit_cents',
+    ...(vendorColumns?['preferred_quote_id','booked_quote_id']:[]),'notes'],
+  ...totals.rows.map(e => [e.id,data.categories.find(c=>c.id===e.category_id)?.name,e.title,
+    ...(vendorColumns?[vendorName(e.vendor_id)]:[]),data.wedding.currency,e.target_cents,e.forecast,e.agreed_cents,
+    e.paid,e.owed,e.credit,...(vendorColumns?[e.preferred_quote_id,e.booked_quote_id]:[]),e.notes])]);
   download('wedding-payments.csv', [['payment_id','expense_id','expense','installment_id','kind','amount_cents','currency','date','payer','payer_id','entered_by','entered_by_id','notes'],...data.payments.map(p => [p.id,p.expense_id,expenseName(p.expense_id),p.installment_id,p.kind,p.amount_cents,data.wedding.currency,p.paid_on,memberName(p.payer_id),p.payer_id,memberName(p.entered_by),p.entered_by,p.notes])]);
   notify('Exported expense and payment CSVs. Allow multiple downloads if your browser asks. Amounts are integer cents.');
 }
@@ -1192,7 +1237,13 @@ document.addEventListener('click', async event => {
       && !(canViewSharedFeature('menu') && canViewSharedFeature('guests') && ['menu-export','menu-print'].includes(action))
       && !(canEditSharedFeature('menu') && canViewSharedFeature('guests') && action==='menu-meal')
       && !(canEditSharedFeature('menu') && ['menu-course-new','menu-course-edit','menu-dish-new','menu-dish-edit','menu-toggle','menu-photo'].includes(action))
+      && !(canEditSharedFeature('menu') && canEditSharedFeature('budget') && action==='menu-link')
+      && !(canViewSharedFeature('menu') && canViewSharedFeature('budget') && action==='menu-expense')
       && !(canDeleteSharedFeature('menu') && ['menu-course-delete','menu-dish-delete'].includes(action))
+      && !(canViewSharedFeature('budget') && ['tab-budget','expense-open','filter-category','export','payment-history'].includes(action))
+      && !(canEditSharedFeature('budget') && ['category-new','category-edit','expense-new','expense-edit','book','amend','unbook',
+        'installment-new','installment-edit','payment-new','payment-installment','payment-expense','payment-edit'].includes(action))
+      && !(canDeleteSharedFeature('budget') && ['category-delete','expense-delete','installment-delete','payment-delete'].includes(action))
       && !(action==='archive-files' && data.archive_files_pending)
       && !(canViewSharedFeature('moodboard') && ['tab-moodboard','moodboard-refresh'].includes(action))
       && !(action==='moodboard-edit' && canEditSharedFeature('moodboard'))

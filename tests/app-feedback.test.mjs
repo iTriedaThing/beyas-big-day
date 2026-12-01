@@ -373,6 +373,44 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.equal(el('fields').innerHTML,'');
   assert.doesNotMatch(el('main').innerHTML,/moodboard-frame|tab-moodboard|pinterest\.com/);
   assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"/);
+  sharedSnapshot={
+    wedding:{id:secondWedding.id,name:secondWedding.name,currency:'USD',cap_cents:200000,time_zone:'UTC'},
+    permissions:{budget:'view'},members:[],categories:[{id:'shared-category',name:'Shared category'}],
+    expenses:[{id:'shared-expense',category_id:'shared-category',title:'Shared expense',notes:'Visible expense notes',
+      target_cents:1200,agreed_cents:null,forecast_cents:null,version:1}],
+    payments:[],installments:[],amendments:[]
+  };
+  poll.fn();await settle();
+  await click('tab-budget');
+  assert.match(el('main').innerHTML,/Shared expense/);
+  assert.doesNotMatch(el('main').innerHTML,/planning-glance|Open guest list|Open checklist|data-action="(?:expense-new|expense-edit|expense-delete|quote-new|payment-new|settings)"/);
+  await click('expense-open','shared-expense');
+  assert.match(el('main').innerHTML,/Visible expense notes/);
+  assert.doesNotMatch(el('main').innerHTML,/quote-grid|Review menu|data-action="(?:book|expense-edit|expense-delete)"/);
+  const budgetExports=new Map();
+  globalThis.document.createElement=()=>({click(){budgetExports.set(this.download,this.href);}});
+  await click('export');
+  const expenseCSV=await (await previous.get('fetch').value(budgetExports.get('wedding-expenses.csv'))).text();
+  assert.match(expenseCSV,/Shared expense/);
+  assert.doesNotMatch(expenseCSV,/"vendor"|preferred_quote_id|booked_quote_id/);
+  budgetExports.forEach(url=>URL.revokeObjectURL(url));
+  sharedSnapshot.permissions.planning='view';
+  sharedSnapshot.tasks=[{id:'shared-task',title:'Visible next task',planning_window:'12_plus',due_date:'2099-01-02',completed:false}];
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/Open checklist/);
+  assert.doesNotMatch(el('main').innerHTML,/Open guest list/);
+  sharedSnapshot.permissions.budget='edit';
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/data-action="expense-edit"/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="expense-delete"/);
+  await click('expense-edit','shared-expense');
+  assert.doesNotMatch(el('fields').innerHTML,/f-vendor_id/);
+  await submit({title:'Updated expense',category_id:'shared-category',target:'12.00',notes:''});
+  assert.deepEqual(planningRequests.at(-1),{w:secondWedding.id,kind:'expenses',record_id:'shared-expense',expected:1,
+    changes:{title:'Updated expense',category_id:'shared-category',target_cents:1200,notes:''}});
+  sharedSnapshot.permissions.budget='delete';
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/data-action="expense-delete"/);
   secondWedding.can_manage_features=true;
   await click('wedding-access');
   await click('feature-management',secondWedding.id);

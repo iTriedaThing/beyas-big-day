@@ -46,9 +46,22 @@ The following mapping guides implementation. A record’s own fields are visible
 
 For example, archiving a household can release seats. Check Guest list Delete and the applicable Seating chart permission for the affected placements before accepting the request. If an operation would hide, restore, unlink or destroy data beyond the actor’s grants, reject the entire action without revealing restricted record details. Recheck impact and permissions when the action executes. Independently archived children must stay archived when a parent is restored. Use the existing [Archive regression suite](tests/archive-access.sql) for these relationships.
 
+## Budget inventory and access tests
+
+| Budget surface | Ownership and access |
+| --- | --- |
+| Forecast, cap and category charts | Budget owns categories, targets, agreements and totals. Forecast can use a preferred vendor quote or linked menu estimate. When the source is hidden, leave that forecast incomplete. The cap is displayed in Budget and edited in owner-only Wedding settings. |
+| At a glance | Guest list supplies RSVP totals. Our checklist supplies completion and the next task. Render each summary only with its source View grant. Omit the whole section when both sources are hidden. |
+| Expense details and CSV | Budget owns expenses and amendment history. Vendors & quotes owns vendor contact details, package terms and quote identifiers. Hide those fields in the snapshot, screen and CSV without Vendors & quotes View. Selecting or booking a quote needs both Edit grants. |
+| Next payment, installments and payment ledger | Budget owns amounts, balances, refunds and attribution. Include only the member names needed by the ledger or its editor. Schedule may show payment reminders with Budget View and offer recording with Budget Edit. |
+| Linked catering expense | Our menu owns the menu link and estimate. A change to that link needs Menu Edit and Budget Edit. Budget may show its permitted estimate only with Menu View and any source data used in the estimate. |
+| Delete, restore and permanent deletion | Budget Delete permits moving eligible records to Archive. Category and expense changes can affect quotes and a linked catering expense. The server checks those consequences before mutating records. Archive separately checks its own permission for restore, preview and purge. |
+
+The database regression suite exercises Budget without a grant, Budget View with its source features hidden, Budget Edit, Budget Delete, and a cross-feature archive denial. The app fixture checks that the visible controls follow the same grants.
+
 ## Implementation order
 
-The draft invite form lists all ten features and uses the server’s supported levels to determine which grants can be selected. Guest list, Mood board, Our checklist, Schedule, Day-of itinerary, Archive, Seating chart and Our menu support all four levels. Archive shows eligible entries from accessible features and checks the affected records before restore or permanent deletion. Schedule hides tasks without Checklist View. Seating shows anonymous occupancy without Guest list View. Our menu requires Guest list View for named meals, and its private dish photos follow Menu access. Mood board Delete unlinks the board from the wedding planner.
+The draft invite form lists all ten features and uses the server’s supported levels to determine which grants can be selected. Budget, Guest list, Mood board, Our checklist, Schedule, Day-of itinerary, Archive, Seating chart and Our menu support all four levels. Vendors & quotes and its shared booking actions are pending. Archive checks the affected records before restore or permanent deletion. Schedule respects Checklist and Budget grants. Seating shows anonymous occupancy without Guest list View. Our menu requires Guest list View for named meals, and its private dish photos follow Menu access. Mood board Delete unlinks the board from the wedding planner.
 
 Owners and eligible managers can update supported grants for existing members under **Weddings & invitations → Manage feature access**. The shared planner refreshes on focus and every 20 seconds while visible. The [scoped invitation and snapshot access suite](tests/feature-permissions-access.sql) covers these paths. Coordinate migration and frontend rollout because the existing collaborator invitation endpoint requires explicit grants once the migration is applied.
 
