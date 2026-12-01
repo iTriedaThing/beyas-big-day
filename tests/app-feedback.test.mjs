@@ -123,6 +123,15 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('main').innerHTML,/<option value="forecast" selected>/);
   await click('tab-seating');assert.match(el('main').innerHTML,/<h2>Seating chart<\/h2>/);
   assert.match(el('main').innerHTML,/data-action="tab-seating"[^>]*aria-pressed="true"/);
+  const searchField=el('f-seating-search');
+  listeners.get('input')({target:{id:searchField.id,value:'sAm'}});
+  assert.match(el('unassigned-guest-results').innerHTML,/Sam Rivera/);
+  assert.doesNotMatch(el('unassigned-guest-results').innerHTML,/Alex Rivera/);
+  assert.equal(el('f-seating-search'),searchField);
+  await click('seating-event','ceremony');
+  assert.match(el('main').innerHTML,/id="f-seating-search"[^>]*value="sAm"/);
+  listeners.get('input')({target:{id:searchField.id,value:''}});
+  assert.match(el('unassigned-guest-results').innerHTML,/Alex Rivera/);
   await click('tab-planning');assert.match(el('main').innerHTML,/<h2>Your road to/);
   await click('tab-vendors');assert.match(el('main').innerHTML,/<a href="https:\/\/example.invalid\//);
   await click('compare-vendor','vendor');

@@ -1,4 +1,5 @@
-import {escapeHTML as esc, button, select} from './ui.js';
+import {escapeHTML as esc, button, input, select} from './ui.js';
+import {attributionOptions} from './features.js';
 
 export const shapes = [['round','Circular'], ['rectangle','Rectangular'], ['square','Square']];
 export const guestLabel = guest => guest.name || 'Unnamed companion';
@@ -69,14 +70,31 @@ function detailPanel(plan, unit, {readOnly,canDelete,canSeeGuests,canAssign}) {
     }).join('')}</ul>`:'<p>No guests assigned yet.</p>'}${canAssign?button('seating-assign','Assign household',unit.id):''}</div>`:'<p>Guest list access is required to see names.</p>'}</div></section>`;
 }
 
+export function renderUnassignedGuests(plan, guests, members, search, canAssign) {
+  if (!guests.length) return '<p>No guests awaiting placement.</p>';
+  const query = search.trim().toLowerCase();
+  const sides = new Map(attributionOptions(members));
+  const matches = query ? guests.filter(guest => [
+    guestLabel(guest),
+    plan.households.get(guest.invitation_id).household_name,
+    sides.get(guest.invited_by) || sides.get('')
+  ].some(value => value.toLowerCase().includes(query))) : guests;
+  if (!matches.length) return '<p>No unassigned guests match your search.</p>';
+  return `<ul class="seat-roster">${matches.map(g=>`<li><div><strong>${esc(guestLabel(g))}</strong><small>${esc(plan.households.get(g.invitation_id).household_name)} · ${g.rsvp==='yes'?'Attending':'Awaiting reply'}</small></div>${canAssign&&plan.units.length?button('seating-person','Assign',g.id):''}</li>`).join('')}</ul>`;
+}
+
+export function unassignedGuests(plan) {
+  return plan.guests.filter(guest => !plan.byGuest.has(guest.id));
+}
+
 export function renderSeating(data, event, selectedId,
-  {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests}={}) {
+  {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests,search=''}={}) {
   if (!data.seating_ready) return '<section class="panel"><h2>Seating chart</h2><p>Shared seating will be available once the seating database update is applied.</p></section>';
   const plan = seatingPlan(data,event), ceremony = event === 'ceremony';
   const selected = plan.units.find(u=>u.id===selectedId);
   const controls = `<section class="page-heading"><div><h2>Seating chart</h2><p>${ceremony?'Reserve the family rows, assign every seat, or leave the ceremony open.':'Arrange your tables and keep each household together.'}</p></div><div class="actions" role="group" aria-label="Seating plan">${['reception','ceremony'].map(key=>`<button type="button" class="secondary" data-action="seating-event" data-id="${key}" aria-pressed="${event===key}">${key==='reception'?'Reception':'Ceremony'}</button>`).join('')}</div></section>`;
   if (selected) return controls+detailPanel(plan,selected,{readOnly,canDelete,canSeeGuests,canAssign});
-  const unassigned = plan.guests.filter(g=>!plan.byGuest.has(g.id));
+  const unassigned = unassignedGuests(plan);
   const assigned = plan.units.reduce((n,u)=>n+plan.byUnit.get(u.id).length,0);
   const open = plan.units.reduce((n,u)=>n+u.capacity,0)-assigned;
   const title = ceremony?'Ceremony rows':'Reception tables';
@@ -86,5 +104,8 @@ export function renderSeating(data, event, selectedId,
   }).join('');
   return controls+`<section class="panel"><div class="section-head"><div><h3>${title}</h3><p>${assigned} assigned · ${open} open seats${canSeeGuests?` · ${unassigned.length} unassigned guests`:''}</p></div>${readOnly?'':button('seating-add',ceremony?'+ Add rows':'+ Add tables','','')}</div>
     ${plan.units.length?`${select('seating-unit','Go to a '+(ceremony?'row':'table'),[['','Choose…'],...plan.units.map(u=>[u.id,u.label])])}<div class="seating-board ${ceremony?'ceremony-board':''}">${ceremony?'<p class="altar">Altar</p>':''}${board}</div>`:`<p>${ceremony?'No reserved seating yet. Add rows if you want a ceremony plan.':'Add your first tables, then select one to name it or seat guests.'}</p>`}</section>
-    ${canSeeGuests?`<section class="panel"><h3>Unassigned guests</h3>${unassigned.length?`<ul class="seat-roster">${unassigned.map(g=>`<li><div><strong>${esc(guestLabel(g))}</strong><small>${esc(plan.households.get(g.invitation_id).household_name)} · ${g.rsvp==='yes'?'Attending':'Awaiting reply'}</small></div>${canAssign&&plan.units.length?button('seating-person','Assign',g.id):''}</li>`).join('')}</ul>`:'<p>No guests awaiting placement.</p>'}</section>`:''}`;
+    ${canSeeGuests?`<section class="panel"><h3>Unassigned guests</h3>
+      ${input('seating-search','Search unassigned guests',search,'search','placeholder="Search by household, guest name, or side of the aisle"')}
+      <div id="unassigned-guest-results" aria-live="polite">${renderUnassignedGuests(plan,unassigned,data.members||[],search,canAssign)}</div>
+    </section>`:''}`;
 }
