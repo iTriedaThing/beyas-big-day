@@ -26,7 +26,7 @@ values(:'w',:'owner','Owner'),(:'other',:'outsider','Other owner');
 
 \ir ../supabase/migrations/20261128152502_wedding_archive.sql
 \ir ../supabase/migrations/20261128154300_fix_vendor_photo_upload.sql
-\ir ../supabase/migrations/20261128155611_wedding_feature_permissions.sql
+\ir ../supabase/migrations/20261201133014_wedding_feature_permissions.sql
 
 insert into public.wedding_members(wedding_id,user_id,display_name)
 values(:'w',:'viewer','Viewer'),(:'w',:'teammate','Teammate');

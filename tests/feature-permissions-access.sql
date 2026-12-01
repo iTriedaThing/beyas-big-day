@@ -27,7 +27,7 @@ insert into public.wedding_members values
 \ir ../supabase/migrations/20261128152502_wedding_archive.sql
 \ir ../supabase/migrations/20261128154300_fix_vendor_photo_upload.sql
 update public.wedding_members set is_owner = true where user_id = :'owner' and wedding_id = :'wedding';
-\ir ../supabase/migrations/20261128155611_wedding_feature_permissions.sql
+\ir ../supabase/migrations/20261201133014_wedding_feature_permissions.sql
 
 select pg_temp.assert((select count(*) = 3 from public.wedding_members where is_owner),
   'backfill promotes every existing wedding membership');
