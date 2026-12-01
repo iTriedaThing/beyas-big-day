@@ -52,10 +52,19 @@ export function renderGuests(data,filters,{readOnly=false,canDelete=!readOnly,ca
 }
 function guestRow(g,householdArchived,data,readOnly,canDelete,canEditSeating,canEditMenu) {
   const name=esc(guestName(g));
+  const active = !g.archived && !householdArchived;
+  const seating = data.seating_ready && canEditSeating && active && g.rsvp!=='no'
+    ? btn('guest-seating',esc(g.meal_table || 'Assign reception table'),g.id) : '';
+  const meals = data.menu_ready && canEditMenu && active && g.rsvp==='yes'
+    ? btn('menu-meal','Choose meals',g.id) : '';
+  // Menu and Seating own these shortcuts. Guest Edit only controls guest writes.
+  const actions = seating+meals+(readOnly?'':btn('guest-edit','Edit',g.id)
+    +(data.archive_ready?'':btn('guest-archive',g.archived?'Restore':'Archive',g.id))
+    +(canDelete&&data.feedback_ready?btn('guest-delete','Delete',g.id):''));
   return `<div class="guest-row ${g.archived?'is-archived':''}">
     <div class="guest-person"><span class="person-avatar" aria-hidden="true">${esc((g.name||'+').slice(0,1).toUpperCase())}</span><strong title="${name}">${name}</strong></div>
-    ${readOnly?'':`<div class="actions guest-actions">${data.seating_ready && canEditSeating && !g.archived && !householdArchived && g.rsvp!=='no'?btn('guest-seating',esc(g.meal_table || 'Assign reception table'),g.id):''}${data.menu_ready&&canEditMenu&&g.rsvp==='yes'&&!g.archived&&!householdArchived?btn('menu-meal','Choose meals',g.id):''}${btn('guest-edit','Edit',g.id)}${data.archive_ready?'':btn('guest-archive',g.archived?'Restore':'Archive',g.id)}${canDelete&&data.feedback_ready?btn('guest-delete','Delete',g.id):''}</div>`}
-    <div class="guest-tags">${data.feedback_ready?`<span class="badge">From ${esc(data.members.find(m=>m.user_id===g.invited_by)?.display_name||'Together / unspecified')}</span>`:''}${g.tag?`<span class="badge">${esc(g.tag)}</span>`:''}${g.is_companion?'<span class="muted">Companion</span>':''}${g.gift_received?'<span class="gift-badge">Gift received</span>':''}${data.shared&&g.meal_table&&(readOnly||!canEditSeating)?`<span class="badge">${esc(g.meal_table)}</span>`:''}${g.archived?'<span class="badge">Archived</span>':''}</div>
+    ${actions?`<div class="actions guest-actions">${actions}</div>`:''}
+    <div class="guest-tags">${data.feedback_ready?`<span class="badge">From ${esc(data.members.find(m=>m.user_id===g.invited_by)?.display_name||'Together / unspecified')}</span>`:''}${g.tag?`<span class="badge">${esc(g.tag)}</span>`:''}${g.is_companion?'<span class="muted">Companion</span>':''}${g.gift_received?'<span class="gift-badge">Gift received</span>':''}${data.shared&&g.meal_table&&!seating?`<span class="badge">${esc(g.meal_table)}</span>`:''}${g.archived?'<span class="badge">Archived</span>':''}</div>
     ${readOnly?`<p>RSVP · ${{yes:'Attending',pending:'Pending',no:'Declined'}[g.rsvp]}</p>`:`<div class="rsvp-controls" role="group" aria-label="${name} RSVP">${[['yes','Attending'],['pending','Pending'],['no','Declined']].map(([value,label])=>`<button type="button" class="rsvp-option ${g.rsvp===value?'selected '+value:''}" data-action="guest-rsvp" data-id="${g.id}" data-value="${value}" aria-pressed="${g.rsvp===value}" ${g.archived||householdArchived?'disabled':''}>${label}</button>`).join('')}</div>`}
     ${(g.dietary_flags||[]).length||g.dietary_notes||g.caterer_confirmation?`<div class="guest-dietary"><span>${(g.dietary_flags||[]).map(id=>esc(DIETARY_FLAGS.find(d=>d[0]===id)?.[1]||id)).join(' · ')}</span>${g.dietary_notes?`<p>${esc(g.dietary_notes)}</p>`:''}${g.caterer_confirmation?`<p class="good">Caterer: ${esc(g.caterer_confirmation)}</p>`:''}</div>`:''}</div>`;
 }

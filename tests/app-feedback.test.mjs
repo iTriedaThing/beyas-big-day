@@ -38,7 +38,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
     fetch:async()=>{throw new Error('Unexpected real network request in app fixture');}
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
-  let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot;
+  let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline;
   const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[];
   globalThis.fetch=async(url,options)=>{
     if (sharedSnapshot && String(url).endsWith('/rpc/feature_management')) {
@@ -51,6 +51,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
     if (sharedSnapshot && String(url).endsWith('/rpc/save_guest_record')) {
       const body=JSON.parse(options.body);
       guestRequests.push(body);
+      if (guestSaveOffline) throw new TypeError('The guest save response was lost');
       sharedSnapshot.guests=sharedSnapshot.guests.map(guest=>guest.id===body.record_id
         ? {...guest,...body.changes,version:guest.version+1} : guest);
       return Response.json(null);
@@ -62,6 +63,11 @@ test('feedback flows render and save through the app; Forecast survives polling 
     if (sharedSnapshot && String(url).endsWith('/rpc/shared_planner_snapshot')) {
       assert.equal(JSON.parse(options.body).w, secondWedding.id);
       return Response.json(sharedSnapshot);
+    }
+    if (archivePreviewDelay && String(url).endsWith('/rpc/manage_archive')) {
+      assert.equal(JSON.parse(options.body).action,'preview');
+      await archivePreviewDelay;
+      return Response.json({guests:[{id:'private-guest',label:'Private preview label'}]});
     }
     if (archiveEntries && String(url).endsWith('/rpc/manage_archive')) {
       const body=JSON.parse(options.body);
@@ -486,6 +492,101 @@ test('feedback flows render and save through the app; Forecast survives polling 
     await refreshShared();
     assert.doesNotMatch(el('main').innerHTML,/tab-vendors|Venue shortlist|Ramps included/,
       'revocation clears the comparison view and navigation');
+  });
+  await t.test('grant refresh clears private dialogs and revoked saves while preserving other grants',async()=>{
+    const budgetSnapshot=sharedSnapshot;
+    sharedSnapshot={
+      wedding:{id:secondWedding.id,name:secondWedding.name,time_zone:'UTC',pinterest_board_url:'https://www.pinterest.com/test/board/'},
+      permissions:{guests:'edit',menu:'view',seating:'none',moodboard:'view'},members:[],
+      invitations:[{id:'test-household',household_name:'Test household',contact_email:'',phone:''}],
+      guests:[{id:'test-guest',invitation_id:'test-household',name:'Private editor guest',rsvp:'yes',version:1}],
+      menu_courses:[{id:'test-course',name:'Mains',sort_order:0,choices_offered:true}],menu_options:[]
+    };
+    const refreshShared=async()=>{poll.fn();await settle();};
+    await refreshShared();
+    await click('tab-guests');
+    const guestFields={invitation_id:'test-household',name:'Private editor guest',rsvp:'yes',tag:'',
+      dietary_notes:'Private dietary request',caterer_confirmation:''};
+    await click('guest-edit','test-guest');
+    assert.doesNotMatch(el('fields').innerHTML,/f-meal_table/);
+    await submit(guestFields);
+    assert.equal(guestRequests.at(-1).record_id,'test-guest');
+    assert.ok(!Object.hasOwn(guestRequests.at(-1).changes,'meal_table'));
+    await click('guest-new','test-household');
+    assert.doesNotMatch(el('fields').innerHTML,/f-meal_table/);
+    await submit({...guestFields,name:'New guest'});
+    assert.equal(guestRequests.at(-1).expected,null);
+    assert.ok(!Object.hasOwn(guestRequests.at(-1).changes,'meal_table'));
+
+    await click('guest-edit','test-guest');
+    assert.match(el('fields').innerHTML,/Private editor guest/);
+    el('cancel').onclick();
+    assert.equal(el('editor').open,false);
+    const guests=sharedSnapshot.guests;
+    const invitations=sharedSnapshot.invitations;
+    sharedSnapshot.permissions.guests='none';
+    delete sharedSnapshot.guests;
+    delete sharedSnapshot.invitations;
+    await refreshShared();
+    assert.equal(el('fields').innerHTML,'');
+    assert.equal(el('dialog-title').textContent,'');
+    assert.equal(el('form-error').textContent,'');
+    assert.equal(el('edit-form').onsubmit,null);
+    assert.doesNotMatch(el('main').innerHTML,/Private editor guest/);
+
+    Object.assign(sharedSnapshot.permissions,{guests:'view',menu:'edit',seating:'edit'});
+    Object.assign(sharedSnapshot,{guests,invitations,seating_units:[],seating_placements:[],seating_revisions:{}});
+    await refreshShared();
+    await click('tab-guests');
+    assert.match(el('main').innerHTML,/data-action="guest-seating"[\s\S]*data-action="menu-meal"/);
+    assert.doesNotMatch(el('main').innerHTML,/data-action="(?:guest-edit|guest-rsvp)"/);
+
+    sharedSnapshot.permissions.guests='delete';
+    sharedSnapshot.permissions.archive='delete';
+    sharedSnapshot.archive_entries=[{token:'delayed-preview',kind:'guests',label:'Preview guest',can_purge:true}];
+    await refreshShared();
+    await click('tab-archive');
+    let releasePreview;
+    archivePreviewDelay=new Promise(resolve=>{releasePreview=resolve;});
+    const opening=click('archive-purge','delayed-preview');
+    await settle();
+    sharedSnapshot.permissions.guests='view';
+    sharedSnapshot.archive_entries[0].can_purge=false;
+    await refreshShared();
+    releasePreview();
+    await opening;
+    archivePreviewDelay=null;
+    assert.equal(el('editor').open,false);
+    assert.doesNotMatch(el('fields').innerHTML,/Private preview label/);
+
+    sharedSnapshot.permissions.guests='edit';
+    await refreshShared();
+    await click('tab-guests');
+    await click('guest-edit','test-guest');
+    guestSaveOffline=true;
+    await submit(guestFields,/response was lost/);
+    const pendingKey=[...storage.keys()].find(key=>key.includes(':pending:'));
+    const queued=JSON.parse(storage.get(pendingKey));
+    assert.equal(queued.weddingId,secondWedding.id);
+    assert.deepEqual(queued.requiredGrants,{guests:'edit'});
+    assert.match(storage.get(pendingKey),/Private dietary request/);
+    sharedSnapshot.permissions.moodboard='none';
+    await refreshShared();
+    assert.deepEqual(JSON.parse(storage.get(pendingKey)),queued);
+    assert.match(el('main').innerHTML,/Retry pending save/);
+    sharedSnapshot.permissions.guests='view';
+    await refreshShared();
+    assert.equal(storage.has(pendingKey),false);
+    assert.doesNotMatch(el('main').innerHTML,/Retry pending save/);
+    assert.equal(el('fields').innerHTML,'');
+    guestSaveOffline=false;
+    await click('wedding-access');
+    await click('open-wedding','10000000-0000-0000-0000-000000000001');
+    assert.notEqual(document.title,'Second wedding · Our Big Day');
+    assert.doesNotMatch(el('main').innerHTML,/Private dietary request/);
+    sharedSnapshot=budgetSnapshot;
+    await click('wedding-access');
+    await click('open-wedding',secondWedding.id);
   });
   secondWedding.can_manage_features=true;
   await click('wedding-access');

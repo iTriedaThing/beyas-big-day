@@ -1,4 +1,5 @@
 import {renderArchive,renderPurgeImpact} from './archive.js';
+import {scopedSaveRequirements,canRetryScopedSave,pendingWeddingId} from './permissions.js';
 import {prepareGuestImport,maxFileBytes} from './guest-import.js';
 import {aisleReady,aisleStartsOpen,renderAisle} from './aisle.js';
 import {renderSeating} from './seating.js';
@@ -84,6 +85,23 @@ function notify(message, persistent = false) {
 function errorMessage(error) {
   return `${error.message}${api?.pending ? ' The outcome is unconfirmed. Retry the original save; its IDs are preserved in this tab.' : ''}`;
 }
+let grantsRevision = 0, editorRevision = 0;
+function clearEditor() {
+  editorRevision++;
+  if (dialog.open) dialog.close();
+  $('#edit-form').onsubmit=null;
+  $('#fields').replaceChildren(); $('#dialog-title').textContent=''; $('#form-error').textContent='';
+}
+function reconcileScopedSave(wedding,snapshot) {
+  const pending = api.pending;
+  if (!pending) return false;
+  const destination = pendingWeddingId(pending);
+  if (destination && destination!==wedding) return false;
+  if (canRetryScopedSave(pending,snapshot)) return false;
+  api.discardPending();
+  return true;
+}
+const discardedSaveNotice = 'Access changed. The pending save was removed from this tab.';
 function resetPrivateUI() {
   vendorComparison.reset();
   access=null; hubOptions=null; document.title='Our Big Day';
@@ -99,9 +117,7 @@ function resetPrivateUI() {
   vendorPhotoCache.retain(new Set());
   sessionEpoch++; stopLive?.(); stopLive = null; data = null; totals = null; weddingId = null;
   loading=false; loadAgain=false; syncStatus='Connecting…';
-  if (dialog.open) dialog.close();
-  $('#edit-form').onsubmit=null;
-  $('#fields').replaceChildren(); $('#dialog-title').textContent=''; $('#form-error').textContent='';
+  clearEditor();
   $('#account').replaceChildren(); $('#main').replaceChildren(); $('#notice').textContent = '';
 }
 function renderLogin(message = '') {
@@ -185,7 +201,19 @@ async function start(options={}) {
     const next=await loadPlannerAccess(api,inviteLink);
     if (epoch !== sessionEpoch) return;
     access=next;
-    const chosen=chooseWedding(access,{...options,linkId:inviteLink});
+    let chosen=chooseWedding(access,{...options,linkId:inviteLink});
+    const pending = api.pending;
+    const destination = pending && pendingWeddingId(pending);
+    if (destination && access.feature_permissions_ready && chosen!==destination) {
+      const member = access.weddings.find(w=>w.id===destination);
+      if (!member) reconcileScopedSave(destination,null);
+      else if (!member.is_owner) {
+        const snapshot = await api.request('rpc/shared_planner_snapshot',{method:'POST',body:{w:destination}});
+        if (epoch!==sessionEpoch) return;
+        reconcileScopedSave(destination,snapshot);
+      }
+      if (api.pending) chosen=null;
+    }
     if (!chosen) {
       renderAccount();
       if (api.pending) {
@@ -296,19 +324,24 @@ async function reload() {
       ? api.request('rpc/shared_planner_snapshot',{method:'POST',body:{w:weddingId}})
       : api.snapshot(weddingId));
     if (epoch !== sessionEpoch) return;
-    if (!snapshot?.wedding) { resetPrivateUI(); $('#main').innerHTML = `<h1>Wedding access removed</h1>${btn('wedding-access','Weddings & invitations')}`; renderAccount(); return; }
+    if (!snapshot?.wedding) {
+      reconcileScopedSave(weddingId,null);
+      resetPrivateUI();
+      $('#main').innerHTML = `<h1>Wedding access removed</h1>${btn('wedding-access','Weddings & invitations')}`;
+      renderAccount();
+      return;
+    }
     if (shared) {
-      const grantChanged = data?.shared && Object.keys(snapshot.permissions)
+      const grantChanged = data?.shared && Object.keys({...data.permissions,...snapshot.permissions})
         .some(feature=>data.permissions[feature] !== snapshot.permissions[feature]);
       if (data?.shared && data.permissions.vendors !== snapshot.permissions.vendors) vendorComparison.reset();
       const restoreComparison = vendorComparison.open && rememberComparisonViewport();
-      if (grantChanged && dialog.open) {
-        dialog.close();
-        $('#edit-form').onsubmit = null;
-        $('#fields').replaceChildren();
-        $('#dialog-title').textContent = '';
-        $('#form-error').textContent = '';
+      if (grantChanged) {
+        // Closed dialogs can still contain private values and a captured save callback.
+        grantsRevision++;
+        clearEditor();
       }
+      if (reconcileScopedSave(weddingId,snapshot)) notify(discardedSaveNotice,true);
       data = {
         guests:[],invitations:[],tasks:[],events:[],itinerary_items:[],vendors:[],expenses:[],
         categories:[],quotes:[],payments:[],installments:[],amendments:[],vendor_photos:[],
@@ -561,7 +594,7 @@ function renderVendors() {
     ${budget?`<section class="panel"><h2>Compare offers by expense</h2>${expenseTable(totals.rows)}</section>${selectedExpense?renderExpense(selectedExpense):''}`:''}`;
 }
 function openForm(title, fields, save, submitLabel='Save') {
-  const epoch = sessionEpoch;
+  const revision = ++editorRevision;
   $('#save').hidden=false;
   $('#dialog-title').textContent = title; $('#fields').innerHTML = fields; $('#form-error').textContent = '';
   $('#save').disabled = false; $('#cancel').disabled = false; $('#save').textContent = api.pending ? 'Retry original save' : submitLabel;
@@ -569,22 +602,25 @@ function openForm(title, fields, save, submitLabel='Save') {
     event.preventDefault(); $('#form-error').textContent=''; $('#save').disabled = true; $('#cancel').disabled = true;
     try {
       if (api.pending) await api.retryPending(); else await save(Object.fromEntries(new FormData(event.currentTarget)));
-      if (epoch !== sessionEpoch) return;
+      if (revision !== editorRevision) return;
       dialog.close(); notify('Saved.'); await reload();
     } catch (error) {
-      if (epoch !== sessionEpoch) return;
+      if (revision !== editorRevision) return;
       const message = $('#form-error');
       message.textContent = errorMessage(error);
       message.scrollIntoView({block:'nearest'});
       $('#save').textContent = api.pending ? 'Retry original save' : submitLabel;
     } finally {
-      if (epoch === sessionEpoch) { $('#save').disabled = false; $('#cancel').disabled = false; }
+      if (revision === editorRevision) { $('#save').disabled = false; $('#cancel').disabled = false; }
     }
   };
   editor.open();
 }
 function operation(path, body, method = 'POST', prefer = 'return=representation') {
-  return api.mutate({ path, options: { method, body, prefer } });
+  const requiredGrants = data.shared ? scopedSaveRequirements(path,body,data) : null;
+  const queued = { path, weddingId, requiredGrants, options: { method, body, prefer } };
+  if (data.shared && !canRetryScopedSave(queued,data)) throw new Error('Your access changed. Refresh and try again.');
+  return api.mutate(queued);
 }
 function update(table, record, changes) {
   return operation(`${table}?id=eq.${record.id}&version=eq.${record.version}`, { ...changes, version: record.version }, 'PATCH');
@@ -653,6 +689,8 @@ function guestForm(id,invitationId) {
   if(!requirePlanner())return;
   const guest=data.guests.find(g=>g.id===id), households=data.invitations.filter(i=>!i.archived||i.id===guest?.invitation_id);
   if(!households.length){householdForm();return;}
+  // A missing Seating grant in the shared planner does not indicate a legacy schema.
+  const legacyTableLabel = !data.shared && data.menu_ready && !data.seating_ready;
   openForm(guest?'Edit guest':'Add a guest',select('invitation_id','Household',households.map(i=>[i.id,i.household_name]),guest?.invitation_id||invitationId||households[0].id)
     +input('name','Guest name (blank for an unnamed companion)',guest?.name||'','text','maxlength="120"')
     +checkbox('is_companion','This guest is a companion',guest?.is_companion)
@@ -664,10 +702,10 @@ function guestForm(id,invitationId) {
     +DIETARY_FLAGS.map(([key,label])=>checkbox(`diet_${key}`,label,guest?.dietary_flags?.includes(key))).join('')+'</fieldset>'
     +area('dietary_notes','Guest’s allergy or dietary request',guest?.dietary_notes||'')
     +area('caterer_confirmation','Caterer’s response / confirmation',guest?.caterer_confirmation||'')
-    +(data.menu_ready&&!data.seating_ready?input('meal_table','Caterer table label (optional)',guest?.meal_table||'','text','maxlength="100"')+'<p>Save guest details, then use Choose meals to record a dish for each course.</p>':''),f=>{
+    +(legacyTableLabel?input('meal_table','Caterer table label (optional)',guest?.meal_table||'','text','maxlength="100"')+'<p>Save guest details, then use Choose meals to record a dish for each course.</p>':''),f=>{
       const name=f.name.trim()||null,is_companion=f.is_companion==='on';
       if(!name&&!is_companion)throw new Error('Enter a name or mark this guest as an unnamed companion.');
-      const record={...(data.menu_ready&&!data.seating_ready?{meal_table:f.meal_table.trim()}:{}),...(data.feedback_ready?{invited_by:f.invited_by||null}:{}),invitation_id:f.invitation_id,name,is_companion,rsvp:f.rsvp,tag:f.tag,gift_received:f.gift_received==='on',
+      const record={...(legacyTableLabel?{meal_table:f.meal_table.trim()}:{}),...(data.feedback_ready?{invited_by:f.invited_by||null}:{}),invitation_id:f.invitation_id,name,is_companion,rsvp:f.rsvp,tag:f.tag,gift_received:f.gift_received==='on',
         dietary_flags:DIETARY_FLAGS.filter(([key])=>f[`diet_${key}`]==='on').map(([key])=>key),dietary_notes:f.dietary_notes,caterer_confirmation:f.caterer_confirmation};
       return saveGuestRecord('guests',guest,record);
     });
@@ -923,7 +961,7 @@ async function cleanupArchiveFiles() {
 async function archiveAction(token,action) {
   const entry=data.archive_entries?.find(item=>item.token===token);
   if (!entry) throw new Error('Refresh the Archive and try again.');
-  const w=weddingId, epoch=sessionEpoch, body={w,entry_token:token,action};
+  const w=weddingId, epoch=sessionEpoch, revision=grantsRevision, body={w,entry_token:token,action};
   if (action==='restore') {
     const result=await operation('rpc/manage_archive',body);
     if (epoch!==sessionEpoch || w!==weddingId) return;
@@ -932,8 +970,11 @@ async function archiveAction(token,action) {
     return;
   }
   const impact=await api.request('rpc/manage_archive',{method:'POST',body:{...body,action:'preview'}});
-  if (epoch!==sessionEpoch || w!==weddingId) return;
-  openForm('Permanently delete '+entry.label,
+  // This response may have been authorized before the last grant refresh.
+  const current = data?.archive_entries?.find(item=>item.token===token);
+  if (epoch!==sessionEpoch || w!==weddingId || revision!==grantsRevision
+    || !current || (data.shared&&!current.can_purge)) return;
+  openForm('Permanently delete '+current.label,
     '<p class="warning">These records and their attached pictures will be permanently deleted. Private edit history is retained.</p>'
       +renderPurgeImpact(impact)+input('confirm','Type DELETE to permanently delete','','text','required autocomplete="off"'),f=>{
       if (f.confirm!=='DELETE') throw new Error('Type DELETE to confirm permanent deletion.');

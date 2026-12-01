@@ -147,6 +147,10 @@ export class Api {
   }
   get pendingKey() { return this.prefix + 'pending:' + this.session?.user.id; }
   get pending() { return JSON.parse(this.storage.getItem(this.pendingKey) || 'null'); }
+  discardPending() {
+    this.storage.removeItem(this.pendingKey);
+    this.pendingRequests.delete(this.pendingKey);
+  }
   async mutate(operation) {
     if (!this.session) throw new Error('Sign in to continue.');
     if (this.pending) throw new Error('Resolve the pending save with “Retry pending save” first.');
@@ -155,24 +159,28 @@ export class Api {
   }
   async retryPending() {
     const key = this.pendingKey;
-    if (this.pendingRequests.has(key)) return this.pendingRequests.get(key);
+    if (this.pendingRequests.has(key)) return this.pendingRequests.get(key).request;
     const op = this.pending;
     if (!op) return;
-    const request = this.#submitPending(key, op);
-    this.pendingRequests.set(key, request);
-    return request;
+    const attempt = {};
+    this.pendingRequests.set(key, attempt);
+    attempt.request = this.#submitPending(key, op, attempt);
+    return attempt.request;
   }
-  async #submitPending(key, op) {
+  async #submitPending(key, op, attempt) {
+    // A grant refresh can discard this save while its response is in flight.
+    // Only the attempt still owning the queue can clear a stored payload.
+    const isCurrent = () => this.pendingRequests.get(key) === attempt;
     try {
       const result = await this.request(op.path, op.options);
-      this.storage.removeItem(key);
+      if (isCurrent()) this.storage.removeItem(key);
       if (op.options.method === 'PATCH' && result.length === 0) throw new Error('Someone changed this record. Reopen it and review the latest values.');
       return result;
     } catch (error) {
-      if (error.discardPending) this.storage.removeItem(key);
+      if (isCurrent() && error.discardPending) this.storage.removeItem(key);
       throw error;
     } finally {
-      this.pendingRequests.delete(key);
+      if (isCurrent()) this.pendingRequests.delete(key);
     }
   }
   async snapshot(wedding) { return this.request('rpc/budget_snapshot', { method: 'POST', body: { w: wedding } }); }
