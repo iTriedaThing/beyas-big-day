@@ -32,6 +32,32 @@ test('each event has independent assignments and includes active pending compani
   assert.match(renderSeating(data,'ceremony',''),/Altar/);
   assert.match(renderSeating(data,'ceremony',''),/Reserved · 0 \/ 8/);
 });
+test('unassigned search matches household, guest name, and inviting side within the current event',()=>{
+  const state=structuredClone(data);
+  state.members=[{user_id:'maya',display_name:'Maya'}];
+  state.guests[0].invited_by='maya';
+  const search=(query,event='ceremony',options={})=>renderSeating(state,event,'',{search:query,...options});
+  for (const query of ['  aLeX  ','mAy']) {
+    const result=search(query);
+    assert.match(result,/2 unassigned guests/);
+    assert.match(result,/&lt;Alex&gt;/);
+    assert.doesNotMatch(result,/Unnamed companion/);
+  }
+  for (const query of ['famil',' ']) {
+    assert.match(search(query),/&lt;Alex&gt;/);
+    assert.match(search(query),/Unnamed companion/);
+  }
+  for (const query of ['together','companion']) {
+    assert.match(search(query),/Unnamed companion/);
+    assert.doesNotMatch(search(query),/&lt;Alex&gt;/);
+  }
+  assert.match(search('Maya','reception'),/No unassigned guests match your search/);
+  assert.match(search('"<test>'),/value="&quot;&lt;test&gt;"/);
+  assert.doesNotMatch(search('Maya','ceremony',{canSeeGuests:false}),/seating-search|&lt;Alex&gt;/);
+  assert.doesNotMatch(search('Maya','ceremony',{readOnly:true}),/data-action="seating-person"/);
+  state.seating_placements.push({guest_id:'b',unit_id:'t',event:'reception',seat:3});
+  assert.match(search('Maya','reception'),/No guests awaiting placement/);
+});
 test('detail and list navigation use escaped names and numbered seats',()=>{
   const detail=renderSeating(data,'reception','t');
   assert.match(detail,/Head &amp; family/);

@@ -7,7 +7,7 @@ import {
 } from './permissions.js';
 import {prepareGuestImport,maxFileBytes} from './guest-import.js';
 import {aisleReady,aisleStartsOpen,renderAisle} from './aisle.js';
-import {renderSeating} from './seating.js';
+import {renderSeating, renderUnassignedGuests, seatingPlan, unassignedGuests} from './seating.js';
 import {seatingForm} from './seating-editor.js';
 import { config } from './config.js';
 import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest} from './enrollment.js';
@@ -34,7 +34,7 @@ let api, data, totals, weddingId, tab = 'budget', selectedExpense = '', selected
 let sessionEpoch = 0, handlingAuthRedirect = false;
 let guestFilters, menuFilters;
 let taskFilter = 'all', comparison = 'paid', scheduleFilter = 'upcoming', itineraryTrack='';
-let seatingEvent='reception', seatingUnit='';
+let seatingEvent='reception', seatingUnit='', seatingSearch='';
 let aisleOpen=null;
 const budgetActions = () => btn('expense-new','+ Add expense','','') + btn('payment-new','Record payment');
 const plannerSections = {
@@ -65,7 +65,7 @@ const plannerSections = {
     primary:() => data.menu_ready ? btn('menu-dish-new','+ Add dish','','') : ''
   },
   archive: {render:() => renderArchive(data)},
-  seating: {render:() => renderSeating(data,seatingEvent,seatingUnit)}
+  seating: {render:() => renderSeating(data,seatingEvent,seatingUnit,{search:seatingSearch})}
 };
 const vendorComparison = setupComparison({
   getData:() => data, openForm, insert:(table,fields)=>savePlanningRecord(table,null,fields),
@@ -113,7 +113,7 @@ function resetPrivateUI() {
   tab='budget'; selectedExpense=''; selectedCategory=''; itineraryTrack='';
   guestFilters={search:'',rsvp:'',tag:'',table:'',view:'active'};
   menuFilters={group:'course',vendor:'',search:''};
-  seatingEvent='reception'; seatingUnit='';
+  seatingEvent='reception'; seatingUnit=''; seatingSearch='';
   aisleOpen=null;
   $('#back-to-top').hidden=true;
   document.body.classList.toggle('printing-itinerary',false);
@@ -354,6 +354,7 @@ async function reload() {
         seating_ready:Array.isArray(snapshot.seating_units),menu_ready:Array.isArray(snapshot.menu_courses),
         planner_ready:true,feedback_ready:true,archive_ready:true,guest_import_ready:true,itinerary_ready:true
       };
+      if (!canViewFeature(data,'guests') || !canViewFeature(data,'seating')) seatingSearch='';
       if (canViewFeature(data,'budget')) {
         const linked = data.expenses.find(expense=>expense.menu_linked);
         if (linked) linked.menu_estimate_cents = visibleMenuEstimate();
@@ -437,7 +438,7 @@ function renderSharedWedding() {
         canLinkBudget:canLinkCateringExpense(data),canChooseMeals:canChooseGuestMeals(data)})
       : tab==='archive' ? renderArchive(data)
       : tab==='seating' ? renderSeating(data,seatingEvent,seatingUnit,{readOnly,canDelete,canSeeGuests:canViewFeature(data,'guests'),
-        canAssign:canAssignGuests(data)})
+        canAssign:canAssignGuests(data),search:seatingSearch})
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
   const nextBoard = $('.moodboard-frame');
   if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
@@ -446,7 +447,18 @@ function renderSharedWedding() {
   updateBackToTop();
 }
 function render() {
-  if (data.shared) return renderSharedWedding();
+  const field = document.activeElement;
+  const searchFocused = field?.id === 'f-seating-search';
+  const selection = searchFocused ? [field.selectionStart,field.selectionEnd,field.selectionDirection] : null;
+  if (data.shared) renderSharedWedding();
+  else renderFullWedding();
+  const nextField = selection && $('#f-seating-search');
+  if (nextField) {
+    nextField.focus({preventScroll:true});
+    nextField.setSelectionRange(...selection);
+  }
+}
+function renderFullWedding() {
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
   document.body.classList.toggle('printing-menu',tab==='menu');
   const previousBoard=document.querySelector('.moodboard-frame');
@@ -1305,6 +1317,13 @@ document.addEventListener('change',event => {
   if(guestSelects[event.target.id]){guestFilters[guestSelects[event.target.id]]=event.target.value;render();}
 });
 document.addEventListener('input',event=>{
+  if (event.target.id==='f-seating-search' && tab==='seating' && data?.seating_ready
+      && canViewFeature(data,'seating') && canViewFeature(data,'guests')) {
+    seatingSearch=event.target.value;
+    const plan=seatingPlan(data,seatingEvent);
+    $('#unassigned-guest-results').innerHTML=renderUnassignedGuests(plan,unassignedGuests(plan),data.members||[],seatingSearch,canAssignGuests(data));
+    return;
+  }
   if(event.target.id==='f-menu-search'){menuFilters.search=event.target.value;const cursor=event.target.selectionStart;render();$('#f-menu-search').focus();$('#f-menu-search').setSelectionRange(cursor,cursor);return;}
   if(event.target.id!=='f-guest-search')return;
   guestFilters.search=event.target.value;const cursor=event.target.selectionStart;render();
