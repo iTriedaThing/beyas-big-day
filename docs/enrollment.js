@@ -1,24 +1,16 @@
 import {button,escapeHTML as esc,input,select} from './ui.js';
 import {timeZones} from './features.js';
+import {plannerFeatures} from './permissions.js';
 
-export const sharedFeatures = [
-  ['budget','Budget'],['vendors','Vendors & quotes'],['guests','Guest list'],['planning','Our checklist'],['schedule','Schedule'],
-  ['moodboard','Mood board'],['itinerary','Day-of itinerary'],['menu','Our menu'],['archive','Archive'],['seating','Seating chart']
-];
 const levelLabels = {none:'No access',view:'View',edit:'Edit',delete:'Delete',manage:'Manage'};
-const features = [
-  ['budget','Budget'],['vendors','Vendors & quotes'],['guests','Guest list'],['planning','Our checklist'],
-  ['schedule','Schedule'],['moodboard','Mood board'],['itinerary','Day-of itinerary'],['menu','Our menu'],
-  ['archive','Archive'],['seating','Seating chart']
-];
-const featureLabels = Object.fromEntries(features);
+const featureLabels = Object.fromEntries(plannerFeatures);
 const initialAvailability = {guests:['view'],moodboard:['view']};
 
 export function invitationRequest(fields, permissionsReady, available = initialAvailability) {
   const {target,recipient} = fields;
   const w = target === 'new' ? null : target;
   if (!w || !permissionsReady) return {command:'issue_planner_invite',args:{w,recipient}};
-  const grants = Object.fromEntries(features
+  const grants = Object.fromEntries(plannerFeatures
     .map(([feature]) => [feature,fields['access-'+feature]])
     .filter(([feature,level]) => available[feature]?.includes(level)));
   return {command:'issue_scoped_planner_invite',args:{w,recipient,grants}};
@@ -34,7 +26,7 @@ export function renderFeatureManagement(wedding, management, available, selected
     <p>${esc(wedding.name)}</p>
     ${member ? select('feature-member','Wedding member',management.members.map(m=>[m.user_id,m.display_name]),member.user_id)
       : '<p>There are no members whose feature access you can change.</p>'}
-    ${member ? features.filter(([feature])=>Object.hasOwn(member.grants,feature)).map(([feature,label])=>`
+    ${member ? plannerFeatures.filter(([feature])=>Object.hasOwn(member.grants,feature)).map(([feature,label])=>`
       <form class="section-head" id="grant-${feature}">
         <div>${select('grant-level-'+feature,esc(label),grantChoices(available[feature] || [],management.owner),member.grants[feature])}</div>
         <button type="submit">Save ${esc(label)} access</button>
@@ -100,7 +92,7 @@ export function renderAccess(access,{selected,linkId,origin,target,issued}) {
     ${canSend?`<section class="panel"><h2>Invite someone</h2><form id="issue-planner-invite">${select('target','Invitation for',locations,selectedTarget)}${input('recipient','Recipient’s email address','','email','required maxlength="254" autocomplete="off"')}
       ${access.feature_permissions_ready?`<fieldset id="invite-feature-grants"${selectedTarget==='new'?' hidden':''}><legend>Feature access</legend>
         <p>Edit includes View. Delete includes Edit. Manage also lets a member change access for others on that feature.</p>
-        <div class="feature-grants">${features.map(([id,label])=>availability[id]?.length
+        <div class="feature-grants">${plannerFeatures.map(([id,label])=>availability[id]?.length
           ? `<div>${select('access-'+id,esc(label),grantChoices(availability[id]),'none')}</div>`
           : `<div><label for="f-access-${id}">${esc(label)}</label><select id="f-access-${id}" disabled><option>Unavailable</option></select></div>`).join('')}</div>
       </fieldset>`:''}

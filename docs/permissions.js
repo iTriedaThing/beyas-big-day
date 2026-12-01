@@ -1,5 +1,97 @@
 const levels = ['none','view','edit','delete','manage'];
 
+// Display order and labels are shared by navigation and invitation forms.
+export const plannerFeatures = [
+  ['budget','Budget'], ['vendors','Vendors & quotes'], ['guests','Guest list'],
+  ['planning','Our checklist'], ['schedule','Schedule'], ['moodboard','Mood board'],
+  ['itinerary','Day-of itinerary'], ['menu','Our menu'], ['archive','Archive'], ['seating','Seating chart']
+];
+const featureIds = new Set(plannerFeatures.map(([id])=>id));
+
+function hasGrant(data, feature, minimum) {
+  return !data.shared || levels.indexOf(data.permissions?.[feature]) >= levels.indexOf(minimum);
+}
+export const canViewFeature = (data, feature) => hasGrant(data,feature,'view');
+export const canEditFeature = (data, feature) => hasGrant(data,feature,'edit');
+export const canDeleteFeature = (data, feature) => hasGrant(data,feature,'delete');
+
+// Cross-feature actions check the grant on each feature they read or change.
+export const canAssignGuests = data => canEditFeature(data,'seating') && canViewFeature(data,'guests');
+export const canChooseGuestMeals = data => canEditFeature(data,'menu') && canViewFeature(data,'guests');
+export const canViewGuestMeals = data => canViewFeature(data,'menu') && canViewFeature(data,'guests');
+export const canLinkCateringExpense = data => canEditFeature(data,'menu') && canEditFeature(data,'budget');
+export const canViewCateringExpense = data => canViewFeature(data,'menu') && canViewFeature(data,'budget');
+export const canViewVendorExpense = data => canViewFeature(data,'vendors') && canViewFeature(data,'budget');
+export const canAddQuote = data => canEditFeature(data,'vendors') && canViewFeature(data,'budget');
+export const canSelectQuote = data => canEditFeature(data,'vendors') && canEditFeature(data,'budget');
+export const canScheduleVendorVisit = data => canViewFeature(data,'vendors') && canEditFeature(data,'schedule');
+export const canViewVendorDishes = data => canViewFeature(data,'vendors') && canViewFeature(data,'menu');
+
+// Archive capabilities come from the server because related records can
+// require grants on features the member cannot see.
+export const canRestoreArchiveEntry = (data, entry) => !!entry && canEditFeature(data,'archive')
+  && (data.shared ? entry.can_restore===true : entry.can_restore!==false);
+export const canPurgeArchiveEntry = (data, entry) => !!entry && canDeleteFeature(data,'archive')
+  && (data.shared ? entry.can_purge===true : entry.can_purge!==false);
+
+const featureActions = {
+  budget:{
+    view:['expense-open','filter-category','export','payment-history'],
+    edit:['category-new','category-edit','expense-new','expense-edit','book','amend','unbook',
+      'installment-new','installment-edit','payment-new','payment-installment','payment-expense','payment-edit'],
+    delete:['category-delete','expense-delete','installment-delete','payment-delete']
+  },
+  vendors:{
+    view:['compare-home','compare-close','compare-vendor','compare-quote','compare-list',
+      'compare-filter','compare-questions','compare-decisions'],
+    edit:['vendor-new','vendor-edit','photo-new','quote-edit','compare-create','compare-add',
+      'compare-criterion','compare-answer','compare-remove'],
+    delete:['vendor-delete','photo-delete','quote-delete','compare-delete','compare-criterion-delete']
+  },
+  guests:{
+    view:['guests-export'],
+    edit:['household-new','household-edit','guest-new','guest-edit','guest-rsvp','guests-import'],
+    delete:['household-delete','guest-delete']
+  },
+  planning:{view:['task-filter'],edit:['task-new','task-edit','task-toggle','tasks-seed'],delete:['task-delete']},
+  schedule:{edit:['event-new','event-edit'],delete:['event-delete']},
+  moodboard:{view:['moodboard-refresh'],edit:['moodboard-edit'],delete:['moodboard-remove']},
+  itinerary:{view:['itinerary-print'],edit:['itinerary-new','itinerary-edit'],delete:['itinerary-delete']},
+  menu:{edit:['menu-course-new','menu-course-edit','menu-dish-new','menu-dish-edit','menu-toggle','menu-photo'],
+    delete:['menu-course-delete','menu-dish-delete']},
+  seating:{view:['seating-event','seating-open','seating-overview'],edit:['seating-add','seating-edit'],delete:['seating-delete']}
+};
+const actionGrants = new Map(Object.entries(featureActions).flatMap(([feature,groups])=>
+  Object.entries(groups).flatMap(([level,actions])=>actions.map(action=>[action,{feature,level}]))));
+const crossFeatureActions = {
+  'guest-seating':canAssignGuests, 'seating-assign':canAssignGuests, 'seating-number':canAssignGuests,
+  'seating-person':canAssignGuests, 'seating-chair':canAssignGuests,
+  'menu-meal':canChooseGuestMeals, 'menu-export':canViewGuestMeals, 'menu-print':canViewGuestMeals,
+  'menu-link':canLinkCateringExpense, 'menu-expense':canViewCateringExpense,
+  'compare-expense':canViewVendorExpense, 'quote-new':canAddQuote, 'vendor-quote-new':canAddQuote,
+  'prefer':canSelectQuote, 'clear-preferred':canSelectQuote, 'book-quote':canSelectQuote,
+  'event-vendor':canScheduleVendorVisit, 'menu-vendor-open':canViewVendorDishes
+};
+const commonActions = new Set(['wedding-access','refresh','logout','back-to-top','retry']);
+
+// Rendering and dispatch share predicates. This client check keeps unavailable
+// actions out of the UI. Database authorization still controls every write.
+export function canRunPlannerAction(data, action, id) {
+  if (!data?.shared || commonActions.has(action)) return true;
+  if (action.startsWith('tab-')) {
+    const feature = action.slice(4);
+    return featureIds.has(feature) && canViewFeature(data,feature);
+  }
+  if (Object.hasOwn(crossFeatureActions,action)) return crossFeatureActions[action](data);
+  if (action==='archive-files') return !!data.archive_files_pending;
+  if (action==='archive-restore' || action==='archive-purge') {
+    const entry = data.archive_entries?.find(item=>item.token===id);
+    return action==='archive-restore' ? canRestoreArchiveEntry(data,entry) : canPurgeArchiveEntry(data,entry);
+  }
+  const grant = actionGrants.get(action);
+  return !!grant && hasGrant(data,grant.feature,grant.level);
+}
+
 const recordFeatures = {
   categories:'budget', expenses:'budget', payments:'budget', installments:'budget', contract_amendments:'budget',
   vendors:'vendors', quotes:'vendors', vendor_photos:'vendors', comparison_lists:'vendors',

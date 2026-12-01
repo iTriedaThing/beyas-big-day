@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Api,realtimeTables,subscribe} from '../docs/api.js';
 import {chooseWedding,invitationId,invitationURL,invitationRequest,loadPlannerAccess,renderAccess,renderFeatureManagement} from '../docs/enrollment.js';
+import {plannerFeatures} from '../docs/permissions.js';
 
 const id='160da7f3-cdc5-4869-9401-4bf647eb85a7';
 const base='https://example.invalid/planner/';
@@ -32,6 +33,8 @@ test('grant pickers show supported levels and limit manager delegation',()=>{
   const wedding={...single.weddings[0],is_owner:true,can_manage_features:true};
   const invite=renderAccess({...single,weddings:[wedding],feature_permissions_ready:true,available_feature_permissions:available},{origin:base});
   assert.equal([...invite.matchAll(/<select id="f-access-/g)].length,10);
+  assert.deepEqual([...invite.matchAll(/<select id="f-access-([^"]+)"/g)].map(match=>match[1]),
+    plannerFeatures.map(([feature])=>feature));
   assert.match(invite,/id="f-access-archive" disabled/);
   assert.match(invite,/<option value="manage" >Manage<\/option>/);
   const members=[{user_id:'member',display_name:'Member',grants:{moodboard:'edit'}}];

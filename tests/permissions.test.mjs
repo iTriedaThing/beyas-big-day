@@ -1,6 +1,46 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {scopedSaveRequirements,canRetryScopedSave,pendingWeddingId} from '../docs/permissions.js';
+import {scopedSaveRequirements,canRetryScopedSave,pendingWeddingId,canRunPlannerAction,
+  canAssignGuests,canChooseGuestMeals,canLinkCateringExpense,canSelectQuote,canScheduleVendorVisit,
+  canRestoreArchiveEntry,canPurgeArchiveEntry} from '../docs/permissions.js';
+
+test('cross-feature buttons and dispatched actions use the same grants',()=>{
+  const cases=[
+    [canAssignGuests,['guest-seating','seating-person','seating-chair'],{guests:'view',seating:'edit'}],
+    [canChooseGuestMeals,['menu-meal'],{guests:'view',menu:'edit'}],
+    [canLinkCateringExpense,['menu-link'],{menu:'edit',budget:'edit'}],
+    [canSelectQuote,['prefer','clear-preferred','book-quote'],{vendors:'edit',budget:'edit'}],
+    [canScheduleVendorVisit,['event-vendor'],{vendors:'view',schedule:'edit'}]
+  ];
+  for(const [allows,actions,permissions] of cases) {
+    const data={shared:true,permissions};
+    assert.equal(allows(data),true);
+    for(const action of actions) assert.equal(canRunPlannerAction(data,action),true,action);
+    for(const feature of Object.keys(permissions)) {
+      const reduced={shared:true,permissions:{...permissions,[feature]:permissions[feature]==='edit'?'view':'none'}};
+      assert.equal(allows(reduced),false);
+      for(const action of actions) assert.equal(canRunPlannerAction(reduced,action),false,action);
+    }
+  }
+  const guestViewer={shared:true,permissions:{guests:'view',seating:'edit',menu:'edit'}};
+  assert.equal(canRunPlannerAction(guestViewer,'tab-guests'),true);
+  assert.equal(canRunPlannerAction(guestViewer,'guest-rsvp'),false);
+  assert.equal(canRunPlannerAction(guestViewer,'unlisted-action'),false);
+});
+
+test('Archive actions require both a sufficient grant and the current server capability',()=>{
+  const entry={token:'entry',can_restore:true,can_purge:false};
+  const data={shared:true,permissions:{archive:'delete'},archive_entries:[entry]};
+  assert.equal(canRestoreArchiveEntry(data,entry),true);
+  assert.equal(canRunPlannerAction(data,'archive-restore','entry'),true);
+  assert.equal(canPurgeArchiveEntry(data,entry),false);
+  assert.equal(canRunPlannerAction(data,'archive-purge','entry'),false);
+  assert.equal(canRunPlannerAction(data,'archive-restore','other'),false);
+  entry.can_purge=true;
+  data.permissions.archive='edit';
+  assert.equal(canPurgeArchiveEntry(data,entry),false);
+  assert.equal(canRunPlannerAction(data,'archive-purge','entry'),false);
+});
 
 test('queued cross-feature saves keep the grants they used when submitted',()=>{
   const snapshot={

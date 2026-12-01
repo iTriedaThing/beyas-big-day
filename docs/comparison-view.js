@@ -1,13 +1,13 @@
 import {button, escapeHTML as esc} from './ui.js';
 import {money, quoteTotal, quotePriceBasis} from './budget.js';
 import {comparisonModel, comparisonRows, offerLabels, outcomeLabels, starterTypes} from './vendor-comparison.js';
+import {canEditFeature,canDeleteFeature,canViewVendorExpense} from './permissions.js';
 
 export function comparisonAccess(data) {
-  const vendor = data.permissions?.vendors;
   return {
-    edit: !data.shared || ['edit','delete','manage'].includes(vendor),
-    remove: !data.shared || ['delete','manage'].includes(vendor),
-    budget: !data.shared || ['view','edit','delete','manage'].includes(data.permissions?.budget)
+    edit: canEditFeature(data,'vendors'),
+    remove: canDeleteFeature(data,'vendors'),
+    budget: canViewVendorExpense(data)
   };
 }
 

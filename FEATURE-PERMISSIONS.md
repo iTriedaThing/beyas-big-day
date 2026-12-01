@@ -1,6 +1,6 @@
 # Wedding feature permissions
 
-Implementation plan for the ten cards in [plannerSections](docs/app.js). The first acceptance case is a relative invited to Big Day with **Guest list · View** and **Mood board · View**. She lands on Guest list, can read all guest-list fields and open the linked board, and sees only those two cards. She cannot change an RSVP, replace the board, or invite someone else.
+Implementation plan for the ten cards in the [planner feature list](docs/permissions.js). The first acceptance case is a relative invited to Big Day with **Guest list · View** and **Mood board · View**. She lands on Guest list, can read all guest-list fields and open the linked board, and sees only those two cards. She cannot change an RSVP, replace the board, or invite someone else.
 
 ## Ownership and delegation
 
@@ -80,6 +80,8 @@ The invite form offers View, Edit, Delete and Manage for all ten features. Archi
 Owners and eligible managers can update supported grants for existing members under **Weddings & invitations → Manage feature access**. The shared planner refreshes on focus and every 20 seconds while visible. The [scoped invitation and snapshot access suite](tests/feature-permissions-access.sql) covers these paths. Coordinate migration and frontend rollout because the existing collaborator invitation endpoint requires explicit grants once the migration is applied.
 
 Pending saves are bound to the wedding and the grants needed to retry them. A scoped refresh removes unpermitted requests from this tab and clears editor contents and stale Archive previews after a grant change. Authorized retries keep their original request IDs.
+
+The frontend uses the same cross-feature predicates when rendering controls and dispatching clicks. Add new cross-feature actions to both consumers through the same named predicate. Keep database authorization in place for direct requests and dependent records. [Frontend permission rules](docs/permissions.js)
 
 1. **Establish ownership and grants.** Reuse the existing per-wedding `wedding_members.is_owner`. In one migration, promote every membership present at cutover to owner in its own wedding, covering Big Day and the smoke-test wedding. Run the backfill once. Future founders become owners, future collaborators receive only explicitly assigned grants, and accepting an invite again cannot promote an existing member. Preserve the existing separation between beta operator and wedding owner.
 2. **Enforce permissions on the server before offering restricted invites.** Inventory tables, columns shared across cards, snapshots, database functions, history, private photo storage and live updates. Apply authorization to direct access as well as the planner snapshot. In particular, split access to fields co-located on the wedding row, including the Mood board URL and budget settings. Scope computed totals, Aisle suggestions, file paths, counts and impact previews at the source. Validate compound operations, including imports, bookings and archive cascades, in a transaction.

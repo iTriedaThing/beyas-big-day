@@ -55,7 +55,7 @@ function diagram(unit, placements, detail, interactive=detail) {
   return `<svg class="seating-diagram" viewBox="0 ${row?48:0} 300 ${row?52:212}" ${interactive&&showSeats?'role="group" aria-label="Choose a numbered seat"':'aria-hidden="true"'}><g class="surface">${surface[unit.shape]}</g>${seats}</svg>`;
 }
 
-function detailPanel(plan, unit, {readOnly,canDelete,canSeeGuests}) {
+function detailPanel(plan, unit, {readOnly,canDelete,canSeeGuests,canAssign}) {
   const placements = plan.byUnit.get(unit.id), people = new Map(plan.guests.map(g=>[g.id,g]));
   const kind = plan.event === 'ceremony' ? 'row' : 'table';
   const roster = placements.filter(p=>people.has(p.guest_id))
@@ -63,18 +63,19 @@ function detailPanel(plan, unit, {readOnly,canDelete,canSeeGuests}) {
   return `<section class="panel seating-detail" aria-labelledby="unit-title">
     ${button('seating-overview','← Full plan','','text-button')}
     <div class="section-head"><div><h2 id="unit-title" tabindex="-1">${esc(unit.label)}</h2><p>${placements.length} assigned · ${unit.capacity-placements.length} open${unit.reserved?' · Reserved row':''}</p></div><div class="actions">${readOnly?'':button('seating-edit','Edit '+kind,unit.id)}${canDelete?button('seating-delete','Remove '+kind,unit.id):''}</div></div>
-    <div class="seating-closeup"><div class="seating-drawing">${diagram(unit,placements,true,canSeeGuests&&!readOnly)}</div>${canSeeGuests?`<div><h3>Guest list</h3>${roster.length?`<ul class="seat-roster">${roster.map(p=>{
+    <div class="seating-closeup"><div class="seating-drawing">${diagram(unit,placements,true,canAssign)}</div>${canSeeGuests?`<div><h3>Guest list</h3>${roster.length?`<ul class="seat-roster">${roster.map(p=>{
       const guest=people.get(p.guest_id);
-      return `<li><div><strong>${esc(guestLabel(guest))}</strong><small>${esc(plan.households.get(guest.invitation_id).household_name)} · ${p.seat?'Seat '+p.seat:'Any seat'}</small></div><div class="actions">${readOnly?'':button('seating-number','Seat number',guest.id)+button('seating-person','Move or remove',guest.id)}</div></li>`;
-    }).join('')}</ul>`:'<p>No guests assigned yet.</p>'}${readOnly?'':button('seating-assign','Assign household',unit.id)}</div>`:'<p>Guest list access is required to see names.</p>'}</div></section>`;
+      return `<li><div><strong>${esc(guestLabel(guest))}</strong><small>${esc(plan.households.get(guest.invitation_id).household_name)} · ${p.seat?'Seat '+p.seat:'Any seat'}</small></div><div class="actions">${canAssign?button('seating-number','Seat number',guest.id)+button('seating-person','Move or remove',guest.id):''}</div></li>`;
+    }).join('')}</ul>`:'<p>No guests assigned yet.</p>'}${canAssign?button('seating-assign','Assign household',unit.id):''}</div>`:'<p>Guest list access is required to see names.</p>'}</div></section>`;
 }
 
-export function renderSeating(data, event, selectedId, {readOnly=false,canDelete=!readOnly,canSeeGuests=true}={}) {
+export function renderSeating(data, event, selectedId,
+  {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests}={}) {
   if (!data.seating_ready) return '<section class="panel"><h2>Seating chart</h2><p>Shared seating will be available once the seating database update is applied.</p></section>';
   const plan = seatingPlan(data,event), ceremony = event === 'ceremony';
   const selected = plan.units.find(u=>u.id===selectedId);
   const controls = `<section class="page-heading"><div><h2>Seating chart</h2><p>${ceremony?'Reserve the family rows, assign every seat, or leave the ceremony open.':'Arrange your tables and keep each household together.'}</p></div><div class="actions" role="group" aria-label="Seating plan">${['reception','ceremony'].map(key=>`<button type="button" class="secondary" data-action="seating-event" data-id="${key}" aria-pressed="${event===key}">${key==='reception'?'Reception':'Ceremony'}</button>`).join('')}</div></section>`;
-  if (selected) return controls+detailPanel(plan,selected,{readOnly,canDelete,canSeeGuests});
+  if (selected) return controls+detailPanel(plan,selected,{readOnly,canDelete,canSeeGuests,canAssign});
   const unassigned = plan.guests.filter(g=>!plan.byGuest.has(g.id));
   const assigned = plan.units.reduce((n,u)=>n+plan.byUnit.get(u.id).length,0);
   const open = plan.units.reduce((n,u)=>n+u.capacity,0)-assigned;
@@ -85,5 +86,5 @@ export function renderSeating(data, event, selectedId, {readOnly=false,canDelete
   }).join('');
   return controls+`<section class="panel"><div class="section-head"><div><h3>${title}</h3><p>${assigned} assigned · ${open} open seats${canSeeGuests?` · ${unassigned.length} unassigned guests`:''}</p></div>${readOnly?'':button('seating-add',ceremony?'+ Add rows':'+ Add tables','','')}</div>
     ${plan.units.length?`${select('seating-unit','Go to a '+(ceremony?'row':'table'),[['','Choose…'],...plan.units.map(u=>[u.id,u.label])])}<div class="seating-board ${ceremony?'ceremony-board':''}">${ceremony?'<p class="altar">Altar</p>':''}${board}</div>`:`<p>${ceremony?'No reserved seating yet. Add rows if you want a ceremony plan.':'Add your first tables, then select one to name it or seat guests.'}</p>`}</section>
-    ${canSeeGuests?`<section class="panel"><h3>Unassigned guests</h3>${unassigned.length?`<ul class="seat-roster">${unassigned.map(g=>`<li><div><strong>${esc(guestLabel(g))}</strong><small>${esc(plan.households.get(g.invitation_id).household_name)} · ${g.rsvp==='yes'?'Attending':'Awaiting reply'}</small></div>${!readOnly&&plan.units.length?button('seating-person','Assign',g.id):''}</li>`).join('')}</ul>`:'<p>No guests awaiting placement.</p>'}</section>`:''}`;
+    ${canSeeGuests?`<section class="panel"><h3>Unassigned guests</h3>${unassigned.length?`<ul class="seat-roster">${unassigned.map(g=>`<li><div><strong>${esc(guestLabel(g))}</strong><small>${esc(plan.households.get(g.invitation_id).household_name)} · ${g.rsvp==='yes'?'Attending':'Awaiting reply'}</small></div>${canAssign&&plan.units.length?button('seating-person','Assign',g.id):''}</li>`).join('')}</ul>`:'<p>No guests awaiting placement.</p>'}</section>`:''}`;
 }

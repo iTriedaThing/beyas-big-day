@@ -1,11 +1,16 @@
 import {renderArchive,renderPurgeImpact} from './archive.js';
-import {scopedSaveRequirements,canRetryScopedSave,pendingWeddingId} from './permissions.js';
+import {
+  plannerFeatures, canViewFeature, canEditFeature, canDeleteFeature, canRunPlannerAction,
+  canAssignGuests, canChooseGuestMeals, canViewGuestMeals, canLinkCateringExpense, canViewCateringExpense,
+  canViewVendorExpense, canAddQuote, canSelectQuote, canScheduleVendorVisit, canViewVendorDishes, canPurgeArchiveEntry,
+  scopedSaveRequirements, canRetryScopedSave, pendingWeddingId
+} from './permissions.js';
 import {prepareGuestImport,maxFileBytes} from './guest-import.js';
 import {aisleReady,aisleStartsOpen,renderAisle} from './aisle.js';
 import {renderSeating} from './seating.js';
 import {seatingForm} from './seating-editor.js';
 import { config } from './config.js';
-import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest,sharedFeatures} from './enrollment.js';
+import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest} from './enrollment.js';
 import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
 import { cents, money, quoteTotal, quotePriceBasis, summarize, installmentBalance, csv, localDate } from './budget.js';
 import {escapeHTML as esc,button as btn,input,textarea as area,select} from './ui.js';
@@ -33,34 +38,34 @@ let seatingEvent='reception', seatingUnit='';
 let aisleOpen=null;
 const budgetActions = () => btn('expense-new','+ Add expense','','') + btn('payment-new','Record payment');
 const plannerSections = {
-  budget: {label:'Budget', render:renderBudget, primary:budgetActions},
-  vendors: {label:'Vendors & quotes', render:renderVendors, primary:budgetActions},
+  budget: {render:renderBudget, primary:budgetActions},
+  vendors: {render:renderVendors, primary:budgetActions},
   guests: {
-    label:'Guest list', render:() => renderGuests(data,guestFilters),
+    render:() => renderGuests(data,guestFilters),
     primary:() => btn('household-new','+ Add household','','')
   },
   planning: {
-    label:'Our checklist', render:() => renderPlanning(data,taskFilter,today()),
+    render:() => renderPlanning(data,taskFilter,today()),
     primary:() => btn('task-new','+ Add task','','')
   },
   schedule: {
-    label:'Schedule', render:() => renderSchedule(data,today(),scheduleFilter),
+    render:() => renderSchedule(data,today(),scheduleFilter),
     primary:() => btn('event-new','+ Add event','','')
   },
   moodboard: {
-    label:'Mood board', render:() => renderMoodboard(data),
+    render:() => renderMoodboard(data),
     primary:() => btn('moodboard-edit','Link Pinterest board')
   },
   itinerary: {
-    label:'Day-of itinerary', render:() => renderItinerary(data,itineraryTrack),
+    render:() => renderItinerary(data,itineraryTrack),
     primary:() => data.itinerary_ready ? btn('itinerary-new','+ Add activity','','') : ''
   },
   menu: {
-    label:'Our menu', render:() => renderMenu(data,menuFilters),
+    render:() => renderMenu(data,menuFilters),
     primary:() => data.menu_ready ? btn('menu-dish-new','+ Add dish','','') : ''
   },
-  archive: {label:'Archive', render:() => renderArchive(data)},
-  seating: {label:'Seating chart', render:() => renderSeating(data,seatingEvent,seatingUnit)}
+  archive: {render:() => renderArchive(data)},
+  seating: {render:() => renderSeating(data,seatingEvent,seatingUnit)}
 };
 const vendorComparison = setupComparison({
   getData:() => data, openForm, insert:(table,fields)=>savePlanningRecord(table,null,fields),
@@ -349,7 +354,7 @@ async function reload() {
         seating_ready:Array.isArray(snapshot.seating_units),menu_ready:Array.isArray(snapshot.menu_courses),
         planner_ready:true,feedback_ready:true,archive_ready:true,guest_import_ready:true,itinerary_ready:true
       };
-      if (canViewSharedFeature('budget')) {
+      if (canViewFeature(data,'budget')) {
         const linked = data.expenses.find(expense=>expense.menu_linked);
         if (linked) linked.menu_estimate_cents = visibleMenuEstimate();
         if (!data.categories.some(category=>category.id===selectedCategory)) selectedCategory='';
@@ -394,35 +399,25 @@ function isAisleOpen() {
 function isSharedWedding() {
   return access?.feature_permissions_ready && access.weddings.find(wedding=>wedding.id===weddingId)?.is_owner === false;
 }
-function canViewSharedFeature(feature) {
-  return ['view','edit','delete','manage'].includes(data.permissions[feature]);
-}
-function canEditSharedFeature(feature) {
-  return ['edit','delete','manage'].includes(data.permissions[feature]);
-}
-function canDeleteSharedFeature(feature) {
-  return ['delete','manage'].includes(data.permissions[feature]);
-}
-const canEditBudget = () => !data.shared || canEditSharedFeature('budget');
-const canDeleteBudget = () => !data.shared || canDeleteSharedFeature('budget');
-const canSeeVendors = () => !data.shared || canViewSharedFeature('vendors');
-const canEditVendors = () => !data.shared || canEditSharedFeature('vendors');
-const canDeleteVendors = () => !data.shared || canDeleteSharedFeature('vendors');
-const canSeeBudget = () => !data.shared || canViewSharedFeature('budget');
+const canEditBudget = () => canEditFeature(data,'budget');
+const canDeleteBudget = () => canDeleteFeature(data,'budget');
+const canSeeVendors = () => canViewFeature(data,'vendors');
+const canEditVendors = () => canEditFeature(data,'vendors');
+const canDeleteVendors = () => canDeleteFeature(data,'vendors');
 function visibleMenuEstimate() {
-  if (data.shared && !canViewSharedFeature('guests')
+  if (data.shared && !canViewFeature(data,'guests')
       && data.menu_options.some(dish=>dish.selected && dish.pricing_basis==='per_choice')) return null;
   return menuEstimate(data).cents;
 }
 function renderSharedWedding() {
-  const sections = sharedFeatures.filter(([feature])=>canViewSharedFeature(feature));
+  const sections = plannerFeatures.filter(([feature])=>canViewFeature(data,feature));
   const previousBoard = $('.moodboard-frame');
   if (!sections.some(([feature])=>feature===tab)) tab = sections[0]?.[0];
-  if (taskFilter==='archived' && !canViewSharedFeature('archive')) taskFilter='all';
+  if (taskFilter==='archived' && !canViewFeature(data,'archive')) taskFilter='all';
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
   document.body.classList.toggle('printing-menu',tab==='menu');
-  const readOnly = !canEditSharedFeature(tab);
-  const canDelete = canDeleteSharedFeature(tab);
+  const readOnly = !canEditFeature(data,tab);
+  const canDelete = canDeleteFeature(data,tab);
   renderAccount();
   document.title = data.wedding.name+' · Our Big Day';
   $('#main').innerHTML = `<section class="intro"><h1>${esc(data.wedding.name)}</h1></section>
@@ -432,16 +427,17 @@ function renderSharedWedding() {
       `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
     ${tab==='budget' ? renderBudget()
       : tab==='vendors' ? renderVendors()
-      : tab==='guests' ? renderGuests(data,guestFilters,{readOnly,canDelete,canEditSeating:canEditSharedFeature('seating'),canEditMenu:canEditSharedFeature('menu')})
+      : tab==='guests' ? renderGuests(data,guestFilters,{readOnly,canDelete,canEditSeating:canAssignGuests(data),canEditMenu:canChooseGuestMeals(data)})
       : tab==='planning' ? renderPlanning(data,taskFilter,today(),{readOnly,canDelete})
-      : tab==='schedule' ? renderSchedule(data,today(),scheduleFilter,{readOnly,canDelete,canEditTask:canEditSharedFeature('planning'),canRecordPayment:canEditSharedFeature('budget')})
+      : tab==='schedule' ? renderSchedule(data,today(),scheduleFilter,{readOnly,canDelete,canEditTask:canEditFeature(data,'planning'),canRecordPayment:canEditFeature(data,'budget')})
       : tab==='moodboard' ? renderMoodboard(data,{readOnly,canRemove:canDelete})
       : tab==='itinerary' ? renderItinerary(data,itineraryTrack,{readOnly,canDelete})
-      : tab==='menu' ? renderMenu(data,menuFilters,{readOnly,canDelete,canSeeGuests:canViewSharedFeature('guests'),
-        canEditGuests:canEditSharedFeature('guests'),canSeeBudget:canViewSharedFeature('budget'),
-        canLinkBudget:canEditSharedFeature('budget')})
+      : tab==='menu' ? renderMenu(data,menuFilters,{readOnly,canDelete,canSeeGuests:canViewGuestMeals(data),
+        canEditGuests:canEditFeature(data,'guests'),canSeeBudget:canViewCateringExpense(data),
+        canLinkBudget:canLinkCateringExpense(data),canChooseMeals:canChooseGuestMeals(data)})
       : tab==='archive' ? renderArchive(data)
-      : tab==='seating' ? renderSeating(data,seatingEvent,seatingUnit,{readOnly,canDelete,canSeeGuests:canViewSharedFeature('guests')})
+      : tab==='seating' ? renderSeating(data,seatingEvent,seatingUnit,{readOnly,canDelete,canSeeGuests:canViewFeature(data,'guests'),
+        canAssign:canAssignGuests(data)})
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
   const nextBoard = $('.moodboard-frame');
   if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
@@ -463,7 +459,7 @@ function render() {
   $('#main').innerHTML = `<section class="intro"><div><p class="eyebrow">${data.members.map(m=>esc(m.display_name)).join(' + ')}</p><h1>${esc(data.wedding.name)}</h1><p class="intro-note">A little planning. A lot of love.</p>${countdown(data.wedding.wedding_date,today())}<p class="wedding-meta">${data.wedding.wedding_date?esc(displayDate(data.wedding.wedding_date)):'Our date is still a beautiful possibility'}<span>·</span>${esc(data.wedding.currency)}</p></div><div class="actions">${primary}</div></section>
     <div class="section-head utility-bar"><small id="sync" class="sync-status">${esc(syncStatus)}</small><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}${aisleReady(data.wedding)?`<button type="button" class="secondary" id="ask-aisle" data-action="aisle-toggle" aria-expanded="${showAisle}">Ask Aisle</button>`:''}${btn('settings','Wedding settings')}${btn('export','Budget CSVs')}</div></div>
     ${showAisle ? renderAisle(data,$('#f-aisle-vendor')?.value) : ''}
-    <nav class="planner-nav" id="planner-sections" aria-label="Planner sections">${Object.entries(plannerSections).filter(([id])=>id!=='archive'||Array.isArray(data.archive_entries)).map(([id,{label}],index)=>`<button type="button" data-action="tab-${id}" class="secondary" aria-pressed="${tab===id}"><span aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${label}</button>`).join('')}</nav>
+    <nav class="planner-nav" id="planner-sections" aria-label="Planner sections">${plannerFeatures.filter(([id])=>id!=='archive'||Array.isArray(data.archive_entries)).map(([id,label],index)=>`<button type="button" data-action="tab-${id}" class="secondary" aria-pressed="${tab===id}"><span aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${label}</button>`).join('')}</nav>
     ${section.render()}`;
   updateBackToTop();
   const nextBoard=document.querySelector('.moodboard-frame');
@@ -501,7 +497,7 @@ function renderBudget() {
     <article class="card"><a href="#payments">Paid, net of refunds</a><span class="amount">${fmt(totals.paid)}</span></article><article class="card"><a href="#expenses">Still owed</a><span class="amount">${fmt(totals.owed)}</span><small>Booked expenses only · ${fmt(totals.credit)} vendor credit</small></article><article class="card"><a href="#expenses">${room < 0 ? 'Over wedding cap' : 'Budget room'}</a><span class="amount ${room < 0 ? 'warning' : ''}">${fmt(Math.abs(room))}</span><small>Cap ${fmt(data.wedding.cap_cents)}${totals.unknown ? ' · provisional' : ''}</small></article></div>
     <section class="panel"><div class="section-head"><h2>Next payment</h2><a href="#installments">All installments</a></div>${next ? `<p><strong>${fmt(next.remaining)}</strong> · ${esc(next.label)} · ${esc(expenseName(next.expense_id))}</p><p>${canSeeVendors()?esc(vendorName(data.expenses.find(e => e.id === next.expense_id)?.vendor_id))+' · ':''}Due ${esc(next.due_date)} ${next.due_date < today() ? '<span class="warning">Overdue</span>' : ''}</p>${canEditBudget()?btn('payment-installment', 'Record payment', next.id):''}` : '<p class="muted">No outstanding installments. Add a due date to a booked expense below.</p>'}
     <p class="muted">${fmt(totals.allocated)} allocated to budgeted amounts · ${fmt(data.wedding.cap_cents - totals.allocated)} left to allocate</p></section>
-    ${plannerOverview(data,today(),{showGuests:!data.shared||canViewSharedFeature('guests'),showChecklist:!data.shared||canViewSharedFeature('planning')})}
+    ${plannerOverview(data,today(),{showGuests:canViewFeature(data,'guests'),showChecklist:canViewFeature(data,'planning')})}
     <div class="twocol"><section class="panel"><div class="section-head"><h2>Budget vs. paid</h2><select aria-label="Chart comparison" id="comparison"><option value="paid" ${comparison==='paid'?'selected':''}>Paid</option><option value="forecast" ${comparison==='forecast'?'selected':''}>Forecast</option></select></div><div class="legend"><span>Lilac: budgeted amounts</span><span>Green: paid / forecast</span></div><div id="bars">${bars(comparison)}</div></section><section class="panel"><h2>Spending breakdown</h2>${breakdown()}</section></div>
     <section class="panel"><div class="section-head"><h2>Category amounts & overages</h2>${canEditBudget()?btn('category-new', 'Add category'):''}</div><p class="muted">Budgeted amounts come from the expenses in each category. Select a category to see its items.</p><div class="table-wrap"><table><thead><tr><th>Category</th><th>Budgeted amount</th><th>Forecast</th><th>Paid</th><th>Forecast vs. budgeted amount</th><th></th></tr></thead><tbody>${totals.categories.map(c => `<tr><td>${btn('filter-category', esc(c.name), c.id)}</td><td>${fmt(c.target)}</td><td>${fmt(c.forecast)}${c.unknown ? ' + unknown' : ''}</td><td>${fmt(c.paid)}</td><td class="${c.forecast > c.target ? 'warning' : 'good'}">${variance(c.forecast - c.target)}</td><td>${canEditBudget()?btn('category-edit', 'Rename', c.id):''}${canDeleteBudget()&&data.feedback_ready?btn('category-delete','Delete',c.id):''}</td></tr>`).join('')}</tbody></table></div></section>
     <section class="panel" id="expenses"><div class="section-head"><h2>Expenses</h2>${select('category-filter', 'Filter category', [['', 'All categories'], ...opts(data.categories)], selectedCategory)}</div>${expenseTable(totals.rows.filter(e => !selectedCategory || e.category_id === selectedCategory))}</section>
@@ -539,18 +535,18 @@ function renderQuote(q, expense) {
     ${booked ? '<p class="badge">BOOKED · preserved offer</p>' : `
       ${preferred ? '<p class="badge">PREFERRED</p>' : ''}
       <div class="actions">${canEditVendors()?btn('quote-edit', 'Edit quote', q.id):''}
-      ${expense?.agreed_cents===null&&canEditVendors()&&canEditBudget()?btn('prefer','Prefer this quote',q.id)+btn('book-quote','Book this package',q.id):''}</div>`}
+      ${expense?.agreed_cents===null&&canSelectQuote(data)?btn('prefer','Prefer this quote',q.id)+btn('book-quote','Book this package',q.id):''}</div>`}
   ${data.comparison_ready?btn('compare-quote','Compare package',q.id):''}
   ${data.feedback_ready&&canDeleteVendors()&&!booked?btn('quote-delete','Delete quote',q.id):''}</article>`;
 }
 function renderExpense(id) {
   const e = data.expenses.find(e => e.id === id); if (!e) return '';
   const quotes = data.quotes.filter(q => q.expense_id === id);
-  return `<section class="panel" id="expense-detail"><div class="section-head"><h2>${esc(e.title)}</h2><div class="actions">${canEditBudget()?btn('expense-edit', 'Edit expense', id)+(e.agreed_cents!==null?btn('amend','Amend agreement',id)+(data.feedback_ready?btn('unbook','Unbook agreement',id):'')+btn('installment-new','Add installment',id):btn('book','Book expense',id)):''}${canEditVendors()?btn('quote-new','Add quote',id):''}</div></div><p>${esc(e.notes)}</p>
+  return `<section class="panel" id="expense-detail"><div class="section-head"><h2>${esc(e.title)}</h2><div class="actions">${canEditBudget()?btn('expense-edit', 'Edit expense', id)+(e.agreed_cents!==null?btn('amend','Amend agreement',id)+(data.feedback_ready?btn('unbook','Unbook agreement',id):'')+btn('installment-new','Add installment',id):btn('book','Book expense',id)):''}${canAddQuote(data)?btn('quote-new','Add quote',id):''}</div></div><p>${esc(e.notes)}</p>
     ${e.menu_linked?`<p class="good">Linked menu estimate: <strong>${fmt(e.menu_estimate_cents)}</strong>. ${e.agreed_cents!==null?'The booked agreement remains the Forecast.':'The menu supplies Forecast while linked, ahead of quotes or the budgeted amount.'} ${btn('tab-menu','Review menu')}</p>`:''}
     ${e.agreed_cents !== null ? `<p>Agreed price: <strong>${fmt(e.agreed_cents)}</strong>. Quote and menu edits do not change this agreement.</p>` : canSeeVendors()?`<p class="muted">Compare offers below. ${e.menu_linked?'Unlink the menu to use the preferred quote or budgeted amount in Forecast.':'Prefer one to use its total in the forecast.'}</p>`:''}
     ${canSeeVendors()?`<div class="quote-grid">${quotes.map(q => renderQuote(q,e)).join('') || '<p class="empty">No quotes yet. Add offers for this job to compare packages side by side.</p>'}</div>`:''}
-    ${canEditBudget()&&canEditVendors()&&e.agreed_cents===null&&e.preferred_quote_id?btn('clear-preferred',e.menu_linked?'Clear preferred quote (menu stays linked)':'Use budgeted amount instead',e.id):''}
+    ${canSelectQuote(data)&&e.agreed_cents===null&&e.preferred_quote_id?btn('clear-preferred',e.menu_linked?'Clear preferred quote (menu stays linked)':'Use budgeted amount instead',e.id):''}
     ${data.amendments.filter(a => a.expense_id === id).map(a => `<p><small>Amendment ${esc(a.created_at.slice(0,10))} · ${fmt(a.previous_cents)} → ${a.agreed_cents===null?'Unbooked':fmt(a.agreed_cents)} · ${esc(a.reason)} · ${esc(memberName(a.entered_by))}</small></p>`).join('')}
     <p class="muted">Installment schedule: ${fmt(data.installments.filter(i => i.expense_id === id).reduce((s,i) => s+i.amount_cents,0))} · Agreed: ${fmt(e.agreed_cents)}. Unlinked payments need reconciliation against the schedule.</p></section>`;
 }
@@ -569,10 +565,10 @@ function renderVendorTours(tours) {
 }
 function renderVendors() {
   if (data.comparison_ready && vendorComparison.open) return vendorComparison.render();
-  const seeSchedule = data.feedback_ready && (!data.shared || canViewSharedFeature('schedule'));
-  const canSchedule = data.feedback_ready && (!data.shared || canEditSharedFeature('schedule'));
+  const seeSchedule = data.feedback_ready && canViewFeature(data,'schedule');
+  const canSchedule = data.feedback_ready && canScheduleVendorVisit(data);
   const tours = seeSchedule ? upcomingVendorTours(data.events,today()) : [];
-  const budget = canSeeBudget();
+  const budget = canViewVendorExpense(data);
   return `<section class="panel"><div class="section-head"><h2>Your vendors</h2><div class="actions">${data.comparison_ready?btn('compare-home','Compare vendors'):''}${canEditVendors()?btn('vendor-new','Add vendor','',''):''}</div></div>
     ${[...data.vendors].sort((a,b)=>(b.rating||0)-(a.rating||0)||a.name.localeCompare(b.name)).map(v => {
       const rows = budget ? totals.rows.filter(e=>e.vendor_id===v.id&&e.agreed_cents!==null) : [];
@@ -580,14 +576,14 @@ function renderVendors() {
       return `<article class="panel"><div class="section-head"><h3>${esc(v.name)}</h3><div class="actions">
         ${data.comparison_ready?btn('compare-vendor','Compare',v.id):''}
         ${canEditVendors()?btn('vendor-edit','Edit details',v.id)+(data.feedback_ready?btn('photo-new','Attach picture',v.id):''):''}
-        ${data.shared&&budget&&canEditVendors()&&data.expenses.length?btn('vendor-quote-new','Add quote',v.id):''}
+        ${data.shared&&canAddQuote(data)&&data.expenses.length?btn('vendor-quote-new','Add quote',v.id):''}
         ${canSchedule?btn('event-vendor','Schedule visit',v.id):''}
         ${data.feedback_ready&&canDeleteVendors()?btn('vendor-delete','Delete',v.id):''}</div></div>
         <p>${esc([v.contact_name,v.email,v.phone].filter(Boolean).join(' · '))}</p><p class="vendor-website">${websiteLink(v.website)}</p>
         <p>${esc(v.vendor_kind==='venue'?'Venue':'Vendor')} · ${v.rating?`${v.rating}/5 overall rating`:'Not rated yet'}</p>
         ${seeSchedule?renderVendorTours(tours.filter(tour=>tour.vendor_id===v.id)):''}
         ${v.next_step?`<p><strong>Next step</strong> · ${esc(v.next_step)}</p>`:''}${vendorPhotos(v.id)}<p>${esc(v.notes)}</p>
-        ${data.menu_ready?`<p>${data.menu_options.filter(o=>o.vendor_id===v.id).length} menu dishes ${btn('menu-vendor-open','View dishes',v.id)}</p>`:''}
+        ${data.menu_ready&&canViewVendorDishes(data)?`<p>${data.menu_options.filter(o=>o.vendor_id===v.id).length} menu dishes ${btn('menu-vendor-open','View dishes',v.id)}</p>`:''}
         ${quotes.length?`<div class="quote-grid">${quotes.map(q=>renderQuote(q,budget?data.expenses.find(e=>e.id===q.expense_id):undefined)).join('')}</div>`:''}
         ${budget?(rows.length?expenseTable(rows):'<p class="muted">No booked expenses yet.</p>'):''}</article>`;
     }).join('')||'<p class="empty">No vendors yet.</p>'}</section>
@@ -862,7 +858,7 @@ function expenseForm(id) {
 function quoteForm(id, expenseId, vendorId) {
   if (!data.vendors.length) { notify('Add a vendor contact first, then add its quote.'); vendorForm(); return; }
   const q = data.quotes.find(q => q.id === id);
-  if (!q && (!canSeeBudget() || !data.expenses.length)) throw new Error('Choose a visible Budget expense for the quote.');
+  if (!q && (!canAddQuote(data) || !data.expenses.length)) throw new Error('Choose a visible Budget expense for the quote.');
   openForm(q ? 'Edit quote' : 'Add a package quote',input('package_name','Package name',q?.package_name || '','text','required maxlength="160"') + (!q&&!expenseId?select('expense_id','Budget expense',opts(data.expenses,'title'),data.expenses[0].id):'') + select('vendor_id','Vendor',opts(data.vendors),q?.vendor_id || vendorId || data.vendors[0].id) + select('pricing_basis','Pricing basis',[['fixed','Fixed package'],['per_person','Per guest']],q?.pricing_basis || 'fixed') + amount('unit','Package price / price per guest',q?.unit_cents ?? null,true) + input('headcount','Planning headcount for per-guest offers',q?.headcount || data.wedding.planning_headcount || 1,'number','min="1" max="100000" required') + area('details','What’s included',q?.details) + select('rating','Your rating',[['','Not rated'],...['1','2','3','4','5'].map(r => [r,`${r}/5`])],String(q?.rating || '')) + area('notes','Notes',q?.notes), f => {
     const fields = {package_name:f.package_name.trim(),pricing_basis:f.pricing_basis,unit_cents:cents(f.unit),headcount:Number(f.headcount),details:f.details,rating:f.rating ? Number(f.rating) : null,notes:f.notes};
     return savePlanningRecord('quotes',q,q?fields:{...fields,vendor_id:f.vendor_id,expense_id:expenseId||f.expense_id});
@@ -973,7 +969,7 @@ async function archiveAction(token,action) {
   // This response may have been authorized before the last grant refresh.
   const current = data?.archive_entries?.find(item=>item.token===token);
   if (epoch!==sessionEpoch || w!==weddingId || revision!==grantsRevision
-    || !current || (data.shared&&!current.can_purge)) return;
+    || !canPurgeArchiveEntry(data,current)) return;
   openForm('Permanently delete '+current.label,
     '<p class="warning">These records and their attached pictures will be permanently deleted. Private edit history is retained.</p>'
       +renderPurgeImpact(impact)+input('confirm','Type DELETE to permanently delete','','text','required autocomplete="off"'),f=>{
@@ -1016,13 +1012,13 @@ async function paymentHistory(id) {
   const history=await (data.shared
     ? api.request('rpc/shared_payment_history',{method:'POST',body:{w:weddingId,payment:id}})
     : api.request(`record_history?table_name=eq.payments&record_id=eq.${encodeURIComponent(id)}&order=created_at.desc`));
-  if (epoch !== sessionEpoch || (data.shared && !canViewSharedFeature('budget'))) return;
+  if (epoch !== sessionEpoch || (data.shared && !canViewFeature(data,'budget'))) return;
   openForm('Payment change history',history.map(h=>`<article><p>${esc(h.created_at)} · ${esc(memberName(h.entered_by))}</p><p>${esc(h.previous.kind)} ${fmt(h.previous.amount_cents)} on ${esc(h.previous.paid_on)} → ${esc(h.current_record.kind)} ${fmt(h.current_record.amount_cents)} on ${esc(h.current_record.paid_on)}</p><p>Payer: ${esc(memberName(h.previous.payer_id))} → ${esc(memberName(h.current_record.payer_id))}</p><p>Expense: ${esc(expenseName(h.previous.expense_id))} → ${esc(expenseName(h.current_record.expense_id))}</p><p>Installment: ${esc(h.previous.installment_id||'Unallocated')} → ${esc(h.current_record.installment_id||'Unallocated')}</p><p>Notes: ${esc(h.previous.notes)} → ${esc(h.current_record.notes)}</p></article>`).join('')||'<p>No edits recorded yet.</p>',()=>{});
   $('#save').hidden=true;
 }
 function eventForm(id,vendorId='') {
   requireFeedback();const e=data.events.find(e=>e.id===id);
-  const canLinkVendor = !data.shared || canViewSharedFeature('vendors');
+  const canLinkVendor = canViewFeature(data,'vendors');
   openForm(e?'Edit scheduled event':'Schedule a tour, tasting, or appointment',input('title','Event',e?.title||'','text','required maxlength="160"')
     +select('kind','Type',['Tour','Tasting','Appointment','Other'].map(k=>[k,k]),e?.kind||'Tour')
     +input('event_date','Date',e?.event_date||today(),'date','required')+input('start_time',`Time (optional) · ${data.wedding.time_zone}`,e?.start_time?.slice(0,5)||'','time')
@@ -1053,7 +1049,7 @@ function menuCourseForm(id) {
 function menuDishForm(id) {
   requireMenu();const dish=data.menu_options.find(o=>o.id===id),courses=menuCourses(data);
   if(!courses.length){menuCourseForm();return;}
-  const canLinkVendor = !data.shared || canViewSharedFeature('vendors');
+  const canLinkVendor = canViewFeature(data,'vendors');
   openForm(dish?'Edit a dish':'A delicious possibility',input('name','Dish / package name',dish?.name||'','text','required maxlength="160"')
     +select('course_id','Course',opts(courses),dish?.course_id||courses[0].id)
     +(canLinkVendor?select('vendor_id','Prepared by',[['','Vendor to be decided'],...opts(data.vendors)],dish?.vendor_id||''):'')
@@ -1121,7 +1117,7 @@ function downloadMenu() {
 function itineraryForm(id) {
   if(!data.itinerary_ready)throw new Error('The day-of itinerary is being prepared. Your existing planner is ready to use.');
   const item=data.itinerary_items.find(i=>i.id===id);
-  const canLinkVendor = !data.shared || canViewSharedFeature('vendors');
+  const canLinkVendor = canViewFeature(data,'vendors');
   openForm(item?'Edit day-of activity':'Add a day-of activity',input('title','Activity',item?.title||'','text','required maxlength="160"')
     +select('day_offset','Day',[['0','Wedding day'],['1','Following day (after midnight)']],String(item?.day_offset||0))
     +input('start_time','Start time',item?.start_time?.slice(0,5)||'','time','required')+input('end_time','End time (optional)',item?.end_time?.slice(0,5)||'','time')
@@ -1231,7 +1227,7 @@ const actions = {
     await api.request('rpc/revoke_planner_invite',{method:'POST',body:{invitation:id}});
     if(epoch===sessionEpoch)await start({hub:true,target:hubOptions?.target});
   },
-  ...Object.fromEntries(Object.keys(plannerSections).map(id => [`tab-${id}`, () => {
+  ...Object.fromEntries(plannerFeatures.map(([id]) => [`tab-${id}`, () => {
     aisleOpen=false;
     tab = id;
     render();
@@ -1288,52 +1284,7 @@ const actions = {
 document.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]'); if (!target) return;
   const action = target.dataset.action;
-  if (data?.shared && !['wedding-access','refresh','logout','back-to-top','retry'].includes(action)
-      && !(canViewSharedFeature('guests') && ['tab-guests','guests-export'].includes(action))
-      && !(canEditSharedFeature('guests') && ['household-new','household-edit','guest-new','guest-edit','guest-rsvp','guests-import'].includes(action))
-      && !(canDeleteSharedFeature('guests') && ['household-delete','guest-delete'].includes(action))
-      && !(canViewSharedFeature('planning') && ['tab-planning','task-filter'].includes(action))
-      && !(canEditSharedFeature('planning') && ['task-new','task-edit','task-toggle','tasks-seed'].includes(action))
-      && !(canDeleteSharedFeature('planning') && action==='task-delete')
-      && !(canViewSharedFeature('schedule') && action==='tab-schedule')
-      && !(canEditSharedFeature('schedule') && ['event-new','event-edit'].includes(action))
-      && !(canDeleteSharedFeature('schedule') && action==='event-delete')
-      && !(canViewSharedFeature('itinerary') && ['tab-itinerary','itinerary-print'].includes(action))
-      && !(canEditSharedFeature('itinerary') && ['itinerary-new','itinerary-edit'].includes(action))
-      && !(canDeleteSharedFeature('itinerary') && action==='itinerary-delete')
-      && !(canViewSharedFeature('archive') && action==='tab-archive')
-      && !(action==='archive-restore' && canEditSharedFeature('archive') && data.archive_entries?.some(entry=>entry.token===target.dataset.id && entry.can_restore))
-      && !(action==='archive-purge' && canDeleteSharedFeature('archive') && data.archive_entries?.some(entry=>entry.token===target.dataset.id && entry.can_purge))
-      && !(canViewSharedFeature('seating') && ['tab-seating','seating-event','seating-open','seating-overview'].includes(action))
-      && !(canEditSharedFeature('seating') && ['seating-add','seating-edit'].includes(action))
-      && !(canEditSharedFeature('seating') && canViewSharedFeature('guests') &&
-        ['seating-assign','seating-number','seating-person','seating-chair','guest-seating'].includes(action))
-      && !(canDeleteSharedFeature('seating') && action==='seating-delete')
-      && !(canViewSharedFeature('menu') && action==='tab-menu')
-      && !(canViewSharedFeature('menu') && canViewSharedFeature('guests') && ['menu-export','menu-print'].includes(action))
-      && !(canEditSharedFeature('menu') && canViewSharedFeature('guests') && action==='menu-meal')
-      && !(canEditSharedFeature('menu') && ['menu-course-new','menu-course-edit','menu-dish-new','menu-dish-edit','menu-toggle','menu-photo'].includes(action))
-      && !(canEditSharedFeature('menu') && canEditSharedFeature('budget') && action==='menu-link')
-      && !(canViewSharedFeature('menu') && canViewSharedFeature('budget') && action==='menu-expense')
-      && !(canDeleteSharedFeature('menu') && ['menu-course-delete','menu-dish-delete'].includes(action))
-      && !(canViewSharedFeature('budget') && ['tab-budget','expense-open','filter-category','export','payment-history'].includes(action))
-      && !(canEditSharedFeature('budget') && ['category-new','category-edit','expense-new','expense-edit','book','amend','unbook',
-        'installment-new','installment-edit','payment-new','payment-installment','payment-expense','payment-edit'].includes(action))
-      && !(canDeleteSharedFeature('budget') && ['category-delete','expense-delete','installment-delete','payment-delete'].includes(action))
-      && !(canViewSharedFeature('vendors') && ['tab-vendors','compare-home','compare-close','compare-vendor','compare-quote',
-        'compare-list','compare-filter','compare-questions','compare-decisions'].includes(action))
-      && !(canEditSharedFeature('vendors') && ['vendor-new','vendor-edit','photo-new','quote-edit',
-        'compare-create','compare-add','compare-criterion','compare-answer','compare-remove'].includes(action))
-      && !(canDeleteSharedFeature('vendors') && ['vendor-delete','photo-delete','quote-delete','compare-delete','compare-criterion-delete'].includes(action))
-      && !(canViewSharedFeature('vendors') && canViewSharedFeature('budget') && action==='compare-expense')
-      && !(canEditSharedFeature('vendors') && canViewSharedFeature('budget') && ['quote-new','vendor-quote-new'].includes(action))
-      && !(canEditSharedFeature('vendors') && canEditSharedFeature('budget') && ['prefer','clear-preferred','book-quote'].includes(action))
-      && !(canViewSharedFeature('vendors') && canEditSharedFeature('schedule') && action==='event-vendor')
-      && !(canViewSharedFeature('vendors') && canViewSharedFeature('menu') && action==='menu-vendor-open')
-      && !(action==='archive-files' && data.archive_files_pending)
-      && !(canViewSharedFeature('moodboard') && ['tab-moodboard','moodboard-refresh'].includes(action))
-      && !(action==='moodboard-edit' && canEditSharedFeature('moodboard'))
-      && !(action==='moodboard-remove' && canDeleteSharedFeature('moodboard'))) return;
+  if (!canRunPlannerAction(data,action,target.dataset.id)) return;
   const wasOpen = dialog.open;
   event.preventDefault(); target.disabled=true;
   try {
