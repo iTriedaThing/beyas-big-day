@@ -1,4 +1,5 @@
 import {button, escapeHTML as esc} from './ui.js';
+import {canRestoreArchiveEntry,canPurgeArchiveEntry} from './permissions.js';
 
 const types = {
   categories:'Expense categories', expenses:'Expenses', vendors:'Vendors', quotes:'Quotes',
@@ -17,7 +18,7 @@ export function renderArchive(data, kind) {
       const actor = data.members.find(member => member.user_id === entry.archived_by)?.display_name;
       const date = entry.archived_at && new Date(entry.archived_at).toLocaleDateString(undefined,{timeZone:data.wedding.time_zone});
       return `<article class="section-head archive-entry"><div><h3>${esc(entry.label)}</h3><small>${esc([types[entry.kind],date,actor].filter(Boolean).join(' · '))}</small></div>
-        <div class="actions">${button('archive-restore','Restore',entry.token)}${button('archive-purge','Delete permanently',entry.token)}</div></article>`;
+        <div class="actions">${canRestoreArchiveEntry(data,entry)?button('archive-restore','Restore',entry.token):''}${canPurgeArchiveEntry(data,entry)?button('archive-purge','Delete permanently',entry.token):''}</div></article>`;
     }).join('') : '<p class="empty">No archived items.</p>'}
     ${data.archive_files_pending ? '<p>Permanent deletion of picture files is pending.</p>'+button('archive-files','Retry file cleanup') : ''}
   </section>`;

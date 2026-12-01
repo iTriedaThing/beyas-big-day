@@ -79,6 +79,25 @@ test('pending transaction blocks a second save and is isolated by account',async
   await assert.rejects(api.mutate({path:'payments',options:{method:'POST',body:{id:'two'}}}),/pending save/);
   api.setSession({...session,user:{id:'partner-b'}});assert.equal(api.pending,null);
 });
+test('a discarded in-flight save cannot clear a newer pending operation',async()=>{
+  const responses=[];
+  const api=new Api(config,storage(),()=>new Promise(resolve=>responses.push(resolve)));
+  api.setSession(session);
+  const first={path:'rpc/save_guest_record',options:{method:'POST',body:{name:'Old guest'}}};
+  const second={path:'rpc/save_planning_record',options:{method:'POST',body:{title:'New task'}}};
+  const oldRequest=api.mutate(first);
+  api.discardPending();
+  assert.equal(api.pending,null);
+  const newRequest=api.mutate(second);
+  responses[0](Response.json(null));
+  await oldRequest;
+  assert.deepEqual(api.pending,second);
+  const retry=api.retryPending();
+  assert.equal(responses.length,2);
+  responses[1](Response.json(null));
+  await Promise.all([newRequest,retry]);
+  assert.equal(api.pending,null);
+});
 test('stale optimistic update requires review instead of overwriting',async()=>{
   const api=new Api(config,storage(),async()=>Response.json([]));api.setSession(session);
   await assert.rejects(api.mutate({path:'expenses?id=eq.e&version=eq.1',options:{method:'PATCH',body:{version:1}}}),/Someone changed/);

@@ -1,6 +1,6 @@
 import {input, select, textarea, escapeHTML as esc} from './ui.js';
 import {comparisonModel, offerLabels, starterCriteria} from './vendor-comparison.js';
-import {listPicker, comparisonView} from './comparison-view.js';
+import {listPicker, comparisonView, comparisonAccess} from './comparison-view.js';
 
 export function setupComparison({getData,openForm,insert,update,operation,show,reload,openExpense,deleteChecklist,deleteCriterion}) {
   let state;
@@ -16,7 +16,7 @@ export function setupComparison({getData,openForm,insert,update,operation,show,r
   }
   function home(source=null) {
     reset();
-    Object.assign(state,{open:true,source});
+    Object.assign(state,{open:true,source:comparisonAccess(getData()).edit?source:null});
     show();
   }
   function selectList(id) {
@@ -67,7 +67,8 @@ export function setupComparison({getData,openForm,insert,update,operation,show,r
       input('position','Display order within priority',row?.position ?? Math.min(next,1000000),'number','required min="0" max="1000000"')+
       (row && !getData().archive_ready ? select('keep','Keep in checklist?',[['yes','Keep'],['no','Remove criterion and hide its answers']]) : ''),f => {
         const fields = {label:f.label.trim(),section:f.section.trim(),position:Number(f.position),must_have:f.priority==='must'};
-        return row ? update('comparison_criteria',row,{...fields,removed:f.keep==='no'}) : insert('comparison_criteria',{...fields,list_id:listId});
+        return row ? update('comparison_criteria',row,getData().archive_ready?fields:{...fields,removed:f.keep==='no'})
+          : insert('comparison_criteria',{...fields,list_id:listId});
       });
   }
   function answerForm(criterionId,optionId) {
@@ -112,7 +113,7 @@ export function setupComparison({getData,openForm,insert,update,operation,show,r
       'compare-create':createList,
       'compare-list':async id => {
         const initial = state;
-        if (initial.source) {
+        if (initial.source && comparisonAccess(getData()).edit) {
           await addOption(id,initial.source);
           if (state!==initial) return;
           await reload();

@@ -1,6 +1,6 @@
 # Wedding feature permissions
 
-Implementation plan for the ten cards in [plannerSections](docs/app.js). The first acceptance case is a relative invited to Big Day with **Guest list · View** and **Mood board · View**. She lands on Guest list, can read all guest-list fields and open the linked board, and sees only those two cards. She cannot change an RSVP, replace the board, or invite someone else.
+Implementation plan for the ten cards in the [planner feature list](docs/permissions.js). The first acceptance case is a relative invited to Big Day with **Guest list · View** and **Mood board · View**. She lands on Guest list, can read all guest-list fields and open the linked board, and sees only those two cards. She cannot change an RSVP, replace the board, or invite someone else.
 
 ## Ownership and delegation
 
@@ -46,7 +46,42 @@ The following mapping guides implementation. A record’s own fields are visible
 
 For example, archiving a household can release seats. Check Guest list Delete and the applicable Seating chart permission for the affected placements before accepting the request. If an operation would hide, restore, unlink or destroy data beyond the actor’s grants, reject the entire action without revealing restricted record details. Recheck impact and permissions when the action executes. Independently archived children must stay archived when a parent is restored. Use the existing [Archive regression suite](tests/archive-access.sql) for these relationships.
 
+## Budget inventory and access tests
+
+| Budget surface | Ownership and access |
+| --- | --- |
+| Forecast, cap and category charts | Budget owns categories, targets, agreements and totals. Forecast can use a preferred vendor quote or linked menu estimate. When the source is hidden, leave that forecast incomplete. The cap is displayed in Budget and edited in owner-only Wedding settings. |
+| At a glance | Guest list supplies RSVP totals. Our checklist supplies completion and the next task. Render each summary only with its source View grant. Omit the whole section when both sources are hidden. |
+| Expense details and CSV | Budget owns expenses and amendment history. Vendors & quotes owns vendor contact details, package terms and quote identifiers. Hide those fields in the snapshot, screen and CSV without Vendors & quotes View. Selecting or booking a quote needs both Edit grants. |
+| Next payment, installments and payment ledger | Budget owns amounts, balances, refunds and attribution. Include only the member names needed by the ledger or its editor. Schedule may show payment reminders with Budget View and offer recording with Budget Edit. |
+| Linked catering expense | Our menu owns the menu link and estimate. A change to that link needs Menu Edit and Budget Edit. Budget may show its permitted estimate only with Menu View and any source data used in the estimate. |
+| Delete, restore and permanent deletion | Budget Delete permits moving eligible records to Archive. Category and expense changes can affect quotes and a linked catering expense. The server checks those consequences before mutating records. Archive separately checks its own permission for restore, preview and purge. |
+
+The database regression suite exercises Budget without a grant, Budget View with its source features hidden, Budget Edit, Budget Delete, and a cross-feature archive denial. The app fixture checks that the visible controls follow the same grants.
+
+## Vendors & quotes inventory and access tests
+
+| Surface or action | Source and permission to verify |
+| --- | --- |
+| Vendor cards and private photos | Vendors & quotes View covers contacts, websites, ratings, notes, vendor follow-ups, and photos of active vendors. Edit covers vendor changes and upload and attachment of photos. Delete archives eligible records. Private Storage enforces these permissions independently of the page. |
+| Upcoming vendor tours and Schedule visit | The tour title, date, location and even the tour summary come from Schedule. Show them with Schedule View. Creating a visit for a known vendor requires Vendors & quotes View and Schedule Edit. |
+| Menu dishes and View dishes | The count and the filtered destination come from Our menu. Show both with Menu View. In the other direction, the dish’s vendor identity and selector need Vendors & quotes View. |
+| Booked expenses, balances and expense navigation | Expense titles, agreements, payments and balances come from Budget. Vendor-only viewers can see package pricing and terms. Hide the expense link, booking status and balances without Budget View. Linking a new quote to an expense requires Budget View and Vendors & quotes Edit. Setting a preferred quote or booking it requires both Edit grants. |
+| Comparison checklists | Checklists, criteria, columns and answers belong to Vendors & quotes. View can open and filter a checklist. Edit can create a checklist, add or hide columns and update criteria and answers. A view-only shortcut into a comparison must leave the checklist unchanged. Delete permits archiving checklists and criteria. Budget links in comparison columns require Budget View. |
+| Archive and permanent deletion | A vendor archive can hide quotes, budget expenses, visits, dishes and photos. Archive restore and purge check their own grant and all affected features. Purging can also clear a surviving itinerary’s vendor link or an expense’s preferred quote. Denied previews must omit all dependent labels and file paths. |
+| Grant administration and revocation | Owners can appoint managers. Vendors & quotes Manage can delegate View, Edit or Delete for this card to existing members. Downgrades or revocations must take effect for saved forms, snapshot data and private photo requests. |
+
+The default [SQL suite](tests/all.sql) runs [Vendors & quotes access tests](tests/vendor-permissions-access.sql). The default JavaScript suite checks vendor cards, comparison controls, linked navigation and revocation through the app fixture.
+
 ## Implementation order
+
+The invite form offers View, Edit, Delete and Manage for all ten features. Archive checks the affected records before restore or permanent deletion. Schedule respects Checklist and Budget grants. Seating shows anonymous occupancy without Guest list View. Our menu requires Guest list View for named meals, and private dish and vendor photos follow the associated feature grant. Mood board Delete unlinks the board from the wedding planner.
+
+Owners and eligible managers can update supported grants for existing members under **Weddings & invitations → Manage feature access**. The shared planner refreshes on focus and every 20 seconds while visible. The [scoped invitation and snapshot access suite](tests/feature-permissions-access.sql) covers these paths. Coordinate migration and frontend rollout because the existing collaborator invitation endpoint requires explicit grants once the migration is applied.
+
+Pending saves are bound to the wedding and the grants needed to retry them. A scoped refresh removes unpermitted requests from this tab and clears editor contents and stale Archive previews after a grant change. Authorized retries keep their original request IDs.
+
+The frontend uses the same cross-feature predicates when rendering controls and dispatching clicks. Add new cross-feature actions to both consumers through the same named predicate. Keep database authorization in place for direct requests and dependent records. [Frontend permission rules](docs/permissions.js)
 
 1. **Establish ownership and grants.** Reuse the existing per-wedding `wedding_members.is_owner`. In one migration, promote every membership present at cutover to owner in its own wedding, covering Big Day and the smoke-test wedding. Run the backfill once. Future founders become owners, future collaborators receive only explicitly assigned grants, and accepting an invite again cannot promote an existing member. Preserve the existing separation between beta operator and wedding owner.
 2. **Enforce permissions on the server before offering restricted invites.** Inventory tables, columns shared across cards, snapshots, database functions, history, private photo storage and live updates. Apply authorization to direct access as well as the planner snapshot. In particular, split access to fields co-located on the wedding row, including the Mood board URL and budget settings. Scope computed totals, Aisle suggestions, file paths, counts and impact previews at the source. Validate compound operations, including imports, bookings and archive cascades, in a transaction.

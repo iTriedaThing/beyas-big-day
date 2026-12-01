@@ -38,9 +38,37 @@ test('feedback flows render and save through the app; Forecast survives polling 
     fetch:async()=>{throw new Error('Unexpected real network request in app fixture');}
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
-  let historyDelay, snapshotDelay, secondWedding, archiveEntries;
-  const archiveRequests=[];
+  let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline;
+  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[];
   globalThis.fetch=async(url,options)=>{
+    if (sharedSnapshot && String(url).endsWith('/rpc/feature_management')) {
+      return Response.json({owner:false,members:[{user_id:'third-member',display_name:'Third member',grants:{moodboard:'view'}}]});
+    }
+    if (sharedSnapshot && String(url).endsWith('/rpc/update_feature_grant')) {
+      grantRequests.push(JSON.parse(options.body));
+      return Response.json(null);
+    }
+    if (sharedSnapshot && String(url).endsWith('/rpc/save_guest_record')) {
+      const body=JSON.parse(options.body);
+      guestRequests.push(body);
+      if (guestSaveOffline) throw new TypeError('The guest save response was lost');
+      sharedSnapshot.guests=sharedSnapshot.guests.map(guest=>guest.id===body.record_id
+        ? {...guest,...body.changes,version:guest.version+1} : guest);
+      return Response.json(null);
+    }
+    if (sharedSnapshot && String(url).endsWith('/rpc/save_planning_record')) {
+      planningRequests.push(JSON.parse(options.body));
+      return Response.json(null);
+    }
+    if (sharedSnapshot && String(url).endsWith('/rpc/shared_planner_snapshot')) {
+      assert.equal(JSON.parse(options.body).w, secondWedding.id);
+      return Response.json(sharedSnapshot);
+    }
+    if (archivePreviewDelay && String(url).endsWith('/rpc/manage_archive')) {
+      assert.equal(JSON.parse(options.body).action,'preview');
+      await archivePreviewDelay;
+      return Response.json({guests:[{id:'private-guest',label:'Private preview label'}]});
+    }
     if (archiveEntries && String(url).endsWith('/rpc/manage_archive')) {
       const body=JSON.parse(options.body);
       archiveRequests.push(body);
@@ -55,6 +83,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
     if(secondWedding && String(url).endsWith('/rpc/planner_access')){
       const access=await response.json();
       access.weddings.push(secondWedding);
+      if(sharedSnapshot) {
+        access.feature_permissions_ready=true;
+        access.available_feature_permissions={guests:['view'],moodboard:['view','edit','delete','manage']};
+      }
       return Response.json(access);
     }
     if(secondWedding && String(url).endsWith('/rpc/budget_snapshot') && JSON.parse(options.body).w===secondWedding.id){
@@ -75,7 +107,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   el('login').values={email:'example@example.invalid',password:'mock-only'};
   await el('login').onsubmit({preventDefault(){},currentTarget:el('login')});await settle();
   let focusedAction;
-  const click=async(action,id='')=>{const target={dataset:{action,id},disabled:false,isConnected:true,focus(){focusedAction=action;}};await listeners.get('click')({preventDefault(){},target:{closest:()=>target}});await settle();};
+  const click=async(action,id='',value)=>{const target={dataset:{action,id,value},disabled:false,isConnected:true,focus(){focusedAction=action;}};await listeners.get('click')({preventDefault(){},target:{closest:()=>target}});await settle();};
   const submit=async (values,expectedError=/^$/)=>{el('edit-form').values=values;await el('edit-form').onsubmit({preventDefault(){},currentTarget:el('edit-form')});await settle();assert.match(el('form-error').textContent,expectedError);};
   await click('task-new');
   assert.equal(el('editor').open,true);
@@ -297,6 +329,274 @@ test('feedback flows render and save through the app; Forecast survives polling 
   URL.revokeObjectURL(exported);
   assert.match(secondCSV,/Second-only guest/);
   assert.doesNotMatch(secondCSV,/Alex Rivera/);
+  secondWedding.is_owner=false;
+  sharedSnapshot={
+    wedding:{id:secondWedding.id,name:secondWedding.name,pinterest_board_url:'https://www.pinterest.com/test/board/'},
+    permissions:{guests:'view',moodboard:'view'},members:[],
+    invitations:[{id:'shared-household',household_name:'Shared household',contact_email:'',phone:''}],
+    guests:[{id:'shared-guest',invitation_id:'shared-household',name:'Shared guest',rsvp:'pending',version:1}]
+  };
+  await click('wedding-access');
+  await click('open-wedding',secondWedding.id);
+  assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"[\s\S]*Shared guest/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="(?:tab-budget|tab-seating|guest-rsvp)"/);
+  sharedSnapshot.permissions.guests='edit';
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/data-action="guest-rsvp"/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="(?:guest-delete|settings)"/);
+  await click('guest-rsvp','shared-guest','yes');
+  assert.deepEqual(guestRequests,[{w:secondWedding.id,kind:'guests',record_id:'shared-guest',expected:1,changes:{rsvp:'yes'}}]);
+  sharedSnapshot.wedding.time_zone='UTC';
+  sharedSnapshot.permissions.schedule='edit';
+  sharedSnapshot.permissions.itinerary='view';
+  sharedSnapshot.events=[{id:'shared-event',title:'Shared tour',kind:'Tour',event_date:'2099-01-01',version:1}];
+  sharedSnapshot.itinerary_items=[{id:'shared-activity',title:'Ceremony',track:'Together',start_time:'13:00',day_offset:0}];
+  poll.fn();await settle();
+  await click('tab-schedule');
+  assert.match(el('main').innerHTML,/Shared tour/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="(?:event-delete|tab-planning|payment-installment)"/);
+  await click('event-edit','shared-event');
+  assert.doesNotMatch(el('fields').innerHTML,/f-vendor_id/);
+  await submit({title:'Updated tour',kind:'Tour',event_date:'2099-01-01',start_time:'09:00',location:'',notes:''});
+  assert.deepEqual(planningRequests,[{w:secondWedding.id,kind:'events',record_id:'shared-event',expected:1,
+    changes:{title:'Updated tour',kind:'Tour',event_date:'2099-01-01',start_time:'09:00',location:'',notes:'',completed:false}}]);
+  await click('tab-itinerary');
+  assert.match(el('main').innerHTML,/Ceremony/);
+  assert.match(el('main').innerHTML,/data-action="itinerary-print"/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="itinerary-(?:new|edit|delete)"/);
+  await click('tab-moodboard');
+  assert.match(el('main').innerHTML,/class="moodboard-frame"/);
+  assert.doesNotMatch(el('main').innerHTML,/moodboard-edit|moodboard-remove/);
+  sharedSnapshot={...sharedSnapshot,permissions:{guests:'view',moodboard:'delete'}};
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/moodboard-edit[\s\S]*moodboard-remove/);
+  await click('moodboard-edit');
+  assert.equal(el('editor').open,true);
+  assert.match(el('fields').innerHTML,/pinterest\.com\/test\/board/);
+  sharedSnapshot={...sharedSnapshot,wedding:{id:secondWedding.id,name:secondWedding.name},permissions:{guests:'view',moodboard:'none'}};
+  poll.fn();await settle();
+  assert.equal(el('editor').open,false);
+  assert.equal(el('fields').innerHTML,'');
+  assert.doesNotMatch(el('main').innerHTML,/moodboard-frame|tab-moodboard|pinterest\.com/);
+  assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"/);
+  sharedSnapshot={
+    wedding:{id:secondWedding.id,name:secondWedding.name,currency:'USD',cap_cents:200000,time_zone:'UTC'},
+    permissions:{budget:'view'},members:[],categories:[{id:'shared-category',name:'Shared category'}],
+    expenses:[{id:'shared-expense',category_id:'shared-category',title:'Shared expense',notes:'Visible expense notes',
+      target_cents:1200,agreed_cents:null,forecast_cents:null,version:1}],
+    payments:[],installments:[],amendments:[]
+  };
+  poll.fn();await settle();
+  await click('tab-budget');
+  assert.match(el('main').innerHTML,/Shared expense/);
+  assert.doesNotMatch(el('main').innerHTML,/planning-glance|Open guest list|Open checklist|data-action="(?:expense-new|expense-edit|expense-delete|quote-new|payment-new|settings)"/);
+  await click('expense-open','shared-expense');
+  assert.match(el('main').innerHTML,/Visible expense notes/);
+  assert.doesNotMatch(el('main').innerHTML,/quote-grid|Review menu|data-action="(?:book|expense-edit|expense-delete)"/);
+  const budgetExports=new Map();
+  globalThis.document.createElement=()=>({click(){budgetExports.set(this.download,this.href);}});
+  await click('export');
+  const expenseCSV=await (await previous.get('fetch').value(budgetExports.get('wedding-expenses.csv'))).text();
+  assert.match(expenseCSV,/Shared expense/);
+  assert.doesNotMatch(expenseCSV,/"vendor"|preferred_quote_id|booked_quote_id/);
+  budgetExports.forEach(url=>URL.revokeObjectURL(url));
+  sharedSnapshot.permissions.planning='view';
+  sharedSnapshot.tasks=[{id:'shared-task',title:'Visible next task',planning_window:'12_plus',due_date:'2099-01-02',completed:false}];
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/Open checklist/);
+  assert.doesNotMatch(el('main').innerHTML,/Open guest list/);
+  sharedSnapshot.permissions.budget='edit';
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/data-action="expense-edit"/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="expense-delete"/);
+  await click('expense-edit','shared-expense');
+  assert.doesNotMatch(el('fields').innerHTML,/f-vendor_id/);
+  await submit({title:'Updated expense',category_id:'shared-category',target:'12.00',notes:''});
+  assert.deepEqual(planningRequests.at(-1),{w:secondWedding.id,kind:'expenses',record_id:'shared-expense',expected:1,
+    changes:{title:'Updated expense',category_id:'shared-category',target_cents:1200,notes:''}});
+  sharedSnapshot.permissions.budget='delete';
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/data-action="expense-delete"/);
+  await t.test('scoped Vendor cards and comparisons respect source grants',async()=>{
+    const budgetSnapshot=sharedSnapshot;
+    const venue={id:'venue',name:'Shared venue',contact_name:'Venue contact',notes:'Visible vendor notes',version:1};
+    const quote={id:'shared-quote',vendor_id:venue.id,package_name:'Venue package',pricing_basis:'fixed',
+      unit_cents:25000,details:'Visible package terms',version:1};
+    sharedSnapshot={
+      wedding:{id:secondWedding.id,name:secondWedding.name,currency:'USD',time_zone:'UTC'},
+      permissions:{vendors:'view'},members:[],vendors:[venue],quotes:[quote],vendor_photos:[],
+      comparison_ready:true,comparison_lists:[{id:'shared-comparison',name:'Venue shortlist',version:1}],
+      comparison_criteria:[{id:'shared-criterion',list_id:'shared-comparison',label:'Accessibility',must_have:true,position:10}],
+      comparison_options:[{id:'shared-column',list_id:'shared-comparison',vendor_id:venue.id,quote_id:quote.id,selected:true}],
+      comparison_answers:[{id:'shared-answer',list_id:'shared-comparison',criterion_id:'shared-criterion',
+        option_id:'shared-column',offer:'included',fit:'auto',notes:'Ramps included'}]
+    };
+    const refreshShared=async()=>{poll.fn();await settle();};
+    await refreshShared();
+    await click('tab-vendors');
+    assert.match(el('main').innerHTML,/Shared venue[\s\S]*Venue contact[\s\S]*Visible vendor notes/);
+    assert.match(el('main').innerHTML,/Venue package/);
+    assert.doesNotMatch(el('main').innerHTML,/No upcoming tours|Scheduled tours|menu dishes|No booked expenses|data-action="(?:vendor-new|vendor-edit|vendor-delete|photo-new|event-vendor|menu-vendor-open|quote-new)"/);
+    await click('vendor-edit',venue.id);
+    assert.equal(el('editor').open,false,'a View grant cannot open an editor even through a dispatched action');
+    await click('compare-home');
+    assert.match(el('main').innerHTML,/Venue shortlist/);
+    assert.doesNotMatch(el('main').innerHTML,/data-action="compare-create"/);
+    const writesBeforeOpening=planningRequests.length;
+    await click('compare-vendor',venue.id);
+    await click('compare-list','shared-comparison');
+    assert.equal(planningRequests.length,writesBeforeOpening,'opening via a vendor shortcut cannot add a column for View');
+    assert.match(el('main').innerHTML,/Accessibility[\s\S]*Ramps included/);
+    assert.doesNotMatch(el('main').innerHTML,/data-action="(?:quote-edit|compare-expense|compare-add|compare-answer|compare-criterion|compare-remove|compare-delete)"/);
+    await click('compare-close');
+
+    sharedSnapshot.permissions={vendors:'edit',schedule:'view',menu:'view',budget:'view'};
+    sharedSnapshot.events=[{id:'venue-tour',vendor_id:venue.id,title:'Visible venue tour',kind:'Tour',
+      event_date:'2099-01-02',location:'Venue entrance'}];
+    sharedSnapshot.menu_courses=[{id:'course',name:'Mains',choices_offered:false,sort_order:1}];
+    sharedSnapshot.menu_options=[{id:'dish',course_id:'course',vendor_id:venue.id,name:'Visible dish'}];
+    sharedSnapshot.wedding.cap_cents=200000;
+    sharedSnapshot.categories=[{id:'venue-category',name:'Venues'}];
+    sharedSnapshot.expenses=[
+      {id:'venue-expense',category_id:'venue-category',vendor_id:venue.id,title:'Visible booked expense',
+        target_cents:20000,agreed_cents:21000,version:1},
+      {id:'quote-expense',category_id:'venue-category',vendor_id:venue.id,title:'Quote expense',
+        target_cents:23000,agreed_cents:null,preferred_quote_id:quote.id,version:1}
+    ];
+    sharedSnapshot.quotes=[{...quote,expense_id:'quote-expense'}];
+    await refreshShared();
+    assert.match(el('main').innerHTML,/Visible venue tour/);
+    assert.match(el('main').innerHTML,/1 menu dishes/);
+    assert.match(el('main').innerHTML,/data-action="menu-vendor-open"/);
+    assert.match(el('main').innerHTML,/Visible booked expense/);
+    assert.match(el('main').innerHTML,/data-action="vendor-edit"/);
+    assert.doesNotMatch(el('main').innerHTML,/data-action="(?:event-vendor|vendor-delete|photo-delete)"/);
+    await click('tab-budget');
+    await click('expense-open','quote-expense');
+    assert.doesNotMatch(el('main').innerHTML,/data-action="book-quote"/);
+    sharedSnapshot.permissions={...sharedSnapshot.permissions,vendors:'view',budget:'edit'};
+    await refreshShared();
+    assert.doesNotMatch(el('main').innerHTML,/data-action="book-quote"/);
+    sharedSnapshot.permissions={...sharedSnapshot.permissions,vendors:'edit',schedule:'edit'};
+    await refreshShared();
+    assert.match(el('main').innerHTML,/data-action="book-quote"/);
+    await click('tab-vendors');
+    assert.match(el('main').innerHTML,/data-action="event-vendor"/);
+    sharedSnapshot.permissions={...sharedSnapshot.permissions,vendors:'delete'};
+    await refreshShared();
+    assert.match(el('main').innerHTML,/data-action="vendor-delete"/);
+    await click('compare-home');
+    await click('compare-list','shared-comparison');
+    assert.match(el('main').innerHTML,/data-action="compare-delete"/);
+    sharedSnapshot={...budgetSnapshot,permissions:{budget:'view'}};
+    await refreshShared();
+    assert.doesNotMatch(el('main').innerHTML,/tab-vendors|Venue shortlist|Ramps included/,
+      'revocation clears the comparison view and navigation');
+  });
+  await t.test('grant refresh clears private dialogs and revoked saves while preserving other grants',async()=>{
+    const budgetSnapshot=sharedSnapshot;
+    sharedSnapshot={
+      wedding:{id:secondWedding.id,name:secondWedding.name,time_zone:'UTC',pinterest_board_url:'https://www.pinterest.com/test/board/'},
+      permissions:{guests:'edit',menu:'view',seating:'none',moodboard:'view'},members:[],
+      invitations:[{id:'test-household',household_name:'Test household',contact_email:'',phone:''}],
+      guests:[{id:'test-guest',invitation_id:'test-household',name:'Private editor guest',rsvp:'yes',version:1}],
+      menu_courses:[{id:'test-course',name:'Mains',sort_order:0,choices_offered:true}],menu_options:[]
+    };
+    const refreshShared=async()=>{poll.fn();await settle();};
+    await refreshShared();
+    await click('tab-guests');
+    const guestFields={invitation_id:'test-household',name:'Private editor guest',rsvp:'yes',tag:'',
+      dietary_notes:'Private dietary request',caterer_confirmation:''};
+    await click('guest-edit','test-guest');
+    assert.doesNotMatch(el('fields').innerHTML,/f-meal_table/);
+    await submit(guestFields);
+    assert.equal(guestRequests.at(-1).record_id,'test-guest');
+    assert.ok(!Object.hasOwn(guestRequests.at(-1).changes,'meal_table'));
+    await click('guest-new','test-household');
+    assert.doesNotMatch(el('fields').innerHTML,/f-meal_table/);
+    await submit({...guestFields,name:'New guest'});
+    assert.equal(guestRequests.at(-1).expected,null);
+    assert.ok(!Object.hasOwn(guestRequests.at(-1).changes,'meal_table'));
+
+    await click('guest-edit','test-guest');
+    assert.match(el('fields').innerHTML,/Private editor guest/);
+    el('cancel').onclick();
+    assert.equal(el('editor').open,false);
+    const guests=sharedSnapshot.guests;
+    const invitations=sharedSnapshot.invitations;
+    sharedSnapshot.permissions.guests='none';
+    delete sharedSnapshot.guests;
+    delete sharedSnapshot.invitations;
+    await refreshShared();
+    assert.equal(el('fields').innerHTML,'');
+    assert.equal(el('dialog-title').textContent,'');
+    assert.equal(el('form-error').textContent,'');
+    assert.equal(el('edit-form').onsubmit,null);
+    assert.doesNotMatch(el('main').innerHTML,/Private editor guest/);
+
+    Object.assign(sharedSnapshot.permissions,{guests:'view',menu:'edit',seating:'edit'});
+    Object.assign(sharedSnapshot,{guests,invitations,seating_units:[],seating_placements:[],seating_revisions:{}});
+    await refreshShared();
+    await click('tab-guests');
+    assert.match(el('main').innerHTML,/data-action="guest-seating"[\s\S]*data-action="menu-meal"/);
+    assert.doesNotMatch(el('main').innerHTML,/data-action="(?:guest-edit|guest-rsvp)"/);
+
+    sharedSnapshot.permissions.guests='delete';
+    sharedSnapshot.permissions.archive='delete';
+    sharedSnapshot.archive_entries=[{token:'delayed-preview',kind:'guests',label:'Preview guest',can_purge:true}];
+    await refreshShared();
+    await click('tab-archive');
+    let releasePreview;
+    archivePreviewDelay=new Promise(resolve=>{releasePreview=resolve;});
+    const opening=click('archive-purge','delayed-preview');
+    await settle();
+    sharedSnapshot.permissions.guests='view';
+    sharedSnapshot.archive_entries[0].can_purge=false;
+    await refreshShared();
+    releasePreview();
+    await opening;
+    archivePreviewDelay=null;
+    assert.equal(el('editor').open,false);
+    assert.doesNotMatch(el('fields').innerHTML,/Private preview label/);
+
+    sharedSnapshot.permissions.guests='edit';
+    await refreshShared();
+    await click('tab-guests');
+    await click('guest-edit','test-guest');
+    guestSaveOffline=true;
+    await submit(guestFields,/response was lost/);
+    const pendingKey=[...storage.keys()].find(key=>key.includes(':pending:'));
+    const queued=JSON.parse(storage.get(pendingKey));
+    assert.equal(queued.weddingId,secondWedding.id);
+    assert.deepEqual(queued.requiredGrants,{guests:'edit'});
+    assert.match(storage.get(pendingKey),/Private dietary request/);
+    sharedSnapshot.permissions.moodboard='none';
+    await refreshShared();
+    assert.deepEqual(JSON.parse(storage.get(pendingKey)),queued);
+    assert.match(el('main').innerHTML,/Retry pending save/);
+    sharedSnapshot.permissions.guests='view';
+    await refreshShared();
+    assert.equal(storage.has(pendingKey),false);
+    assert.doesNotMatch(el('main').innerHTML,/Retry pending save/);
+    assert.equal(el('fields').innerHTML,'');
+    guestSaveOffline=false;
+    await click('wedding-access');
+    await click('open-wedding','10000000-0000-0000-0000-000000000001');
+    assert.notEqual(document.title,'Second wedding · Our Big Day');
+    assert.doesNotMatch(el('main').innerHTML,/Private dietary request/);
+    sharedSnapshot=budgetSnapshot;
+    await click('wedding-access');
+    await click('open-wedding',secondWedding.id);
+  });
+  secondWedding.can_manage_features=true;
+  await click('wedding-access');
+  await click('feature-management',secondWedding.id);
+  assert.match(el('main').innerHTML,/Manage feature access[\s\S]*Third member/);
+  assert.doesNotMatch(el('main').innerHTML,/value="manage"/);
+  const grantForm=el('grant-moodboard');
+  grantForm.values={'grant-level-moodboard':'edit'};
+  await grantForm.onsubmit({preventDefault(){},currentTarget:grantForm});
+  assert.deepEqual(grantRequests,[{w:secondWedding.id,recipient:'third-member',feature:'moodboard',level:'edit'}]);
   await click('logout');
   assert.equal(document.title,'Our Big Day');
   assert.doesNotMatch(el('main').innerHTML,/Second wedding|Second-only guest/);
