@@ -39,8 +39,15 @@ test('feedback flows render and save through the app; Forecast survives polling 
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot;
-  const archiveRequests=[];
+  const archiveRequests=[], grantRequests=[];
   globalThis.fetch=async(url,options)=>{
+    if (sharedSnapshot && String(url).endsWith('/rpc/feature_management')) {
+      return Response.json({owner:false,members:[{user_id:'third-member',display_name:'Third member',grants:{moodboard:'view'}}]});
+    }
+    if (sharedSnapshot && String(url).endsWith('/rpc/update_feature_grant')) {
+      grantRequests.push(JSON.parse(options.body));
+      return Response.json(null);
+    }
     if (sharedSnapshot && String(url).endsWith('/rpc/shared_planner_snapshot')) {
       assert.equal(JSON.parse(options.body).w, secondWedding.id);
       return Response.json(sharedSnapshot);
@@ -59,7 +66,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
     if(secondWedding && String(url).endsWith('/rpc/planner_access')){
       const access=await response.json();
       access.weddings.push(secondWedding);
-      if(sharedSnapshot) access.feature_permissions_ready=true;
+      if(sharedSnapshot) {
+        access.feature_permissions_ready=true;
+        access.available_feature_permissions={guests:['view'],moodboard:['view','edit','delete','manage']};
+      }
       return Response.json(access);
     }
     if(secondWedding && String(url).endsWith('/rpc/budget_snapshot') && JSON.parse(options.body).w===secondWedding.id){
@@ -315,10 +325,28 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.doesNotMatch(el('main').innerHTML,/data-action="(?:tab-budget|tab-seating|guest-rsvp)"/);
   await click('tab-moodboard');
   assert.match(el('main').innerHTML,/class="moodboard-frame"/);
+  assert.doesNotMatch(el('main').innerHTML,/moodboard-edit|moodboard-remove/);
+  sharedSnapshot={...sharedSnapshot,permissions:{guests:'view',moodboard:'delete'}};
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/moodboard-edit[\s\S]*moodboard-remove/);
+  await click('moodboard-edit');
+  assert.equal(el('editor').open,true);
+  assert.match(el('fields').innerHTML,/pinterest\.com\/test\/board/);
   sharedSnapshot={...sharedSnapshot,wedding:{id:secondWedding.id,name:secondWedding.name},permissions:{guests:'view',moodboard:'none'}};
   poll.fn();await settle();
+  assert.equal(el('editor').open,false);
+  assert.equal(el('fields').innerHTML,'');
   assert.doesNotMatch(el('main').innerHTML,/moodboard-frame|tab-moodboard|pinterest\.com/);
   assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"/);
+  secondWedding.can_manage_features=true;
+  await click('wedding-access');
+  await click('feature-management',secondWedding.id);
+  assert.match(el('main').innerHTML,/Manage feature access[\s\S]*Third member/);
+  assert.doesNotMatch(el('main').innerHTML,/value="manage"/);
+  const grantForm=el('grant-moodboard');
+  grantForm.values={'grant-level-moodboard':'edit'};
+  await grantForm.onsubmit({preventDefault(){},currentTarget:grantForm});
+  assert.deepEqual(grantRequests,[{w:secondWedding.id,recipient:'third-member',feature:'moodboard',level:'edit'}]);
   await click('logout');
   assert.equal(document.title,'Our Big Day');
   assert.doesNotMatch(el('main').innerHTML,/Second wedding|Second-only guest/);

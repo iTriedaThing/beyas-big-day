@@ -213,6 +213,7 @@ footer{text-align:center;font:italic 17px Georgia,serif;color:var(--plum);paddin
 .enrollment form>button{margin-top:1rem}
 .enrollment input,.enrollment select{font-size:1rem}
 .enrollment [role="alert"]{font-weight:600}
+.feature-grants{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.75rem}
 
 .aisle{border-top:4px solid var(--green);overflow-wrap:anywhere}
 .aisle .section-head{gap:12px}

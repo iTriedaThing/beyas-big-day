@@ -126,7 +126,9 @@ language sql stable security definer set search_path = '' as $$
     'permissions', a.permissions,
     'wedding', jsonb_build_object('id', wedding.id, 'name', wedding.name)
       || case when a.see_guests then jsonb_build_object('planning_headcount', wedding.planning_headcount) else '{}'::jsonb end
-      || case when a.see_moodboard then jsonb_build_object('pinterest_board_url', wedding.pinterest_board_url) else '{}'::jsonb end
+      || case when a.see_moodboard then jsonb_build_object(
+        'pinterest_board_url', wedding.pinterest_board_url, 'board_version', wedding.version
+      ) else '{}'::jsonb end
   ) || case when a.see_guests then jsonb_build_object(
     'invitations', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -174,6 +176,17 @@ grant execute on function private.shared_planner_snapshot(uuid), public.shared_p
 
 alter table private.planner_invitations add column feature_grants jsonb;
 
+-- A feature is selectable once its backing operations enforce the level.
+create function private.supports_feature_permission(feature private.wedding_feature, permission private.feature_permission)
+returns boolean language sql immutable set search_path = '' as $$
+  select case feature
+    when 'guests' then permission = 'view'
+    when 'moodboard' then permission > 'none'
+    else false end;
+$$;
+revoke all on function private.supports_feature_permission(private.wedding_feature,private.feature_permission)
+  from public,anon,authenticated;
+
 -- Existing links have no recorded grant selection. Founder links and accepted
 -- invitations keep their original meaning.
 update private.planner_invitations
@@ -197,10 +210,14 @@ begin
   if jsonb_typeof(grants) is distinct from 'object' then
     raise exception 'Choose feature permissions for this invitation';
   end if;
-  -- Expand this allowlist alongside the matching data policies and controls.
   if exists (
     select from jsonb_each_text(grants) as g(feature, permission)
-    where g.feature not in ('guests','moodboard') or g.permission is distinct from 'view'
+    where not exists (
+      select from unnest(enum_range(null::private.wedding_feature)) as f(feature)
+      cross join unnest(enum_range(null::private.feature_permission)) as p(permission)
+      where f.feature::text = g.feature and p.permission::text = g.permission
+        and private.supports_feature_permission(f.feature,p.permission)
+    )
   ) then
     raise exception 'Invalid feature permissions';
   end if;
@@ -234,7 +251,10 @@ create or replace function private.planner_access(link_id uuid) returns jsonb
 language sql stable security definer set search_path = '' as $$
   with caller as materialized (select auth.uid() uid, private.verified_planner_email() email),
   member_weddings as materialized (
-    select w.id, w.name, m.is_owner
+    select w.id, w.name, m.is_owner, (m.is_owner or exists (
+      select from private.wedding_feature_grants g
+      where g.wedding_id = m.wedding_id and g.user_id = m.user_id and g.permission = 'manage'
+    )) as can_manage_features
     from public.weddings w join public.wedding_members m on m.wedding_id = w.id
     where m.user_id = (select uid from caller)
   ), operator as materialized (
@@ -249,6 +269,15 @@ language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
     'operator', email is not null and (select allowed from operator),
     'feature_permissions_ready', true,
+    'available_feature_permissions', (
+      select jsonb_object_agg(feature, levels) from (
+        select feature, jsonb_agg(permission order by permission) as levels
+        from unnest(enum_range(null::private.wedding_feature)) as f(feature)
+        cross join unnest(enum_range(null::private.feature_permission)) as p(permission)
+        where private.supports_feature_permission(feature,permission)
+        group by feature
+      ) supported
+    ),
     'weddings', coalesce((select jsonb_agg(m order by name,id) from member_weddings m), '[]'),
     'incoming', coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'wedding',a.wedding_name,
       'feature_grants',a.feature_grants) order by a.expires_at) from active a where a.email = caller.email), '[]'),
@@ -279,6 +308,90 @@ begin
   if w is not null then raise exception 'Choose feature permissions for this invitation'; end if;
   return private.issue_legacy_planner_invite(null, recipient);
 end $$;
+
+create function private.feature_management(w uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  with actor as (
+    select is_owner from public.wedding_members where wedding_id = w and user_id = auth.uid()
+  ), manageable as materialized (
+    select f.feature, actor.is_owner
+    from actor cross join unnest(enum_range(null::private.wedding_feature)) as f(feature)
+    where private.supports_feature_permission(f.feature,'view')
+      and private.feature_permission_for(w,f.feature) = 'manage'
+  ), recipients as (
+    select member.user_id, member.display_name,
+           jsonb_object_agg(f.feature,coalesce(g.permission,'none')) as grants
+    from public.wedding_members member
+    cross join manageable f
+    left join private.wedding_feature_grants g
+      on g.wedding_id = member.wedding_id and g.user_id = member.user_id and g.feature = f.feature
+    where member.wedding_id = w and not member.is_owner
+      and (f.is_owner or g.permission is distinct from 'manage')
+    group by member.user_id, member.display_name
+  )
+  select jsonb_build_object(
+    'owner',(select is_owner from actor),
+    'members',coalesce((select jsonb_agg(r order by display_name,user_id) from recipients r),'[]')
+  )
+  where exists(select from manageable);
+$$;
+
+create function public.feature_management(w uuid) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  select private.feature_management(w);
+$$;
+
+create function private.update_feature_grant(w uuid, recipient uuid, feature text, level text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  selected private.wedding_feature := feature::private.wedding_feature;
+  permission private.feature_permission := level::private.feature_permission;
+begin
+  if permission <> 'none' and not private.supports_feature_permission(selected,permission) then
+    raise exception 'Feature permission unavailable' using errcode = '42501';
+  end if;
+  perform private.set_feature_permission(w,recipient,selected,permission);
+end $$;
+
+create function public.update_feature_grant(w uuid, recipient uuid, feature text, level text) returns void
+language sql security invoker set search_path = '' as $$
+  select private.update_feature_grant(w,recipient,feature,level);
+$$;
+
+create function private.save_shared_board(w uuid, expected integer, board_url text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  current_url text;
+  current_version integer;
+  required private.feature_permission;
+begin
+  if board_url is null then raise exception 'Provide a board URL or an empty string'; end if;
+  required := case when board_url = '' then 'delete' else 'edit' end;
+  if private.feature_permission_for(w,'moodboard') < required then
+    raise exception 'Mood board access required' using errcode = '42501';
+  end if;
+  select pinterest_board_url,version into current_url,current_version from public.weddings where id = w for update;
+  if private.feature_permission_for(w,'moodboard') < required then
+    raise exception 'Mood board access required' using errcode = '42501';
+  end if;
+  if current_url = board_url then return; end if;
+  if current_version is distinct from expected then raise exception 'The board changed. Refresh and try again.'; end if;
+  update public.weddings set pinterest_board_url = board_url where id = w;
+end $$;
+
+create function public.save_shared_board(w uuid, expected integer, board_url text) returns void
+language sql security invoker set search_path = '' as $$
+  select private.save_shared_board(w,expected,board_url);
+$$;
+
+revoke all on function private.feature_management(uuid), public.feature_management(uuid),
+  private.update_feature_grant(uuid,uuid,text,text), public.update_feature_grant(uuid,uuid,text,text),
+  private.save_shared_board(uuid,integer,text), public.save_shared_board(uuid,integer,text)
+  from public,anon,authenticated;
+grant execute on function private.feature_management(uuid), public.feature_management(uuid),
+  private.update_feature_grant(uuid,uuid,text,text), public.update_feature_grant(uuid,uuid,text,text),
+  private.save_shared_board(uuid,integer,text), public.save_shared_board(uuid,integer,text)
+  to authenticated;
 revoke all on function private.issue_planner_invite(uuid,text) from public,anon,authenticated;
 grant execute on function private.issue_planner_invite(uuid,text) to authenticated;
 

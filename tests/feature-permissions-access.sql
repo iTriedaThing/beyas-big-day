@@ -150,5 +150,45 @@ set local role authenticated;
 select public.accept_planner_invite(:'scoped_invite','Invitee',null,null);
 select pg_temp.assert(not (public.shared_planner_snapshot(:'wedding')->'wedding' ? 'pinterest_board_url'),
   'stale invitation retry does not restore a revoked grant');
+
+select pg_temp.assert(public.feature_management(:'wedding') is null, 'ordinary collaborator cannot read management roster');
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'invitee','moodboard','edit');
+select pg_temp.assert(public.feature_management(:'wedding') @> jsonb_build_object('members',
+  jsonb_build_array(jsonb_build_object('user_id',:'invitee','grants',jsonb_build_object('moodboard','edit')))),
+  'owner can inspect and update current grants');
+select pg_temp.assert_denied(format('select public.update_feature_grant(%L,%L,%L,%L)',
+  :'wedding',:'invitee','guests','edit'));
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select (public.shared_planner_snapshot(:'wedding')->'wedding'->>'board_version')::int as board_version \gset
+select public.save_shared_board(:'wedding',:'board_version','https://www.pinterest.com/test/replacement/');
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding')->'wedding'->>'pinterest_board_url'
+  = 'https://www.pinterest.com/test/replacement/', 'board editor can replace the Pinterest link');
+select pg_temp.assert_denied(format('select public.save_shared_board(%L,%L,%L)',:'wedding',:'board_version',''));
+select pg_temp.assert_denied(format('select public.update_feature_grant(%L,%L,%L,%L)',
+  :'wedding',:'guest_viewer','moodboard','view'));
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'invitee','moodboard','manage');
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select pg_temp.assert(public.feature_management(:'wedding')->'members' = jsonb_build_array(
+  jsonb_build_object('user_id',:'guest_viewer','display_name','Guest viewer','grants',jsonb_build_object('moodboard','none'))),
+  'feature manager receives a roster limited to eligible members and managed features');
+select public.update_feature_grant(:'wedding',:'guest_viewer','moodboard','delete');
+select pg_temp.assert_denied(format('select public.update_feature_grant(%L,%L,%L,%L)',
+  :'wedding',:'guest_viewer','moodboard','manage'));
+select pg_temp.assert_denied(format('select public.update_feature_grant(%L,%L,%L,%L)',
+  :'wedding',:'guest_viewer','guests','view'));
+
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select (public.shared_planner_snapshot(:'wedding')->'wedding'->>'board_version')::int as board_version \gset
+select public.save_shared_board(:'wedding',:'board_version','');
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding')->'wedding'->>'pinterest_board_url' = '',
+  'board Delete can remove the link');
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','moodboard','none');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert_denied(format('select public.save_shared_board(%L,%L,%L)',
+  :'wedding',:'board_version','https://www.pinterest.com/test/replacement/'));
 reset role;
 rollback;

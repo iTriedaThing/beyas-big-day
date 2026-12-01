@@ -4,7 +4,7 @@ import {aisleReady,aisleStartsOpen,renderAisle} from './aisle.js';
 import {renderSeating} from './seating.js';
 import {seatingForm} from './seating-editor.js';
 import { config } from './config.js';
-import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,invitationRequest,sharedFeatures} from './enrollment.js';
+import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest,sharedFeatures} from './enrollment.js';
 import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
 import { cents, money, quoteTotal, quotePriceBasis, summarize, installmentBalance, csv, localDate } from './budget.js';
 import {escapeHTML as esc,button as btn,input,textarea as area,select} from './ui.js';
@@ -219,12 +219,48 @@ function showAccess(options={}) {
     const target = $('#f-target'), grants = $('#invite-feature-grants');
     if (grants) target.onchange = () => { grants.hidden = target.value === 'new'; };
     issue.onsubmit = e => {
-      const {command,args} = invitationRequest(Object.fromEntries(new FormData(issue)),access.feature_permissions_ready);
+      const {command,args} = invitationRequest(Object.fromEntries(new FormData(issue)),
+        access.feature_permissions_ready,access.available_feature_permissions);
       return submitAccess(e,command,()=>args);
     };
   }
   const share=$('#f-share-link');
   if (share) { share.focus(); share.select(); }
+}
+async function showFeatureManagement(id, selectedMember) {
+  const wedding = access.weddings.find(w=>w.id===id && w.can_manage_features);
+  if (!wedding) return;
+  const epoch = sessionEpoch;
+  const management = await api.request('rpc/feature_management',{method:'POST',body:{w:id}});
+  if (epoch!==sessionEpoch) return;
+  if (!management) {
+    await start({hub:true,target:id});
+    notify('Your permission to manage access changed.',true);
+    return;
+  }
+  $('#main').innerHTML = renderFeatureManagement(wedding,management,access.available_feature_permissions,selectedMember);
+  const picker = $('#f-feature-member');
+  if (!picker) return;
+  picker.onchange = () => showFeatureManagement(id,picker.value).catch(error=>notify(error.message,true));
+  const member = management.members.find(m=>m.user_id===picker.value);
+  if (!member) return;
+  for (const feature of Object.keys(member.grants)) {
+    const form = $('#grant-'+feature);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const submit = form.querySelector('button');
+      const level = new FormData(form).get('grant-level-'+feature);
+      submit.disabled=true;
+      try {
+        await api.request('rpc/update_feature_grant',{method:'POST',body:{w:id,recipient:member.user_id,feature,level}});
+        if (epoch!==sessionEpoch || !form.isConnected) return;
+        await showFeatureManagement(id,member.user_id);
+        if (epoch===sessionEpoch) notify('Feature access saved.');
+      } catch (error) {
+        if (epoch===sessionEpoch && form.isConnected) notify(error.message,true);
+      } finally { submit.disabled=false; }
+    };
+  }
 }
 async function submitAccess(event,command,body) {
   event.preventDefault();
@@ -261,6 +297,14 @@ async function reload() {
     if (epoch !== sessionEpoch) return;
     if (!snapshot?.wedding) { resetPrivateUI(); $('#main').innerHTML = `<h1>Wedding access removed</h1>${btn('wedding-access','Weddings & invitations')}`; renderAccount(); return; }
     if (shared) {
+      const boardGrantChanged = data?.shared && data.permissions.moodboard !== snapshot.permissions.moodboard;
+      if (boardGrantChanged && dialog.open) {
+        dialog.close();
+        $('#edit-form').onsubmit = null;
+        $('#fields').replaceChildren();
+        $('#dialog-title').textContent = '';
+        $('#form-error').textContent = '';
+      }
       data = {...snapshot,shared:true,planner_ready:true,feedback_ready:true,archive_ready:true};
       render();
       return;
@@ -298,6 +342,12 @@ function isSharedWedding() {
 function canViewSharedFeature(feature) {
   return ['view','edit','delete','manage'].includes(data.permissions[feature]);
 }
+function canEditSharedBoard() {
+  return ['edit','delete','manage'].includes(data.permissions.moodboard);
+}
+function canRemoveSharedBoard() {
+  return ['delete','manage'].includes(data.permissions.moodboard);
+}
 function renderSharedWedding() {
   const sections = sharedFeatures.filter(([feature])=>canViewSharedFeature(feature));
   const previousBoard = $('.moodboard-frame');
@@ -309,7 +359,7 @@ function renderSharedWedding() {
     ${sections.length ? `<nav class="planner-nav" aria-label="Planner sections">${sections.map(([feature,label])=>
       `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
     ${tab==='guests' ? renderGuests(data,guestFilters,{readOnly:true})
-      : tab==='moodboard' ? renderMoodboard(data,{readOnly:true})
+      : tab==='moodboard' ? renderMoodboard(data,{readOnly:!canEditSharedBoard(),canRemove:canRemoveSharedBoard()})
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
   const nextBoard = $('.moodboard-frame');
   if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
@@ -935,9 +985,21 @@ function moodboardForm() {
   requireFeedback();
   const wedding = data.wedding;
   openForm('Link our Pinterest board',
-    input('url','Public Pinterest board URL',wedding.pinterest_board_url||'','url','placeholder="https://www.pinterest.com/username/board-name/"')
-    +'<p>Use a public board link, not a shortened pin link. Leave blank to remove it. The preview loads Pinterest content inside the app.</p>',
-    f => update('weddings',wedding,{pinterest_board_url:pinterestBoard(f.url)}));
+    input('url','Public Pinterest board URL',wedding.pinterest_board_url||'','url',
+      'placeholder="https://www.pinterest.com/username/board-name/"'+(data.shared?' required':''))
+    +(data.shared?'<p>Enter the full link to a public Pinterest board.</p>':
+      '<p>Use a public board link. Leave the field blank to unlink it.</p>'),
+    f => data.shared ? saveSharedBoard(wedding,pinterestBoard(f.url))
+      : update('weddings',wedding,{pinterest_board_url:pinterestBoard(f.url)}));
+}
+function saveSharedBoard(wedding,boardUrl) {
+  return api.request('rpc/save_shared_board',{method:'POST',
+    body:{w:wedding.id,expected:wedding.board_version,board_url:boardUrl}});
+}
+function removeSharedBoard() {
+  const wedding = data.wedding;
+  openForm('Remove the linked board','<p>This removes the link from the wedding planner. The board stays on Pinterest.</p>',
+    ()=>saveSharedBoard(wedding,''),'Remove board');
 }
 function vendorPhotos(id) {
   return `<div class="vendor-photos">${data.vendor_photos.filter(p=>p.vendor_id===id).map(p=>`<figure><img data-photo="${esc(p.id)}" alt="${esc(p.caption||'Vendor or venue picture')}" loading="lazy"><figcaption>${esc(p.caption)} ${btn('photo-delete','Delete picture',p.id)}</figcaption><small data-photo-error="${esc(p.id)}"></small></figure>`).join('')}</div>`;
@@ -994,7 +1056,8 @@ const actions = {
   'aisle-finish':()=>saveAisle({aisle_step:'complete',aisle_paused:false}),
   'register-invited':renderRegistration,
   'wedding-access':()=>{if(api.pending)throw new Error('Retry the pending save before changing weddings.');return start({hub:true,target:weddingId});},
-  'access-refresh':()=>start({hub:true,target:hubOptions?.target}),
+  'access-refresh':id=>start({hub:true,target:id||hubOptions?.target}),
+  'feature-management':showFeatureManagement,
   'access-retry':async()=>{const epoch=sessionEpoch;await api.retryPending();if(epoch===sessionEpoch)await start({hub:true});},
   'open-wedding':id=>start({wedding:id}),
   'choose-planner-invite':id=>showAccess({...hubOptions,selected:id,issued:null}),
@@ -1024,7 +1087,8 @@ const actions = {
   'itinerary-print':()=>window.print(),
   'unbook':unbookForm,'payment-edit':id=>paymentForm('','',id),'payment-history':paymentHistory,
   'event-new':()=>eventForm(),'event-edit':eventForm,'event-vendor':id=>eventForm('',id),
-  'moodboard-edit':moodboardForm,'moodboard-refresh':()=>{const frame=document.querySelector('.moodboard-frame');if(frame)frame.src=frame.getAttribute('src');},'photo-new':photoForm,
+  'moodboard-edit':moodboardForm,'moodboard-remove':removeSharedBoard,
+  'moodboard-refresh':()=>{const frame=document.querySelector('.moodboard-frame');if(frame)frame.src=frame.getAttribute('src');},'photo-new':photoForm,
   ...Object.fromEntries([['expense','expenses'],['vendor','vendors'],['category','categories'],['household','invitations'],['guest','guests'],['task','tasks'],['quote','quotes'],['installment','installments'],['payment','payments'],['event','events'],['photo','vendor_photos'],['itinerary','itinerary_items'],['menu-course','menu_courses'],['menu-dish','menu_options']].map(([action,table])=>[`${action}-delete`,id=>deleteForm(table,id)])),
   'household-new':()=>householdForm(),'household-edit':householdForm,
   'household-archive':id=>data.archive_ready?deleteForm('invitations',id):changePlannerRecord('invitations',id,{archived:!data.invitations.find(i=>i.id===id).archived}),
@@ -1061,7 +1125,9 @@ document.addEventListener('click', async event => {
   const action = target.dataset.action;
   if (data?.shared && !['wedding-access','refresh','logout','back-to-top'].includes(action)
       && !(canViewSharedFeature('guests') && ['tab-guests','guests-export'].includes(action))
-      && !(canViewSharedFeature('moodboard') && ['tab-moodboard','moodboard-refresh'].includes(action))) return;
+      && !(canViewSharedFeature('moodboard') && ['tab-moodboard','moodboard-refresh'].includes(action))
+      && !(action==='moodboard-edit' && canEditSharedBoard())
+      && !(action==='moodboard-remove' && canRemoveSharedBoard())) return;
   const wasOpen = dialog.open;
   event.preventDefault(); target.disabled=true;
   try {

@@ -2,21 +2,41 @@ import {button,escapeHTML as esc,input,select} from './ui.js';
 import {timeZones} from './features.js';
 
 export const sharedFeatures = [['guests','Guest list'],['moodboard','Mood board']];
-const levelLabels = {view:'View',edit:'Edit',delete:'Delete',manage:'Manage'};
-const featureLabels = Object.fromEntries([
-  ['budget','Budget'],['vendors','Vendors & quotes'],...sharedFeatures,['planning','Our checklist'],
-  ['schedule','Schedule'],['itinerary','Day-of itinerary'],['menu','Our menu'],
+const levelLabels = {none:'No access',view:'View',edit:'Edit',delete:'Delete',manage:'Manage'};
+const features = [
+  ['budget','Budget'],['vendors','Vendors & quotes'],['guests','Guest list'],['planning','Our checklist'],
+  ['schedule','Schedule'],['moodboard','Mood board'],['itinerary','Day-of itinerary'],['menu','Our menu'],
   ['archive','Archive'],['seating','Seating chart']
-]);
+];
+const featureLabels = Object.fromEntries(features);
+const initialAvailability = {guests:['view'],moodboard:['view']};
 
-export function invitationRequest(fields, permissionsReady) {
+export function invitationRequest(fields, permissionsReady, available = initialAvailability) {
   const {target,recipient} = fields;
   const w = target === 'new' ? null : target;
   if (!w || !permissionsReady) return {command:'issue_planner_invite',args:{w,recipient}};
-  const grants = Object.fromEntries(sharedFeatures
-    .filter(([feature]) => fields['access-'+feature] === 'view')
-    .map(([feature]) => [feature,'view']));
+  const grants = Object.fromEntries(features
+    .map(([feature]) => [feature,fields['access-'+feature]])
+    .filter(([feature,level]) => available[feature]?.includes(level)));
   return {command:'issue_scoped_planner_invite',args:{w,recipient,grants}};
+}
+
+function grantChoices(levels, owner = true) {
+  return Object.entries(levelLabels).filter(([level])=>level==='none' || (levels.includes(level) && (owner || level!=='manage')));
+}
+
+export function renderFeatureManagement(wedding, management, available, selectedMember) {
+  const member = management.members.find(m=>m.user_id===selectedMember) || management.members[0];
+  return `<div class="enrollment"><section class="panel"><h1>Manage feature access</h1>
+    <p>${esc(wedding.name)}</p>
+    ${member ? select('feature-member','Wedding member',management.members.map(m=>[m.user_id,m.display_name]),member.user_id)
+      : '<p>There are no members whose feature access you can change.</p>'}
+    ${member ? features.filter(([feature])=>Object.hasOwn(member.grants,feature)).map(([feature,label])=>`
+      <form class="section-head" id="grant-${feature}">
+        <div>${select('grant-level-'+feature,esc(label),grantChoices(available[feature] || [],management.owner),member.grants[feature])}</div>
+        <button type="submit">Save ${esc(label)} access</button>
+      </form>`).join('') : ''}
+    ${button('access-refresh','Back to weddings & invitations',wedding.id)}</section></div>`;
 }
 
 function invitationGrants(grants) {
@@ -62,8 +82,10 @@ export function renderAccess(access,{selected,linkId,origin,target,issued}) {
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
   const link=access.outgoing.find(i=>i.id===issued);
   const selectedTarget=locations.some(([id])=>id===target)?target:locations[0]?.[0];
+  const availability=access.available_feature_permissions || initialAvailability;
   return `<div class="enrollment"><section class="panel"><h1>Your Big Days</h1>
     ${access.weddings.length?`<div class="actions">${access.weddings.map(w=>button('open-wedding',esc(w.name),w.id)).join('')}</div>`:''}
+    ${access.weddings.some(w=>w.can_manage_features)?`<ul class="seat-roster">${access.weddings.filter(w=>w.can_manage_features).map(w=>`<li><strong>${esc(w.name)}</strong>${button('feature-management','Manage feature access',w.id)}</li>`).join('')}</ul>`:''}
     ${!access.weddings.length&&!received.length&&!canSend?'<p>There is no wedding or pending invitation for this account. Ask the sender to invite the email address shown above. For your own wedding, ask your beta operator for a new-wedding invitation.</p>':''}
     </section>
     ${linkId&&!received.some(i=>i.id===linkId)&&!access.accepted_wedding?'<p class="panel">This link is unavailable for this account. Check the invited email address or ask the sender for a fresh link.</p>':''}
@@ -73,9 +95,14 @@ export function renderAccess(access,{selected,linkId,origin,target,issued}) {
       ${invite.feature_grants ? invitationGrants(invite.feature_grants) : `<p>${invite.wedding?'Joining opens the shared planner.':'Create wedding opens your planner and gives this account access. You can invite other people later.'}</p>`}<button type="submit">${invite.wedding?'Join wedding':'Create wedding'}</button></form>`:''}</section>`:''}
     ${separateSending?`<details${link?' open':''}><summary>Manage invitations you send</summary>`:''}
     ${canSend?`<section class="panel"><h2>Invite someone</h2><form id="issue-planner-invite">${select('target','Invitation for',locations,selectedTarget)}${input('recipient','Recipient’s email address','','email','required maxlength="254" autocomplete="off"')}
-      ${access.feature_permissions_ready?`<fieldset id="invite-feature-grants"${selectedTarget==='new'?' hidden':''}><legend>Feature access</legend>${sharedFeatures.map(([id,label])=>select('access-'+id,label,[['none','No access'],['view','View']],'none')).join('')}</fieldset>`:''}
+      ${access.feature_permissions_ready?`<fieldset id="invite-feature-grants"${selectedTarget==='new'?' hidden':''}><legend>Feature access</legend>
+        <p>Edit includes View. Delete includes Edit. Manage also lets a member change access for others on that feature.</p>
+        <div class="feature-grants">${features.map(([id,label])=>availability[id]?.length
+          ? `<div>${select('access-'+id,esc(label),grantChoices(availability[id]),'none')}</div>`
+          : `<div><label for="f-access-${id}">${esc(label)}</label><select id="f-access-${id}" disabled><option>Unavailable</option></select></div>`).join('')}</div>
+      </fieldset>`:''}
       <p>The link works for the recipient’s verified email for seven days.</p><button type="submit">Create invitation link</button></form></section>`:''}
-    ${link?`<section class="panel"><h2>Share this invitation</h2>${input('share-link','Link for '+esc(link.email),invitationURL(origin,link.id),'url','readonly')}<p>Copy the link and send it privately to the invited person.</p></section>`:''}
+    ${link?`<section class="panel"><h2>Share this invitation</h2>${input('share-link','Link for '+esc(link.email),invitationURL(origin,link.id),'url','readonly')}${link.feature_grants?invitationGrants(link.feature_grants):''}<p>Copy the link and send it privately to the invited person.</p></section>`:''}
     ${access.outgoing.length?`<section class="panel"><h2>Pending invitations</h2><ul class="seat-roster">${access.outgoing.map(i=>`<li><div><strong>${esc(i.email)}</strong><small>${esc(i.wedding||'New beta wedding')} · Expires ${esc(new Date(i.expires_at).toLocaleString())}</small></div><div class="actions">${button('show-invite-link','Show link',i.id)}${button('revoke-planner-invite','Revoke link',i.id)}</div></li>`).join('')}</ul></section>`:''}
     ${separateSending?'</details>':''}
     ${button('access-refresh','Refresh invitations')}</div>`;

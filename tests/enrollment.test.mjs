@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Api,realtimeTables,subscribe} from '../docs/api.js';
-import {chooseWedding,invitationId,invitationURL,invitationRequest,loadPlannerAccess,renderAccess} from '../docs/enrollment.js';
+import {chooseWedding,invitationId,invitationURL,invitationRequest,loadPlannerAccess,renderAccess,renderFeatureManagement} from '../docs/enrollment.js';
 
 const id='160da7f3-cdc5-4869-9401-4bf647eb85a7';
 const base='https://example.invalid/planner/';
@@ -21,6 +21,26 @@ test('scoped invitations submit explicit grants and list them for the recipient'
   assert.match(renderAccess(owner,{origin:base}),/name="access-guests"><option value="none" selected>/);
   const joining={...restricted,incoming:[{id,wedding:'Big Day',feature_grants:{guests:'view',moodboard:'view'}}]};
   assert.match(renderAccess(joining,{origin:base}),/Guest list · View[\s\S]*Mood board · View/);
+});
+
+test('grant pickers show supported levels and limit manager delegation',()=>{
+  const available={guests:['view'],moodboard:['view','edit','delete','manage']};
+  const recipient='relative@example.invalid';
+  assert.deepEqual(invitationRequest({target:'first',recipient,'access-moodboard':'manage','access-guests':'edit'},true,available),{
+    command:'issue_scoped_planner_invite',args:{w:'first',recipient,grants:{moodboard:'manage'}}
+  });
+  const wedding={...single.weddings[0],is_owner:true,can_manage_features:true};
+  const invite=renderAccess({...single,weddings:[wedding],feature_permissions_ready:true,available_feature_permissions:available},{origin:base});
+  assert.equal([...invite.matchAll(/<select id="f-access-/g)].length,10);
+  assert.match(invite,/id="f-access-archive" disabled/);
+  assert.match(invite,/<option value="manage" >Manage<\/option>/);
+  const members=[{user_id:'member',display_name:'Member',grants:{moodboard:'edit'}}];
+  const ownerMarkup=renderFeatureManagement(wedding,{owner:true,members},available);
+  assert.match(ownerMarkup,/<option value="edit" selected>Edit/);
+  assert.match(ownerMarkup,/<option value="manage" >Manage/);
+  const managerMarkup=renderFeatureManagement(wedding,{owner:false,members},available);
+  assert.match(managerMarkup,/<option value="delete" >Delete/);
+  assert.doesNotMatch(managerMarkup,/value="manage"|grant-guests/);
 });
 
 test('shared invitation URL retains the app path and removes previous auth parameters',()=>{
