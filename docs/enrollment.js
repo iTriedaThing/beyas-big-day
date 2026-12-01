@@ -3,7 +3,7 @@ import {timeZones} from './features.js';
 
 export const sharedFeatures = [
   ['guests','Guest list'],['planning','Our checklist'],['schedule','Schedule'],
-  ['moodboard','Mood board'],['itinerary','Day-of itinerary'],['archive','Archive'],['seating','Seating chart']
+  ['moodboard','Mood board'],['itinerary','Day-of itinerary'],['menu','Our menu'],['archive','Archive'],['seating','Seating chart']
 ];
 const levelLabels = {none:'No access',view:'View',edit:'Edit',delete:'Delete',manage:'Manage'};
 const features = [

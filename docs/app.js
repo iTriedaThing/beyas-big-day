@@ -307,11 +307,13 @@ async function reload() {
         $('#form-error').textContent = '';
       }
       data = {
-        guests:[],invitations:[],tasks:[],events:[],itinerary_items:[],vendors:[],...snapshot,shared:true,
-        seating_ready:Array.isArray(snapshot.seating_units),
+        guests:[],invitations:[],tasks:[],events:[],itinerary_items:[],vendors:[],expenses:[],...snapshot,shared:true,
+        seating_ready:Array.isArray(snapshot.seating_units),menu_ready:Array.isArray(snapshot.menu_courses),
         planner_ready:true,feedback_ready:true,archive_ready:true,guest_import_ready:true,itinerary_ready:true
       };
+      menuPhotos.retain(new Set((data.menu_options||[]).map(dish=>dish.photo_path)));
       render();
+      if (data.archive_files_pending) void cleanupArchiveFiles();
       return;
     }
     const subscriptionsChanged = stopLive && realtimeTables(data).join() !== realtimeTables(snapshot).join();
@@ -359,6 +361,7 @@ function renderSharedWedding() {
   if (!sections.some(([feature])=>feature===tab)) tab = sections[0]?.[0];
   if (taskFilter==='archived' && !canViewSharedFeature('archive')) taskFilter='all';
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
+  document.body.classList.toggle('printing-menu',tab==='menu');
   const readOnly = !canEditSharedFeature(tab);
   const canDelete = canDeleteSharedFeature(tab);
   renderAccount();
@@ -367,16 +370,19 @@ function renderSharedWedding() {
     <div class="section-head utility-bar"><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}</div></div>
     ${sections.length ? `<nav class="planner-nav" aria-label="Planner sections">${sections.map(([feature,label])=>
       `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
-    ${tab==='guests' ? renderGuests(data,guestFilters,{readOnly,canDelete,canEditSeating:canEditSharedFeature('seating')})
+    ${tab==='guests' ? renderGuests(data,guestFilters,{readOnly,canDelete,canEditSeating:canEditSharedFeature('seating'),canEditMenu:canEditSharedFeature('menu')})
       : tab==='planning' ? renderPlanning(data,taskFilter,today(),{readOnly,canDelete})
       : tab==='schedule' ? renderSchedule(data,today(),scheduleFilter,{readOnly,canDelete,canEditTask:canEditSharedFeature('planning'),canRecordPayment:false})
       : tab==='moodboard' ? renderMoodboard(data,{readOnly,canRemove:canDelete})
       : tab==='itinerary' ? renderItinerary(data,itineraryTrack,{readOnly,canDelete})
+      : tab==='menu' ? renderMenu(data,menuFilters,{readOnly,canDelete,canSeeGuests:canViewSharedFeature('guests'),
+        canEditGuests:canEditSharedFeature('guests'),canSeeBudget:false})
       : tab==='archive' ? renderArchive(data)
       : tab==='seating' ? renderSeating(data,seatingEvent,seatingUnit,{readOnly,canDelete,canSeeGuests:canViewSharedFeature('guests')})
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
   const nextBoard = $('.moodboard-frame');
   if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
+  if (tab==='menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
   updateBackToTop();
 }
 function render() {
@@ -931,15 +937,16 @@ function menuCourseForm(id) {
       const name=f.name.trim(),sort_order=Number(f.sort_order);
       if(!name||!Number.isInteger(sort_order)||sort_order<0||sort_order>1000)throw new Error('Enter a course name and whole-number display order from 0 to 1,000.');
       const record={name,sort_order,choices_offered:f.choices_offered==='on'};
-      return course?update('menu_courses',course,record):insert('menu_courses',record);
+      return savePlanningRecord('menu_courses',course,record);
     });
 }
 function menuDishForm(id) {
   requireMenu();const dish=data.menu_options.find(o=>o.id===id),courses=menuCourses(data);
   if(!courses.length){menuCourseForm();return;}
+  const canLinkVendor = !data.shared || canViewSharedFeature('vendors');
   openForm(dish?'Edit a dish':'A delicious possibility',input('name','Dish / package name',dish?.name||'','text','required maxlength="160"')
     +select('course_id','Course',opts(courses),dish?.course_id||courses[0].id)
-    +select('vendor_id','Prepared by',[['','Vendor to be decided'],...opts(data.vendors)],dish?.vendor_id||'')
+    +(canLinkVendor?select('vendor_id','Prepared by',[['','Vendor to be decided'],...opts(data.vendors)],dish?.vendor_id||''):'')
     +checkbox('selected','Include on our menu',dish?.selected)
     +select('rating','Our rating',[['','Not rated'],...['1','2','3','4','5'].map(n=>[n,`${n} / 5`])],String(dish?.rating||''))
     +select('pricing_basis','How is it priced?',PRICE_BASES,dish?.pricing_basis||'per_person')
@@ -950,7 +957,8 @@ function menuDishForm(id) {
     +area('notes','Ingredients, inclusions & tasting notes',dish?.notes||''),f=>{
       const record=menuOptionRecord(f);
       if(record.pricing_basis==='per_choice'&&!courses.find(c=>c.id===record.course_id)?.choices_offered)throw new Error('Enable guest choices on this course to use per-choice pricing.');
-      return dish?update('menu_options',dish,record):insert('menu_options',record);
+      if (!canLinkVendor) delete record.vendor_id;
+      return savePlanningRecord('menu_options',dish,record);
     });
 }
 function menuMealForm(guestId) {
@@ -962,7 +970,7 @@ function menuMealForm(guestId) {
     +'<div id="meal-choice"></div><p>Choose one of our selected dishes, or explicitly leave this course pending. Save, then reopen for another course.</p>'
     +`<p>Guest request: ${esc([...(guest.dietary_flags||[]),guest.dietary_notes].filter(Boolean).join(' · ')||'None recorded')}</p><p>Caterer confirmation: ${esc(guest.caterer_confirmation||'Not yet confirmed')}</p>`,f=>{
       const record={guest_id:guest.id,course_id:f.course_id,option_id:f.option_id||null};
-      return currentMeal?update('guest_meals',currentMeal,record):insert('guest_meals',record);
+      return savePlanningRecord('guest_meals',currentMeal,record);
     });
   const draw=()=>{
     const course=$('#f-course_id').value,meal=guestMeal(data,guest.id,course);
@@ -982,7 +990,7 @@ function menuPhotoForm(id) {
   const epoch=sessionEpoch;
   openForm(`Photo for ${dish.name}`,input('file','Dish photo · JPEG, PNG, WebP; up to 5 MB','','file','accept="image/jpeg,image/png,image/webp"')
     +(dish.photo_path?checkbox('remove','Remove current photo'):'')+'<p>Save the dish first, then attach a private photo. A replacement gets a new private file.</p>',async f=>{
-      if(f.remove==='on')return update('menu_options',dish,{photo_path:null});
+      if(f.remove==='on')return savePlanningRecord('menu_options',dish,{photo_path:null});
       if(!uploaded){
         const file=$('#f-file').files[0],ext=validatePhoto(file);
         path=`${weddingId}/${dish.id}/${crypto.randomUUID()}.${ext}`;
@@ -990,7 +998,7 @@ function menuPhotoForm(id) {
         if(epoch!==sessionEpoch)return;
         uploaded=true;$('#f-file').disabled=true;
       }
-      return update('menu_options',dish,{photo_path:path});
+      return savePlanningRecord('menu_options',dish,{photo_path:path});
     });
 }
 function downloadMenu() {
@@ -1180,6 +1188,12 @@ document.addEventListener('click', async event => {
       && !(canEditSharedFeature('seating') && canViewSharedFeature('guests') &&
         ['seating-assign','seating-number','seating-person','seating-chair','guest-seating'].includes(action))
       && !(canDeleteSharedFeature('seating') && action==='seating-delete')
+      && !(canViewSharedFeature('menu') && action==='tab-menu')
+      && !(canViewSharedFeature('menu') && canViewSharedFeature('guests') && ['menu-export','menu-print'].includes(action))
+      && !(canEditSharedFeature('menu') && canViewSharedFeature('guests') && action==='menu-meal')
+      && !(canEditSharedFeature('menu') && ['menu-course-new','menu-course-edit','menu-dish-new','menu-dish-edit','menu-toggle','menu-photo'].includes(action))
+      && !(canDeleteSharedFeature('menu') && ['menu-course-delete','menu-dish-delete'].includes(action))
+      && !(action==='archive-files' && data.archive_files_pending)
       && !(canViewSharedFeature('moodboard') && ['tab-moodboard','moodboard-refresh'].includes(action))
       && !(action==='moodboard-edit' && canEditSharedFeature('moodboard'))
       && !(action==='moodboard-remove' && canDeleteSharedFeature('moodboard'))) return;

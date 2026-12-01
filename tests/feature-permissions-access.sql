@@ -360,5 +360,44 @@ select pg_temp.assert_denied(format('select public.manage_archive(%L,%L,%L)',:'w
 select public.manage_archive(:'wedding',:'seating_token','restore');
 select pg_temp.assert(jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'seating_placements')=1,
   'restoring a seating unit restores its assignment without disclosing the guest');
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','menu','edit');
+select public.update_feature_grant(:'wedding',:'invitee','menu','view');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select gen_random_uuid() as dessert, gen_random_uuid() as dish, gen_random_uuid() as new_choice \gset
+select public.save_planning_record(:'wedding','menu_courses',:'dessert',null,'{"name":"Dessert"}');
+select public.save_planning_record(:'wedding','menu_options',:'dish',null,
+  jsonb_build_object('course_id',:'dessert','name','Cake','unit_cents',2000,'selected',true));
+select pg_temp.assert((with snapshot as materialized (select public.shared_planner_snapshot(:'wedding') doc)
+  select doc->'menu_options'->0->>'name'='Cake'
+    and not (doc->'menu_options'->0 ? 'vendor_id') and doc->'guest_meals'='[]'
+    and not (doc ? 'guests') and not (doc->'wedding' ? 'menu_expense_id') from snapshot),
+  'Menu access omits the guest list, vendor links and catering expense');
+select pg_temp.assert_denied(format('select public.save_planning_record(%L,%L,%L,null,%L)',
+  :'wedding','guest_meals',:'new_choice',jsonb_build_object('guest_id',:'named_guest','course_id',:'dessert','option_id',:'dish')));
+select :'wedding'||'/'||:'dish'||'/'||gen_random_uuid()||'.jpg' as dish_photo \gset
+insert into storage.objects(bucket_id,name) values('menu-photos',:'dish_photo');
+select pg_temp.assert(not exists(select from storage.objects where name=:'dish_photo'),
+  'new dish photos are private until attached');
+select public.save_planning_record(:'wedding','menu_options',:'dish',1,jsonb_build_object('photo_path',:'dish_photo'));
+select set_config('request.jwt.claim.sub', :'invitee', true);
+select pg_temp.assert(exists(select from storage.objects where name=:'dish_photo'),
+  'Menu View can read the attached photo');
+select pg_temp.assert_denied(format('select public.save_planning_record(%L,%L,%L,2,%L)',
+  :'wedding','menu_options',:'dish','{"name":"Unexpected"}'));
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','menu','delete');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select public.delete_record('menu_options',:'dish',2);
+select p->>'token' as dish_token from jsonb_array_elements(public.shared_planner_snapshot(:'wedding')->'archive_entries') p
+where p->>'kind'='menu_options' and p->>'label'='Cake' \gset
+select public.manage_archive(:'wedding',:'dish_token','preview') as photo_impact \gset
+select public.manage_archive(:'wedding',:'dish_token','purge',:'photo_impact');
+select pg_temp.assert(jsonb_array_length(public.pending_archive_files(:'wedding'))=1,
+  'Archive and Menu Delete can clean up the purged menu photo');
+delete from storage.objects where name=:'dish_photo';
+select pg_temp.assert(jsonb_array_length(public.pending_archive_files(:'wedding'))=0,
+  'cleaning up the scoped photo clears its queue entry');
 reset role;
 rollback;

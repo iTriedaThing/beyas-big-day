@@ -114,6 +114,9 @@ language sql immutable set search_path = '' as $$
     when 'events' then 'schedule'
     when 'itinerary_items' then 'itinerary'
     when 'seating_units' then 'seating'
+    when 'menu_courses' then 'menu'
+    when 'menu_options' then 'menu'
+    when 'guest_meals' then 'menu'
   end::private.wedding_feature;
 $$;
 revoke all on function private.scoped_record_feature(text) from public,anon,authenticated;
@@ -132,6 +135,11 @@ returns boolean language sql stable set search_path = '' as $$
     and (minimum <> 'delete' or entry.kind <> 'seating_units'
       or private.feature_permission_for(entry.wedding_id,'guests') >= 'view'
       or not exists(select from private.held_seats h where h.wedding_id=entry.wedding_id and h.unit_id=entry.record_id))
+    and (minimum <> 'delete' or entry.kind not in ('menu_courses','menu_options')
+      or private.feature_permission_for(entry.wedding_id,'guests') >= 'view'
+      or not exists(select from public.guest_meals m where m.wedding_id=entry.wedding_id
+        and ((entry.kind='menu_courses' and m.course_id=entry.record_id)
+          or (entry.kind='menu_options' and m.option_id=entry.record_id))))
     and case when minimum = 'view' then true else (
       (private.feature_permission_for(entry.wedding_id,'menu') >= minimum or not exists (
         select from public.guest_meals m join guests g on g.id=m.guest_id
@@ -180,6 +188,7 @@ language sql stable security definer set search_path = '' as $$
            private.feature_permission_for(w, 'itinerary') >= 'view' as see_itinerary,
            private.feature_permission_for(w, 'archive') >= 'view' as see_archive,
            private.feature_permission_for(w, 'seating') >= 'view' as see_seating,
+           private.feature_permission_for(w, 'menu') >= 'view' as see_menu,
            private.feature_permission_for(w, 'vendors') >= 'view' as see_vendors,
            private.feature_permission_for(w, 'moodboard') >= 'view' as see_moodboard,
            (select jsonb_object_agg(f.feature, private.feature_permission_for(w, f.feature))
@@ -191,6 +200,7 @@ language sql stable security definer set search_path = '' as $$
     'permissions', a.permissions,
     'wedding', jsonb_build_object('id', wedding.id, 'name', wedding.name)
       || case when a.guest_permission >= 'view' then jsonb_build_object('planning_headcount', wedding.planning_headcount) else '{}'::jsonb end
+      || case when a.see_menu then jsonb_build_object('currency',wedding.currency) else '{}'::jsonb end
       || case when a.see_moodboard then jsonb_build_object(
         'pinterest_board_url', wedding.pinterest_board_url, 'board_version', wedding.version
       ) else '{}'::jsonb end
@@ -284,6 +294,36 @@ language sql stable security definer set search_path = '' as $$
       ) revisions
     ),'{}'::jsonb)
   ) else '{}'::jsonb end
+  || case when a.see_menu then jsonb_build_object(
+    'archive_files_pending',private.has_archive_files(a.wedding_id),
+    'menu_courses',coalesce((
+      select jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'sort_order',c.sort_order,
+        'choices_offered',c.choices_offered,'version',c.version) order by c.sort_order,c.name,c.id)
+      from public.menu_courses c where c.wedding_id=a.wedding_id and c.is_active
+    ),'[]'::jsonb),
+    'menu_options',coalesce((
+      select jsonb_agg(jsonb_build_object('id',o.id,'course_id',o.course_id,'name',o.name,'selected',o.selected,
+        'rating',o.rating,'pricing_basis',o.pricing_basis,'unit_cents',o.unit_cents,'quantity',o.quantity,
+        'unit',o.unit,'notes',o.notes,'photo_path',o.photo_path,'version',o.version)
+        || case when a.see_vendors then jsonb_build_object('vendor_id',o.vendor_id) else '{}'::jsonb end
+        order by o.name,o.id)
+      from public.menu_options o join public.menu_courses c on c.wedding_id=o.wedding_id and c.id=o.course_id
+      left join public.vendors v on v.wedding_id=o.wedding_id and v.id=o.vendor_id
+      where o.wedding_id=a.wedding_id and o.is_active and c.is_active and (o.vendor_id is null or v.is_active)
+    ),'[]'::jsonb),
+    'guest_meals',case when a.guest_permission >= 'view' then coalesce((
+      select jsonb_agg(jsonb_build_object('id',m.id,'course_id',m.course_id,'guest_id',m.guest_id,'version',m.version,
+        'option_id',case when o.is_active and (o.vendor_id is null or v.is_active) then m.option_id end)
+        order by m.course_id,m.guest_id)
+      from public.guest_meals m
+      join public.guests g on g.wedding_id=m.wedding_id and g.id=m.guest_id
+      join public.invitations i on i.wedding_id=g.wedding_id and i.id=g.invitation_id
+      join public.menu_courses c on c.wedding_id=m.wedding_id and c.id=m.course_id
+      left join public.menu_options o on o.wedding_id=m.wedding_id and o.id=m.option_id
+      left join public.vendors v on v.wedding_id=o.wedding_id and v.id=o.vendor_id
+      where m.wedding_id=a.wedding_id and not m.deleted and g.is_active and i.is_active and c.is_active
+    ),'[]'::jsonb) else '[]'::jsonb end
+  ) else '{}'::jsonb end
   from access a join public.weddings wedding on wedding.id = a.wedding_id;
 $$;
 
@@ -310,6 +350,7 @@ returns boolean language sql immutable set search_path = '' as $$
     when 'itinerary' then permission > 'none'
     when 'archive' then permission > 'none'
     when 'seating' then permission > 'none'
+    when 'menu' then permission > 'none'
     else false end;
 $$;
 revoke all on function private.supports_feature_permission(private.wedding_feature,private.feature_permission)
@@ -674,6 +715,9 @@ begin
     when 'tasks' then array['title','planning_window','due_date','assignee_id','completed','notes']
     when 'events' then array['title','kind','event_date','start_time','location','notes','completed','vendor_id']
     when 'itinerary_items' then array['title','track','start_time','end_time','day_offset','location','notes','vendor_id']
+    when 'menu_courses' then array['name','sort_order','choices_offered']
+    when 'menu_options' then array['course_id','name','selected','rating','vendor_id','pricing_basis','unit_cents','quantity','unit','notes','photo_path']
+    when 'guest_meals' then array['guest_id','course_id','option_id']
   end;
   if allowed is null or record_id is null or jsonb_typeof(changes) is distinct from 'object'
      or changes = '{}'::jsonb or changes - allowed <> '{}'::jsonb then
@@ -681,6 +725,9 @@ begin
   end if;
 
   perform private.lock_wedding_feature(w,private.scoped_record_feature(kind),'edit');
+  if kind = 'guest_meals' and private.feature_permission_for(w,'guests') < 'view' then
+    raise exception 'Guest list access required for individual meal choices' using errcode = '42501';
+  end if;
   if changes ? 'vendor_id' and (
     private.feature_permission_for(w,'vendors') < 'view'
     or (changes->>'vendor_id' is not null and not exists (
@@ -688,11 +735,28 @@ begin
     ))
   ) then raise exception 'Related vendor is unavailable' using errcode = '42501'; end if;
 
-  execute format('select to_jsonb(r) from public.%I r where id=$1 and wedding_id=$2 and is_active',kind)
+  execute format('select to_jsonb(r) from public.%I r where id=$1 and wedding_id=$2 and %s',
+    kind,case when kind='guest_meals' then 'not deleted' else 'is_active' end)
     into prior using record_id,w;
   if prior is not null and private.has_inactive_parent(w,kind,record_id) then
     raise exception 'Record unavailable' using errcode = '42501';
   end if;
+  if kind in ('menu_options','guest_meals') and changes ? 'course_id' and not exists (
+    select from public.menu_courses where wedding_id=w and id=(changes->>'course_id')::uuid and is_active
+  ) then raise exception 'Course unavailable' using errcode = '42501'; end if;
+  if kind = 'guest_meals' then
+    if changes ? 'guest_id' and not exists (
+      select from public.guests g join public.invitations i on i.wedding_id=g.wedding_id and i.id=g.invitation_id
+      where g.wedding_id=w and g.id=(changes->>'guest_id')::uuid and g.is_active and i.is_active and g.rsvp='yes'
+    ) then raise exception 'Guest unavailable for this meal' using errcode = '42501'; end if;
+    if changes->>'option_id' is not null and (
+      not exists(select from public.menu_options where wedding_id=w and id=(changes->>'option_id')::uuid and is_active)
+      or private.has_inactive_parent(w,'menu_options',(changes->>'option_id')::uuid)
+    ) then raise exception 'Dish unavailable for this meal' using errcode = '42501'; end if;
+  end if;
+  if kind = 'menu_options' and changes->>'photo_path' is not null and not exists (
+    select from storage.objects where bucket_id='menu-photos' and name=changes->>'photo_path'
+  ) then raise exception 'Dish photo unavailable' using errcode = '42501'; end if;
   select string_agg(format('%I',key),',' order by key) into fields from jsonb_object_keys(changes) as keys(key);
   if prior is not null then
     execute format('select to_jsonb(r) from jsonb_populate_record(null::public.%I,$1) r',kind)
@@ -741,6 +805,65 @@ revoke all on function private.save_planning_record(uuid,text,uuid,integer,jsonb
 grant execute on function private.save_planning_record(uuid,text,uuid,integer,jsonb),
   public.save_planning_record(uuid,text,uuid,integer,jsonb), private.seed_shared_checklist(uuid,jsonb),
   public.seed_shared_checklist(uuid,jsonb) to authenticated;
+
+-- Keep scoped Storage access bound to active dishes and their own bucket.
+create function private.can_access_shared_menu_photo(path text, write_access boolean)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select from public.menu_options o
+    join public.menu_courses c on c.wedding_id=o.wedding_id and c.id=o.course_id
+    left join public.vendors v on v.wedding_id=o.wedding_id and v.id=o.vendor_id
+    where o.wedding_id::text=split_part(path,'/',1) and o.id::text=split_part(path,'/',2)
+      and path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](jpg|png|webp)$'
+      and o.is_active and c.is_active and (o.vendor_id is null or v.is_active)
+      and private.feature_permission_for(o.wedding_id,'menu') >=
+        (case when write_access then 'edit' else 'view' end)::private.feature_permission
+      and (write_access or o.photo_path=path)
+  );
+$$;
+revoke all on function private.can_access_shared_menu_photo(text,boolean) from public,anon,authenticated;
+grant execute on function private.can_access_shared_menu_photo(text,boolean) to authenticated;
+
+create policy scoped_menu_photo_read on storage.objects for select to authenticated
+  using (bucket_id='menu-photos' and (
+    private.can_access_shared_menu_photo(name,false)
+    or (storage.allow_only_operation('storage.object.upload') and private.can_access_shared_menu_photo(name,true))
+  ));
+create policy scoped_menu_photo_insert on storage.objects for insert to authenticated
+  with check (bucket_id='menu-photos' and private.can_access_shared_menu_photo(name,true));
+create policy scoped_menu_photo_update on storage.objects for update to authenticated
+  using (bucket_id='menu-photos' and private.can_access_shared_menu_photo(name,true))
+  with check (bucket_id='menu-photos' and private.can_access_shared_menu_photo(name,true));
+
+create function private.can_clean_archive_file(w uuid, bucket text) returns boolean
+language sql stable set search_path = '' as $$
+  select private.wedding_owner(w) or (bucket='menu-photos'
+    and private.feature_permission_for(w,'archive') >= 'delete'
+    and private.feature_permission_for(w,'menu') >= 'delete');
+$$;
+revoke all on function private.can_clean_archive_file(uuid,text) from public,anon,authenticated;
+
+create or replace function private.purge_file_allowed(bucket text,path text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists(select from private.archive_files f where f.bucket=$1 and f.path=$2
+    and private.can_clean_archive_file(f.wedding_id,f.bucket));
+$$;
+
+create or replace function private.has_archive_files(w uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists(select from private.archive_files f where wedding_id=w
+    and private.can_clean_archive_file(w,f.bucket));
+$$;
+
+create or replace function private.pending_archive_files(w uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.can_clean_archive_file(w,'menu-photos') then raise exception 'Archive access required'; end if;
+  delete from private.archive_files f where wedding_id=w and private.can_clean_archive_file(w,f.bucket)
+    and not exists(select from storage.objects o where o.bucket_id=f.bucket and o.name=f.path);
+  return coalesce((select jsonb_agg(jsonb_build_object('bucket',bucket,'path',path)) from private.archive_files f
+    where wedding_id=w and private.can_clean_archive_file(w,f.bucket)),'[]'::jsonb);
+end $$;
 revoke all on function private.issue_planner_invite(uuid,text) from public,anon,authenticated;
 grant execute on function private.issue_planner_invite(uuid,text) to authenticated;
 

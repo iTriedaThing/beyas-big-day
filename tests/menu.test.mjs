@@ -13,6 +13,13 @@ const sample=()=>({menu_ready:true,wedding:{currency:'USD',planning_headcount:80
     {id:'c',name:'Declined',rsvp:'no',invitation_id:'h'},{id:'d',name:'Archived',rsvp:'yes',invitation_id:'archived'},
     {id:'f',name:'Guest archived',rsvp:'yes',invitation_id:'h',archived:true}],
   guest_meals:[{id:'m',guest_id:'a',course_id:'main',option_id:'veg'}]});
+test('Menu View without Guest list or Budget access hides dependent details and controls',()=>{
+  const markup=renderMenu({...sample(),shared:true},undefined,
+    {readOnly:true,canSeeGuests:false,canSeeBudget:false});
+  assert.match(markup,/Vegetable tart/);
+  assert.doesNotMatch(markup,/Confirmed diners|Confirmed choices|Menu estimate|No nuts|Chef confirmed|Catering/);
+  assert.doesNotMatch(markup,/data-action="menu-(?:meal|link|export|dish-edit|dish-delete|photo)"/);
+});
 test('meal counts include each active attending person once, including unnamed companions',()=>{
   const d=sample();assert.deepEqual(menuDiners(d).map(g=>g.id),['a','b']);assert.equal(dishCount(d,'veg'),1);assert.equal(dishCount(d,'wine'),2);
   assert.equal(guestMeal(d,'b','main').status,'pending');assert.equal(mealManifest(d).length,4);

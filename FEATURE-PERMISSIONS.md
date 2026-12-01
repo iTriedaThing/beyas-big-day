@@ -48,7 +48,7 @@ For example, archiving a household can release seats. Check Guest list Delete an
 
 ## Implementation order
 
-The draft invite form lists all ten features and uses the server’s supported levels to determine which grants can be selected. Guest list, Mood board, Our checklist, Schedule, Day-of itinerary, Archive and Seating chart support all four levels. Archive shows eligible entries from accessible features and checks the affected records before restore or permanent deletion. Schedule hides tasks without Checklist View. Seating shows anonymous occupancy without Guest list View. Mood board Delete unlinks the board from the wedding planner.
+The draft invite form lists all ten features and uses the server’s supported levels to determine which grants can be selected. Guest list, Mood board, Our checklist, Schedule, Day-of itinerary, Archive, Seating chart and Our menu support all four levels. Archive shows eligible entries from accessible features and checks the affected records before restore or permanent deletion. Schedule hides tasks without Checklist View. Seating shows anonymous occupancy without Guest list View. Our menu requires Guest list View for named meals, and its private dish photos follow Menu access. Mood board Delete unlinks the board from the wedding planner.
 
 Owners and eligible managers can update supported grants for existing members under **Weddings & invitations → Manage feature access**. The shared planner refreshes on focus and every 20 seconds while visible. The [scoped invitation and snapshot access suite](tests/feature-permissions-access.sql) covers these paths. Coordinate migration and frontend rollout because the existing collaborator invitation endpoint requires explicit grants once the migration is applied.
 
