@@ -59,6 +59,20 @@ For example, archiving a household can release seats. Check Guest list Delete an
 
 The database regression suite exercises Budget without a grant, Budget View with its source features hidden, Budget Edit, Budget Delete, and a cross-feature archive denial. The app fixture checks that the visible controls follow the same grants.
 
+## Vendors & quotes inventory and access tests
+
+| Surface or action | Source and permission to verify |
+| --- | --- |
+| Vendor cards and private photos | Vendors & quotes View covers contacts, websites, ratings, notes, vendor follow-ups, and photos of active vendors. Edit covers vendor changes and upload and attachment of photos. Delete archives eligible records. Private Storage enforces these permissions independently of the page. |
+| Upcoming vendor tours and Schedule visit | The tour title, date, location and even the tour summary come from Schedule. Show them with Schedule View. Creating a visit for a known vendor requires Vendors & quotes View and Schedule Edit. |
+| Menu dishes and View dishes | The count and the filtered destination come from Our menu. Show both with Menu View. In the other direction, the dish’s vendor identity and selector need Vendors & quotes View. |
+| Booked expenses, balances and expense navigation | Expense titles, agreements, payments and balances come from Budget. Vendor-only viewers can see package pricing and terms. Hide the expense link, booking status and balances without Budget View. Linking a new quote to an expense requires Budget View and Vendors & quotes Edit. Setting a preferred quote or booking it requires both Edit grants. |
+| Comparison checklists | Checklists, criteria, columns and answers belong to Vendors & quotes. View can open and filter a checklist. Edit can create a checklist, add or hide columns and update criteria and answers. A view-only shortcut into a comparison must leave the checklist unchanged. Delete permits archiving checklists and criteria. Budget links in comparison columns require Budget View. |
+| Archive and permanent deletion | A vendor archive can hide quotes, budget expenses, visits, dishes and photos. Archive restore and purge check their own grant and all affected features. Purging can also clear a surviving itinerary’s vendor link or an expense’s preferred quote. Denied previews must omit all dependent labels and file paths. |
+| Grant administration and revocation | Owners can appoint managers. Vendors & quotes Manage can delegate View, Edit or Delete for this card to existing members. Downgrades or revocations must take effect for saved forms, snapshot data and private photo requests. |
+
+The vendor suite in [tests/vendor-permissions-access.sql](tests/vendor-permissions-access.sql) runs the current no-access boundary by default. Pass `--set=vendor_permissions_contract=true` when running `tests/all.sql` to also exercise the planned grant matrix. Set `BIG_DAY_VENDOR_PERMISSIONS_CONTRACT=1` when running `node --test tests/app-feedback.test.mjs tests/vendor-comparison.test.mjs` for the matching UI contract. Enable these acceptance cases in the default suite as part of the Vendors & quotes implementation.
+
 ## Implementation order
 
 The draft invite form lists all ten features and uses the server’s supported levels to determine which grants can be selected. Budget, Guest list, Mood board, Our checklist, Schedule, Day-of itinerary, Archive, Seating chart and Our menu support all four levels. Vendors & quotes and its shared booking actions are pending. Archive checks the affected records before restore or permanent deletion. Schedule respects Checklist and Budget grants. Seating shows anonymous occupancy without Guest list View. Our menu requires Guest list View for named meals, and its private dish photos follow Menu access. Mood board Delete unlinks the board from the wedding planner.

@@ -411,6 +411,79 @@ test('feedback flows render and save through the app; Forecast survives polling 
   sharedSnapshot.permissions.budget='delete';
   poll.fn();await settle();
   assert.match(el('main').innerHTML,/data-action="expense-delete"/);
+  if (process.env.BIG_DAY_VENDOR_PERMISSIONS_CONTRACT==='1') {
+    const budgetSnapshot=sharedSnapshot;
+    const venue={id:'venue',name:'Shared venue',contact_name:'Venue contact',notes:'Visible vendor notes',version:1};
+    const quote={id:'shared-quote',vendor_id:venue.id,package_name:'Venue package',pricing_basis:'fixed',
+      unit_cents:25000,details:'Visible package terms',version:1};
+    sharedSnapshot={
+      wedding:{id:secondWedding.id,name:secondWedding.name,currency:'USD',time_zone:'UTC'},
+      permissions:{vendors:'view'},members:[],vendors:[venue],quotes:[quote],vendor_photos:[],
+      comparison_ready:true,comparison_lists:[{id:'shared-comparison',name:'Venue shortlist',version:1}],
+      comparison_criteria:[{id:'shared-criterion',list_id:'shared-comparison',label:'Accessibility',must_have:true,position:10}],
+      comparison_options:[{id:'shared-column',list_id:'shared-comparison',vendor_id:venue.id,quote_id:quote.id,selected:true}],
+      comparison_answers:[{id:'shared-answer',list_id:'shared-comparison',criterion_id:'shared-criterion',
+        option_id:'shared-column',offer:'included',fit:'auto',notes:'Ramps included'}]
+    };
+    const refreshShared=async()=>{poll.fn();await settle();};
+    await refreshShared();
+    await click('tab-vendors');
+    assert.match(el('main').innerHTML,/Shared venue[\s\S]*Venue contact[\s\S]*Visible vendor notes/);
+    assert.match(el('main').innerHTML,/Venue package/);
+    assert.doesNotMatch(el('main').innerHTML,/No upcoming tours|Scheduled tours|menu dishes|No booked expenses|data-action="(?:vendor-new|vendor-edit|vendor-delete|photo-new|event-vendor|menu-vendor-open|quote-new)"/);
+    await click('vendor-edit',venue.id);
+    assert.equal(el('editor').open,false,'a View grant cannot open an editor even through a dispatched action');
+    await click('compare-home');
+    assert.match(el('main').innerHTML,/Venue shortlist/);
+    assert.doesNotMatch(el('main').innerHTML,/data-action="compare-create"/);
+    await click('compare-list','shared-comparison');
+    assert.match(el('main').innerHTML,/Accessibility[\s\S]*Ramps included/);
+    assert.doesNotMatch(el('main').innerHTML,/data-action="(?:quote-edit|compare-expense|compare-add|compare-answer|compare-criterion|compare-remove|compare-delete)"/);
+    await click('compare-close');
+
+    sharedSnapshot.permissions={vendors:'edit',schedule:'view',menu:'view',budget:'view'};
+    sharedSnapshot.events=[{id:'venue-tour',vendor_id:venue.id,title:'Visible venue tour',kind:'Tour',
+      event_date:'2099-01-02',location:'Venue entrance'}];
+    sharedSnapshot.menu_courses=[{id:'course',name:'Mains',choices_offered:false,sort_order:1}];
+    sharedSnapshot.menu_options=[{id:'dish',course_id:'course',vendor_id:venue.id,name:'Visible dish'}];
+    sharedSnapshot.wedding.cap_cents=200000;
+    sharedSnapshot.categories=[{id:'venue-category',name:'Venues'}];
+    sharedSnapshot.expenses=[
+      {id:'venue-expense',category_id:'venue-category',vendor_id:venue.id,title:'Visible booked expense',
+        target_cents:20000,agreed_cents:21000,version:1},
+      {id:'quote-expense',category_id:'venue-category',vendor_id:venue.id,title:'Quote expense',
+        target_cents:23000,agreed_cents:null,preferred_quote_id:quote.id,version:1}
+    ];
+    sharedSnapshot.quotes=[{...quote,expense_id:'quote-expense'}];
+    await refreshShared();
+    assert.match(el('main').innerHTML,/Visible venue tour/);
+    assert.match(el('main').innerHTML,/1 menu dishes/);
+    assert.match(el('main').innerHTML,/data-action="menu-vendor-open"/);
+    assert.match(el('main').innerHTML,/Visible booked expense/);
+    assert.match(el('main').innerHTML,/data-action="vendor-edit"/);
+    assert.doesNotMatch(el('main').innerHTML,/data-action="(?:event-vendor|vendor-delete|photo-delete)"/);
+    await click('tab-budget');
+    await click('expense-open','quote-expense');
+    assert.doesNotMatch(el('main').innerHTML,/data-action="book-quote"/);
+    sharedSnapshot.permissions={...sharedSnapshot.permissions,vendors:'view',budget:'edit'};
+    await refreshShared();
+    assert.doesNotMatch(el('main').innerHTML,/data-action="book-quote"/);
+    sharedSnapshot.permissions={...sharedSnapshot.permissions,vendors:'edit',schedule:'edit'};
+    await refreshShared();
+    assert.match(el('main').innerHTML,/data-action="book-quote"/);
+    await click('tab-vendors');
+    assert.match(el('main').innerHTML,/data-action="event-vendor"/);
+    sharedSnapshot.permissions={...sharedSnapshot.permissions,vendors:'delete'};
+    await refreshShared();
+    assert.match(el('main').innerHTML,/data-action="vendor-delete"/);
+    await click('compare-home');
+    await click('compare-list','shared-comparison');
+    assert.match(el('main').innerHTML,/data-action="compare-delete"/);
+    sharedSnapshot={...budgetSnapshot,permissions:{budget:'view'}};
+    await refreshShared();
+    assert.doesNotMatch(el('main').innerHTML,/tab-vendors|Venue shortlist|Ramps included/,
+      'revocation clears the comparison view and navigation');
+  }
   secondWedding.can_manage_features=true;
   await click('wedding-access');
   await click('feature-management',secondWedding.id);

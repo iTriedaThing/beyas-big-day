@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {comparisonModel, comparisonRows, outcome, starterCriteria} from '../docs/vendor-comparison.js';
-import {comparisonView} from '../docs/comparison-view.js';
+import {comparisonView,listPicker} from '../docs/comparison-view.js';
 import {quotePriceBasis} from '../docs/budget.js';
 
 function wedding() {
@@ -15,6 +15,34 @@ function wedding() {
     comparison_answers:[{id:'a',option_id:'base',criterion_id:'suite',list_id:'list',offer:'extra',fit:'auto',notes:'500 USD for the day'}]
   };
 }
+const vendorPermissionsPending=process.env.BIG_DAY_VENDOR_PERMISSIONS_CONTRACT!=='1';
+test('comparison View shows vendor terms without editing or Budget navigation', {skip:vendorPermissionsPending}, () => {
+  const data={...wedding(),shared:true,archive_ready:true,permissions:{vendors:'view',budget:'none'},
+    comparison_lists:[{id:'list',name:'Venue shortlist',version:1}]};
+  const picker=listPicker(data);
+  assert.match(picker,/Venue shortlist/);
+  assert.doesNotMatch(picker,/data-action="compare-create"/);
+  const html=comparisonView(data,data.comparison_lists[0],{filter:'all'});
+  assert.match(html,/Evening/);
+  assert.match(html,/500 USD for the day/);
+  assert.match(html,/data-action="compare-filter"/);
+  assert.doesNotMatch(html,/data-action="(?:quote-edit|compare-expense|compare-add|compare-answer|compare-criterion|compare-criterion-delete|compare-remove|compare-delete)"/);
+});
+
+test('comparison Edit permits changes and Budget navigation, with archive controls reserved for Delete',
+  {skip:vendorPermissionsPending}, () => {
+    const data={...wedding(),shared:true,archive_ready:true,permissions:{vendors:'edit',budget:'view'}};
+    const list={id:'list',name:'Venue shortlist',version:1};
+    const edit=comparisonView(data,list,{filter:'all'});
+    for(const action of ['compare-add','compare-answer','compare-criterion','compare-remove','compare-expense']) {
+      assert.match(edit,new RegExp('data-action="'+action+'"'));
+    }
+    assert.doesNotMatch(edit,/data-action="(?:compare-delete|compare-criterion-delete)"/);
+    data.permissions.vendors='delete';
+    const canDelete=comparisonView(data,list,{filter:'all'});
+    assert.match(canDelete,/data-action="compare-delete"/);
+    assert.match(canDelete,/data-action="compare-criterion-delete"/);
+  });
 test('package inherits even after removing the vendor column; explicit unknown and clearing have different meanings',() => {
   const data=wedding();
   const read=() => comparisonModel(data,'list').rows[0].cells.find(c => c.column.id==='pkg');

@@ -35,3 +35,4 @@
 \ir comparison-access.sql
 \ir archive-access.sql
 \ir feature-permissions-access.sql
+\ir vendor-permissions-access.sql
