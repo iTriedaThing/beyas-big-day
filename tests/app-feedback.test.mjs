@@ -39,7 +39,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot;
-  const archiveRequests=[], grantRequests=[], guestRequests=[];
+  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[];
   globalThis.fetch=async(url,options)=>{
     if (sharedSnapshot && String(url).endsWith('/rpc/feature_management')) {
       return Response.json({owner:false,members:[{user_id:'third-member',display_name:'Third member',grants:{moodboard:'view'}}]});
@@ -53,6 +53,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
       guestRequests.push(body);
       sharedSnapshot.guests=sharedSnapshot.guests.map(guest=>guest.id===body.record_id
         ? {...guest,...body.changes,version:guest.version+1} : guest);
+      return Response.json(null);
+    }
+    if (sharedSnapshot && String(url).endsWith('/rpc/save_planning_record')) {
+      planningRequests.push(JSON.parse(options.body));
       return Response.json(null);
     }
     if (sharedSnapshot && String(url).endsWith('/rpc/shared_planner_snapshot')) {
@@ -336,6 +340,24 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.doesNotMatch(el('main').innerHTML,/data-action="(?:guest-delete|settings)"/);
   await click('guest-rsvp','shared-guest','yes');
   assert.deepEqual(guestRequests,[{w:secondWedding.id,kind:'guests',record_id:'shared-guest',expected:1,changes:{rsvp:'yes'}}]);
+  sharedSnapshot.wedding.time_zone='UTC';
+  sharedSnapshot.permissions.schedule='edit';
+  sharedSnapshot.permissions.itinerary='view';
+  sharedSnapshot.events=[{id:'shared-event',title:'Shared tour',kind:'Tour',event_date:'2099-01-01',version:1}];
+  sharedSnapshot.itinerary_items=[{id:'shared-activity',title:'Ceremony',track:'Together',start_time:'13:00',day_offset:0}];
+  poll.fn();await settle();
+  await click('tab-schedule');
+  assert.match(el('main').innerHTML,/Shared tour/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="(?:event-delete|tab-planning|payment-installment)"/);
+  await click('event-edit','shared-event');
+  assert.doesNotMatch(el('fields').innerHTML,/f-vendor_id/);
+  await submit({title:'Updated tour',kind:'Tour',event_date:'2099-01-01',start_time:'09:00',location:'',notes:''});
+  assert.deepEqual(planningRequests,[{w:secondWedding.id,kind:'events',record_id:'shared-event',expected:1,
+    changes:{title:'Updated tour',kind:'Tour',event_date:'2099-01-01',start_time:'09:00',location:'',notes:'',completed:false}}]);
+  await click('tab-itinerary');
+  assert.match(el('main').innerHTML,/Ceremony/);
+  assert.match(el('main').innerHTML,/data-action="itinerary-print"/);
+  assert.doesNotMatch(el('main').innerHTML,/data-action="itinerary-(?:new|edit|delete)"/);
   await click('tab-moodboard');
   assert.match(el('main').innerHTML,/class="moodboard-frame"/);
   assert.doesNotMatch(el('main').innerHTML,/moodboard-edit|moodboard-remove/);

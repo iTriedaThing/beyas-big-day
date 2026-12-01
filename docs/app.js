@@ -306,7 +306,11 @@ async function reload() {
         $('#dialog-title').textContent = '';
         $('#form-error').textContent = '';
       }
-      data = {...snapshot,shared:true,planner_ready:true,feedback_ready:true,archive_ready:true,guest_import_ready:true};
+      data = {
+        guests:[],invitations:[],tasks:[],events:[],itinerary_items:[],vendors:[],...snapshot,shared:true,
+        seating_ready:Array.isArray(snapshot.seating_units),
+        planner_ready:true,feedback_ready:true,archive_ready:true,guest_import_ready:true,itinerary_ready:true
+      };
       render();
       return;
     }
@@ -353,14 +357,23 @@ function renderSharedWedding() {
   const sections = sharedFeatures.filter(([feature])=>canViewSharedFeature(feature));
   const previousBoard = $('.moodboard-frame');
   if (!sections.some(([feature])=>feature===tab)) tab = sections[0]?.[0];
+  if (taskFilter==='archived' && !canViewSharedFeature('archive')) taskFilter='all';
+  document.body.classList.toggle('printing-itinerary',tab==='itinerary');
+  const readOnly = !canEditSharedFeature(tab);
+  const canDelete = canDeleteSharedFeature(tab);
   renderAccount();
   document.title = data.wedding.name+' · Our Big Day';
   $('#main').innerHTML = `<section class="intro"><h1>${esc(data.wedding.name)}</h1></section>
     <div class="section-head utility-bar"><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}</div></div>
     ${sections.length ? `<nav class="planner-nav" aria-label="Planner sections">${sections.map(([feature,label])=>
       `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
-    ${tab==='guests' ? renderGuests(data,guestFilters,{readOnly:!canEditSharedFeature('guests'),canDelete:canDeleteSharedFeature('guests')})
-      : tab==='moodboard' ? renderMoodboard(data,{readOnly:!canEditSharedFeature('moodboard'),canRemove:canDeleteSharedFeature('moodboard')})
+    ${tab==='guests' ? renderGuests(data,guestFilters,{readOnly,canDelete,canEditSeating:canEditSharedFeature('seating')})
+      : tab==='planning' ? renderPlanning(data,taskFilter,today(),{readOnly,canDelete})
+      : tab==='schedule' ? renderSchedule(data,today(),scheduleFilter,{readOnly,canDelete,canEditTask:canEditSharedFeature('planning'),canRecordPayment:false})
+      : tab==='moodboard' ? renderMoodboard(data,{readOnly,canRemove:canDelete})
+      : tab==='itinerary' ? renderItinerary(data,itineraryTrack,{readOnly,canDelete})
+      : tab==='archive' ? renderArchive(data)
+      : tab==='seating' ? renderSeating(data,seatingEvent,seatingUnit,{readOnly,canDelete,canSeeGuests:canViewSharedFeature('guests')})
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
   const nextBoard = $('.moodboard-frame');
   if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
@@ -620,18 +633,27 @@ function taskForm(id) {
     +select('assignee_id','Who’s taking this one?',[['','Together / unassigned'],...data.members.map(m=>[m.user_id,m.display_name])],task?.assignee_id||'')
     +checkbox('completed','Already complete',task?.completed)+area('notes','Notes',task?.notes||''),f=>{
       const record={title:f.title.trim(),planning_window:f.planning_window,due_date:f.due_date||null,assignee_id:f.assignee_id||null,completed:f.completed==='on',notes:f.notes};
-      return task?update('tasks',task,record):insert('tasks',record);
+      return savePlanningRecord('tasks',task,record);
     });
 }
 async function seedTasks() {
   if(!requirePlanner())return;
   const records=STARTER_TASKS.map(([starter_key,planning_window,title])=>({id:crypto.randomUUID(),wedding_id:weddingId,starter_key,planning_window,title}));
-  await operation('tasks?on_conflict=wedding_id,starter_key',records,'POST','return=representation,resolution=ignore-duplicates');
+  if (data.shared) await operation('rpc/seed_shared_checklist',{w:weddingId,records});
+  else await operation('tasks?on_conflict=wedding_id,starter_key',records,'POST','return=representation,resolution=ignore-duplicates');
   notify('Your editable starter checklist is ready. Existing starter tasks were preserved.');await reload();
 }
 async function changePlannerRecord(table,id,fields) {
   const record=data[table].find(r=>r.id===id);if(!record)throw new Error('This record changed. Refresh and try again.');
-  await (data.shared ? saveGuestRecord(table,record,fields) : update(table,record,fields));await reload();
+  if (data.shared && table==='guests') await saveGuestRecord(table,record,fields);
+  else await savePlanningRecord(table,record,fields);
+  await reload();
+}
+function savePlanningRecord(table,record,changes) {
+  if (!data.shared) return record ? update(table,record,changes) : insert(table,changes);
+  return operation('rpc/save_planning_record',{
+    w:weddingId,kind:table,record_id:record?.id||crypto.randomUUID(),expected:record?.version??null,changes
+  });
 }
 function importGuests() {
   if (!data.guest_import_ready) throw new Error('The guest import database update is required.');
@@ -884,13 +906,16 @@ async function paymentHistory(id) {
 }
 function eventForm(id,vendorId='') {
   requireFeedback();const e=data.events.find(e=>e.id===id);
+  const canLinkVendor = !data.shared || canViewSharedFeature('vendors');
   openForm(e?'Edit scheduled event':'Schedule a tour, tasting, or appointment',input('title','Event',e?.title||'','text','required maxlength="160"')
     +select('kind','Type',['Tour','Tasting','Appointment','Other'].map(k=>[k,k]),e?.kind||'Tour')
     +input('event_date','Date',e?.event_date||today(),'date','required')+input('start_time',`Time (optional) · ${data.wedding.time_zone}`,e?.start_time?.slice(0,5)||'','time')
-    +input('location','Location',e?.location||'','text','maxlength="500"')+select('vendor_id','Vendor / venue (optional)',[['','No vendor linked'],...opts(data.vendors)],e?.vendor_id||vendorId)
+    +input('location','Location',e?.location||'','text','maxlength="500"')
+    +(canLinkVendor?select('vendor_id','Vendor / venue (optional)',[['','No vendor linked'],...opts(data.vendors)],e?.vendor_id||vendorId):'')
     +checkbox('completed','Completed',e?.completed)+area('notes','Notes',e?.notes||''),f=>{
-      const record={...f,title:f.title.trim(),vendor_id:f.vendor_id||null,start_time:f.start_time||null,completed:f.completed==='on'};
-      return e?update('events',e,record):insert('events',record);
+      const record={...f,title:f.title.trim(),start_time:f.start_time||null,completed:f.completed==='on'};
+      if (canLinkVendor) record.vendor_id=f.vendor_id||null;
+      return savePlanningRecord('events',e,record);
     });
 }
 function requireMenu() {
@@ -976,6 +1001,7 @@ function downloadMenu() {
 function itineraryForm(id) {
   if(!data.itinerary_ready)throw new Error('The day-of itinerary is being prepared. Your existing planner is ready to use.');
   const item=data.itinerary_items.find(i=>i.id===id);
+  const canLinkVendor = !data.shared || canViewSharedFeature('vendors');
   openForm(item?'Edit day-of activity':'Add a day-of activity',input('title','Activity',item?.title||'','text','required maxlength="160"')
     +select('day_offset','Day',[['0','Wedding day'],['1','Following day (after midnight)']],String(item?.day_offset||0))
     +input('start_time','Start time',item?.start_time?.slice(0,5)||'','time','required')+input('end_time','End time (optional)',item?.end_time?.slice(0,5)||'','time')
@@ -984,9 +1010,11 @@ function itineraryForm(id) {
     +`<datalist id="itinerary-tracks">${itineraryTracks(data).map(t=>`<option value="${esc(t)}"></option>`).join('')}</datalist>`
     +'<p class="muted">Choose a planner member, Together, or a custom track such as Wedding party.</p>'
     +input('location','Location',item?.location||'','text','maxlength="500"')
-    +select('vendor_id','Vendor / venue (optional)',[['','No vendor linked'],...opts(data.vendors)],item?.vendor_id||'')
+    +(canLinkVendor?select('vendor_id','Vendor / venue (optional)',[['','No vendor linked'],...opts(data.vendors)],item?.vendor_id||''):'')
     +area('notes','Notes',item?.notes||''),f=>{
-      const record=itineraryRecord(f);return item?update('itinerary_items',item,record):insert('itinerary_items',record);
+      const record=itineraryRecord(f);
+      if (!canLinkVendor) delete record.vendor_id;
+      return savePlanningRecord('itinerary_items',item,record);
     });
 }
 function moodboardForm() {
@@ -1135,6 +1163,23 @@ document.addEventListener('click', async event => {
       && !(canViewSharedFeature('guests') && ['tab-guests','guests-export'].includes(action))
       && !(canEditSharedFeature('guests') && ['household-new','household-edit','guest-new','guest-edit','guest-rsvp','guests-import'].includes(action))
       && !(canDeleteSharedFeature('guests') && ['household-delete','guest-delete'].includes(action))
+      && !(canViewSharedFeature('planning') && ['tab-planning','task-filter'].includes(action))
+      && !(canEditSharedFeature('planning') && ['task-new','task-edit','task-toggle','tasks-seed'].includes(action))
+      && !(canDeleteSharedFeature('planning') && action==='task-delete')
+      && !(canViewSharedFeature('schedule') && action==='tab-schedule')
+      && !(canEditSharedFeature('schedule') && ['event-new','event-edit'].includes(action))
+      && !(canDeleteSharedFeature('schedule') && action==='event-delete')
+      && !(canViewSharedFeature('itinerary') && ['tab-itinerary','itinerary-print'].includes(action))
+      && !(canEditSharedFeature('itinerary') && ['itinerary-new','itinerary-edit'].includes(action))
+      && !(canDeleteSharedFeature('itinerary') && action==='itinerary-delete')
+      && !(canViewSharedFeature('archive') && action==='tab-archive')
+      && !(action==='archive-restore' && canEditSharedFeature('archive') && data.archive_entries?.some(entry=>entry.token===target.dataset.id && entry.can_restore))
+      && !(action==='archive-purge' && canDeleteSharedFeature('archive') && data.archive_entries?.some(entry=>entry.token===target.dataset.id && entry.can_purge))
+      && !(canViewSharedFeature('seating') && ['tab-seating','seating-event','seating-open','seating-overview'].includes(action))
+      && !(canEditSharedFeature('seating') && ['seating-add','seating-edit'].includes(action))
+      && !(canEditSharedFeature('seating') && canViewSharedFeature('guests') &&
+        ['seating-assign','seating-number','seating-person','seating-chair','guest-seating'].includes(action))
+      && !(canDeleteSharedFeature('seating') && action==='seating-delete')
       && !(canViewSharedFeature('moodboard') && ['tab-moodboard','moodboard-refresh'].includes(action))
       && !(action==='moodboard-edit' && canEditSharedFeature('moodboard'))
       && !(action==='moodboard-remove' && canDeleteSharedFeature('moodboard'))) return;

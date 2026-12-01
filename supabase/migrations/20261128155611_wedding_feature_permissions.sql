@@ -105,6 +105,65 @@ language sql stable security definer set search_path = '' as $$
   );
 $$;
 
+create function private.scoped_record_feature(kind text) returns private.wedding_feature
+language sql immutable set search_path = '' as $$
+  select case kind
+    when 'invitations' then 'guests'
+    when 'guests' then 'guests'
+    when 'tasks' then 'planning'
+    when 'events' then 'schedule'
+    when 'itinerary_items' then 'itinerary'
+    when 'seating_units' then 'seating'
+  end::private.wedding_feature;
+$$;
+revoke all on function private.scoped_record_feature(text) from public,anon,authenticated;
+
+-- Scoped Archive actions currently operate on records from the scoped cards.
+-- Guest and household actions also check dependent seats and choices.
+create function private.scoped_archive_allowed(entry private.archive_entries, minimum private.feature_permission)
+returns boolean language sql stable set search_path = '' as $$
+  with guests as materialized (
+    select g.id, g.is_active from public.guests g where g.wedding_id=entry.wedding_id
+      and ((entry.kind='guests' and g.id=entry.record_id)
+        or (entry.kind='invitations' and g.invitation_id=entry.record_id))
+  )
+  select private.feature_permission_for(entry.wedding_id,'archive') >= minimum
+    and private.feature_permission_for(entry.wedding_id,private.scoped_record_feature(entry.kind)) >= minimum
+    and (minimum <> 'delete' or entry.kind <> 'seating_units'
+      or private.feature_permission_for(entry.wedding_id,'guests') >= 'view'
+      or not exists(select from private.held_seats h where h.wedding_id=entry.wedding_id and h.unit_id=entry.record_id))
+    and case when minimum = 'view' then true else (
+      (private.feature_permission_for(entry.wedding_id,'menu') >= minimum or not exists (
+        select from public.guest_meals m join guests g on g.id=m.guest_id
+        join public.menu_courses c on c.wedding_id=m.wedding_id and c.id=m.course_id
+        where m.wedding_id=entry.wedding_id
+          and (minimum='delete' or (not m.deleted and c.is_active and (entry.kind='guests' or g.is_active)))
+      )) and
+      (private.feature_permission_for(entry.wedding_id,'seating') >= minimum or not exists (
+        select from private.held_seats h join guests g on g.id=h.guest_id
+        join public.seating_units u on u.wedding_id=h.wedding_id and u.id=h.unit_id
+        where h.wedding_id=entry.wedding_id
+          and (minimum='delete' or (u.is_active and (entry.kind='guests' or g.is_active)))
+        union all
+        select from public.seating_placements p join guests g on g.id=p.guest_id
+        where p.wedding_id=entry.wedding_id and minimum='delete'
+      ))
+    ) end;
+$$;
+
+create function private.scoped_archive_entries(w uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'token',e.token,'kind',e.kind,'label',e.label,'archived_at',e.archived_at,
+    'can_restore',private.scoped_archive_allowed(e,'edit'),
+    'can_purge',private.scoped_archive_allowed(e,'delete')
+  ) order by e.archived_at desc nulls last,e.label,e.token),'[]'::jsonb)
+  from private.archive_entries e
+  where e.wedding_id=w and private.scoped_archive_allowed(e,'view');
+$$;
+revoke all on function private.scoped_archive_allowed(private.archive_entries,private.feature_permission),
+  private.scoped_archive_entries(uuid) from public,anon,authenticated;
+
 -- Explicit field lists keep new wedding settings and cross-feature data out of
 -- the scoped response by default. The caller's grants and data share a snapshot.
 create function private.shared_planner_snapshot(w uuid) returns jsonb
@@ -116,6 +175,12 @@ language sql stable security definer set search_path = '' as $$
   ), access as materialized (
     select m.wedding_id, m.is_owner,
            private.feature_permission_for(w, 'guests') as guest_permission,
+           private.feature_permission_for(w, 'planning') as checklist_permission,
+           private.feature_permission_for(w, 'schedule') >= 'view' as see_schedule,
+           private.feature_permission_for(w, 'itinerary') >= 'view' as see_itinerary,
+           private.feature_permission_for(w, 'archive') >= 'view' as see_archive,
+           private.feature_permission_for(w, 'seating') >= 'view' as see_seating,
+           private.feature_permission_for(w, 'vendors') >= 'view' as see_vendors,
            private.feature_permission_for(w, 'moodboard') >= 'view' as see_moodboard,
            (select jsonb_object_agg(f.feature, private.feature_permission_for(w, f.feature))
             from unnest(enum_range(null::private.wedding_feature)) as f(feature)) as permissions
@@ -129,7 +194,30 @@ language sql stable security definer set search_path = '' as $$
       || case when a.see_moodboard then jsonb_build_object(
         'pinterest_board_url', wedding.pinterest_board_url, 'board_version', wedding.version
       ) else '{}'::jsonb end
-  ) || case when a.guest_permission >= 'view' then jsonb_build_object(
+      || case when a.checklist_permission >= 'view' or a.see_schedule or a.see_itinerary then jsonb_build_object(
+        'wedding_date', wedding.wedding_date
+      ) else '{}'::jsonb end
+      || case when a.checklist_permission >= 'view' or a.see_schedule or a.see_itinerary or a.see_archive then jsonb_build_object(
+        'time_zone', wedding.time_zone
+      ) else '{}'::jsonb end,
+    'members', coalesce((
+      select jsonb_agg(jsonb_build_object('user_id', m.user_id, 'display_name', m.display_name) order by m.display_name, m.user_id)
+      from public.wedding_members m
+      where m.wedding_id = a.wedding_id and (
+        a.guest_permission >= 'edit' or a.checklist_permission >= 'edit'
+        or (a.guest_permission >= 'view' and exists (
+          select from public.guests g
+          join public.invitations i on i.wedding_id = g.wedding_id and i.id = g.invitation_id
+          where g.wedding_id = a.wedding_id and g.invited_by = m.user_id and g.is_active and i.is_active
+        ))
+        or (a.checklist_permission >= 'view' and exists (
+          select from public.tasks t where t.wedding_id = a.wedding_id and t.assignee_id = m.user_id and t.is_active
+        ))
+      )
+    ), '[]'::jsonb)
+  ) || case when a.see_archive then jsonb_build_object('archive_entries',private.scoped_archive_entries(a.wedding_id))
+    else '{}'::jsonb end
+  || case when a.guest_permission >= 'view' then jsonb_build_object(
     'invitations', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', i.id, 'household_name', i.household_name, 'contact_email', i.contact_email,
@@ -146,20 +234,55 @@ language sql stable security definer set search_path = '' as $$
         'gift_received', g.gift_received, 'dietary_flags', g.dietary_flags,
         'dietary_notes', g.dietary_notes, 'caterer_confirmation', g.caterer_confirmation,
         'invited_by', g.invited_by, 'version', g.version
-      ) order by g.name, g.id)
+      ) || case when a.see_seating then jsonb_build_object('meal_table',coalesce((
+        select u.label from public.seating_placements p join public.seating_units u on u.wedding_id=p.wedding_id and u.id=p.unit_id
+        where p.wedding_id=g.wedding_id and p.guest_id=g.id and p.event='reception' and u.is_active
+      ),'')) else '{}'::jsonb end order by g.name, g.id)
       from public.guests g
       join public.invitations i on i.wedding_id = g.wedding_id and i.id = g.invitation_id
       where g.wedding_id = a.wedding_id and g.is_active and i.is_active
-    ), '[]'::jsonb),
-    'members', coalesce((
-      select jsonb_agg(jsonb_build_object('user_id', m.user_id, 'display_name', m.display_name) order by m.display_name, m.user_id)
-      from public.wedding_members m
-      where m.wedding_id = a.wedding_id and (a.guest_permission >= 'edit' or exists (
-        select from public.guests g
-        join public.invitations i on i.wedding_id = g.wedding_id and i.id = g.invitation_id
-        where g.wedding_id = a.wedding_id and g.invited_by = m.user_id and g.is_active and i.is_active
-      ))
     ), '[]'::jsonb)
+  ) else '{}'::jsonb end
+  || case when a.checklist_permission >= 'view' then jsonb_build_object('tasks',coalesce((
+    select jsonb_agg(jsonb_build_object('id',t.id,'title',t.title,'planning_window',t.planning_window,
+      'due_date',t.due_date,'assignee_id',t.assignee_id,'completed',t.completed,'notes',t.notes,'version',t.version)
+      order by t.title,t.id) from public.tasks t where t.wedding_id=a.wedding_id and t.is_active
+  ),'[]'::jsonb)) else '{}'::jsonb end
+  || case when a.see_schedule then jsonb_build_object('events',coalesce((
+    select jsonb_agg(jsonb_build_object('id',e.id,'title',e.title,'kind',e.kind,'event_date',e.event_date,
+      'start_time',e.start_time,'location',e.location,'notes',e.notes,'completed',e.completed,'version',e.version)
+      || case when a.see_vendors then jsonb_build_object('vendor_id',e.vendor_id) else '{}'::jsonb end
+      order by e.event_date,e.start_time,e.id)
+    from public.events e left join public.vendors v on v.wedding_id=e.wedding_id and v.id=e.vendor_id
+    where e.wedding_id=a.wedding_id and e.is_active and (e.vendor_id is null or v.is_active)
+  ),'[]'::jsonb)) else '{}'::jsonb end
+  || case when a.see_itinerary then jsonb_build_object('itinerary_items',coalesce((
+    select jsonb_agg(jsonb_build_object('id',i.id,'title',i.title,'track',i.track,'start_time',i.start_time,
+      'end_time',i.end_time,'day_offset',i.day_offset,'location',i.location,'notes',i.notes,'version',i.version)
+      || case when a.see_vendors and v.is_active then jsonb_build_object('vendor_id',i.vendor_id) else '{}'::jsonb end
+      order by i.day_offset,i.start_time,i.id)
+    from public.itinerary_items i left join public.vendors v on v.wedding_id=i.wedding_id and v.id=i.vendor_id
+    where i.wedding_id=a.wedding_id and i.is_active
+  ),'[]'::jsonb)) else '{}'::jsonb end
+  || case when a.see_seating then jsonb_build_object(
+    'seating_units',coalesce((
+      select jsonb_agg(jsonb_build_object('id',u.id,'event',u.event,'label',u.label,'shape',u.shape,
+        'capacity',u.capacity,'position',u.position,'reserved',u.reserved,'version',u.version) order by u.event,u.position)
+      from public.seating_units u where u.wedding_id=a.wedding_id and u.is_active
+    ),'[]'::jsonb),
+    'seating_placements',coalesce((
+      select jsonb_agg(jsonb_build_object('event',p.event,'unit_id',p.unit_id,'seat',p.seat)
+        || case when a.guest_permission >= 'view' then jsonb_build_object('guest_id',p.guest_id) else '{}'::jsonb end
+        order by p.unit_id,p.seat)
+      from public.seating_placements p join public.seating_units u on u.wedding_id=p.wedding_id and u.id=p.unit_id
+      where p.wedding_id=a.wedding_id and u.is_active
+    ),'[]'::jsonb),
+    'seating_revisions',coalesce((
+      select jsonb_object_agg(event,revision) from (
+        select c.event,max(c.revision) as revision from public.seating_changes c
+        where c.wedding_id=a.wedding_id group by c.event
+      ) revisions
+    ),'{}'::jsonb)
   ) else '{}'::jsonb end
   from access a join public.weddings wedding on wedding.id = a.wedding_id;
 $$;
@@ -182,6 +305,11 @@ returns boolean language sql immutable set search_path = '' as $$
   select case feature
     when 'guests' then permission > 'none'
     when 'moodboard' then permission > 'none'
+    when 'planning' then permission > 'none'
+    when 'schedule' then permission > 'none'
+    when 'itinerary' then permission > 'none'
+    when 'archive' then permission > 'none'
+    when 'seating' then permission > 'none'
     else false end;
 $$;
 revoke all on function private.supports_feature_permission(private.wedding_feature,private.feature_permission)
@@ -395,15 +523,15 @@ grant execute on function private.feature_management(uuid), public.feature_manag
 
 -- Guest writes and permission changes take the same wedding lock as seating
 -- and Archive changes. Check permissions again after waiting for the lock.
-create function private.lock_guest_list(w uuid, minimum private.feature_permission) returns void
+create function private.lock_wedding_feature(w uuid, feature private.wedding_feature, minimum private.feature_permission) returns void
 language plpgsql set search_path = '' as $$
 begin
-  if private.feature_permission_for(w,'guests') < minimum then
-    raise exception 'Guest list access required' using errcode = '42501';
+  if private.feature_permission_for(w,feature) < minimum then
+    raise exception 'Feature access required' using errcode = '42501';
   end if;
   perform 1 from public.weddings where id = w for update;
-  if private.feature_permission_for(w,'guests') < minimum then
-    raise exception 'Guest list access required' using errcode = '42501';
+  if private.feature_permission_for(w,feature) < minimum then
+    raise exception 'Feature access required' using errcode = '42501';
   end if;
 end $$;
 
@@ -413,7 +541,7 @@ language plpgsql security definer set search_path = '' as $$
 declare w uuid := new.wedding_id;
 begin
   if not private.is_member(w) and not (
-    tg_table_name in ('guests','invitations') and private.feature_permission_for(w,'guests') >= 'edit'
+    private.feature_permission_for(w,private.scoped_record_feature(tg_table_name)) >= 'edit'
   ) then raise exception 'Wedding membership required' using errcode = '42501'; end if;
   insert into public.record_history(wedding_id,table_name,record_id,previous,current_record,entered_by)
   values(w,tg_table_name,new.id,to_jsonb(old),to_jsonb(new),auth.uid());
@@ -429,7 +557,7 @@ declare
   guest_exists boolean;
   current_rsvp text;
 begin
-  perform private.lock_guest_list(w,'edit');
+  perform private.lock_wedding_feature(w,'guests','edit');
   if jsonb_typeof(changes) is distinct from 'object' or record_id is null then
     raise exception 'Invalid guest list change';
   end if;
@@ -508,7 +636,7 @@ create function private.create_shared_household(i jsonb, g jsonb) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare w uuid := (i->>'wedding_id')::uuid;
 begin
-  perform private.lock_guest_list(w,'edit');
+  perform private.lock_wedding_feature(w,'guests','edit');
   if exists(select from public.invitations where id = (i->>'id')::uuid and (wedding_id <> w or not is_active)) then
     raise exception 'Household unavailable' using errcode = '42501';
   end if;
@@ -525,12 +653,94 @@ language sql security invoker set search_path = '' as $$
   select private.create_shared_household(i,g);
 $$;
 
-revoke all on function private.lock_guest_list(uuid,private.feature_permission),
+revoke all on function private.lock_wedding_feature(uuid,private.wedding_feature,private.feature_permission),
   private.save_guest_record(uuid,text,uuid,integer,jsonb), public.save_guest_record(uuid,text,uuid,integer,jsonb),
   private.create_shared_household(jsonb,jsonb), public.create_shared_household(jsonb,jsonb) from public,anon,authenticated;
 grant execute on function private.save_guest_record(uuid,text,uuid,integer,jsonb),
   public.save_guest_record(uuid,text,uuid,integer,jsonb), private.create_shared_household(jsonb,jsonb),
   public.create_shared_household(jsonb,jsonb) to authenticated;
+
+-- Restrict record types and editable columns before using typed dynamic SQL.
+-- Database defaults, foreign keys, version triggers and audit triggers still apply.
+create function private.save_planning_record(w uuid, kind text, record_id uuid, expected integer, changes jsonb)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  allowed text[];
+  fields text;
+  prior jsonb;
+  proposed jsonb;
+begin
+  allowed := case kind
+    when 'tasks' then array['title','planning_window','due_date','assignee_id','completed','notes']
+    when 'events' then array['title','kind','event_date','start_time','location','notes','completed','vendor_id']
+    when 'itinerary_items' then array['title','track','start_time','end_time','day_offset','location','notes','vendor_id']
+  end;
+  if allowed is null or record_id is null or jsonb_typeof(changes) is distinct from 'object'
+     or changes = '{}'::jsonb or changes - allowed <> '{}'::jsonb then
+    raise exception 'Invalid planning record fields';
+  end if;
+
+  perform private.lock_wedding_feature(w,private.scoped_record_feature(kind),'edit');
+  if changes ? 'vendor_id' and (
+    private.feature_permission_for(w,'vendors') < 'view'
+    or (changes->>'vendor_id' is not null and not exists (
+      select from public.vendors where wedding_id=w and id=(changes->>'vendor_id')::uuid and is_active
+    ))
+  ) then raise exception 'Related vendor is unavailable' using errcode = '42501'; end if;
+
+  execute format('select to_jsonb(r) from public.%I r where id=$1 and wedding_id=$2 and is_active',kind)
+    into prior using record_id,w;
+  if prior is not null and private.has_inactive_parent(w,kind,record_id) then
+    raise exception 'Record unavailable' using errcode = '42501';
+  end if;
+  select string_agg(format('%I',key),',' order by key) into fields from jsonb_object_keys(changes) as keys(key);
+  if prior is not null then
+    execute format('select to_jsonb(r) from jsonb_populate_record(null::public.%I,$1) r',kind)
+      into proposed using prior || changes;
+    if prior = proposed then return; end if;
+    if (prior->>'version')::integer is distinct from expected then
+      raise exception 'The record changed. Refresh and review.';
+    end if;
+    execute format('update public.%1$I set (%2$s)=(select %2$s from jsonb_populate_record(null::public.%1$I,$1)) where id=$2 and wedding_id=$3',kind,fields)
+      using changes,record_id,w;
+  elsif expected is null then
+    execute format('insert into public.%1$I(id,wedding_id,%2$s) select $2,$3,%2$s from jsonb_populate_record(null::public.%1$I,$1)',kind,fields)
+      using changes,record_id,w;
+  else
+    raise exception 'Record unavailable' using errcode = '42501';
+  end if;
+end $$;
+
+create function public.save_planning_record(w uuid, kind text, record_id uuid, expected integer, changes jsonb)
+returns void language sql security invoker set search_path = '' as $$
+  select private.save_planning_record(w,kind,record_id,expected,changes);
+$$;
+
+create function private.seed_shared_checklist(w uuid, records jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.lock_wedding_feature(w,'planning','edit');
+  if jsonb_typeof(records) is distinct from 'array' or jsonb_array_length(records) not between 1 and 50
+     or exists(select from jsonb_array_elements(records) r where coalesce(length(r->>'starter_key'),0) not between 1 and 100) then
+    raise exception 'Invalid checklist starter tasks';
+  end if;
+  insert into public.tasks(wedding_id,starter_key,planning_window,title)
+    select w,r.starter_key,r.planning_window,r.title
+    from jsonb_to_recordset(records) r(starter_key text,planning_window text,title text)
+    on conflict(wedding_id,starter_key) do nothing;
+end $$;
+
+create function public.seed_shared_checklist(w uuid, records jsonb) returns void
+language sql security invoker set search_path = '' as $$
+  select private.seed_shared_checklist(w,records);
+$$;
+
+revoke all on function private.save_planning_record(uuid,text,uuid,integer,jsonb),
+  public.save_planning_record(uuid,text,uuid,integer,jsonb), private.seed_shared_checklist(uuid,jsonb),
+  public.seed_shared_checklist(uuid,jsonb) from public,anon,authenticated;
+grant execute on function private.save_planning_record(uuid,text,uuid,integer,jsonb),
+  public.save_planning_record(uuid,text,uuid,integer,jsonb), private.seed_shared_checklist(uuid,jsonb),
+  public.seed_shared_checklist(uuid,jsonb) to authenticated;
 revoke all on function private.issue_planner_invite(uuid,text) from public,anon,authenticated;
 grant execute on function private.issue_planner_invite(uuid,text) to authenticated;
 
@@ -592,7 +802,7 @@ declare
   batch_hash bytea; prior bytea; h jsonb; g jsonb; guest_count integer:=0;
   invitation uuid; row_label text; guest_names text[]; guest_name text;
 begin
-  perform private.lock_guest_list(w,'edit');
+  perform private.lock_wedding_feature(w,'guests','edit');
   if request_id is null or jsonb_typeof(households) is distinct from 'array' then raise exception 'Choose a validated guest CSV'; end if;
   if jsonb_array_length(households) not between 1 and 1000 or octet_length(households::text)>3000000 then
     raise exception 'Import up to 1,000 guests and 1 MiB of CSV at a time';
@@ -658,8 +868,8 @@ declare item jsonb; w uuid; plan_name text;
 begin
  if not exists(select from private.archive_types where kind=t) then raise exception 'Unsupported record'; end if;
  execute format('select wedding_id from public.%I where id=$1',t) into w using r;
- if t in ('guests','invitations') then
-   perform private.lock_guest_list(w,'delete');
+ if private.scoped_record_feature(t) is not null then
+   perform private.lock_wedding_feature(w,private.scoped_record_feature(t),'delete');
  else
    if not private.is_member(w) then raise exception 'Record unavailable'; end if;
    perform 1 from public.weddings where id=w for update;
@@ -697,4 +907,169 @@ begin
        select w,plan_name,coalesce(max(revision),0)+1 from public.seating_changes where wedding_id=w and event=plan_name;
    end loop;
  end if;
+end $$;
+
+create function private.restore_archive_seats(w uuid, root text, record_id uuid) returns integer language plpgsql set search_path='' as $$
+declare p record; adjusted integer:=0;
+begin
+ for p in select h.*,u.capacity from private.held_seats h join public.seating_units u on u.id=h.unit_id
+   join public.guests g on g.id=h.guest_id join public.invitations i on i.id=g.invitation_id
+   where h.wedding_id=w
+     and ((root='guests' and g.id=record_id) or (root='invitations' and i.id=record_id)
+       or (root='seating_units' and u.id=record_id))
+     and u.is_active and g.is_active and i.is_active order by h.unit_id,h.seat nulls last,h.guest_id
+ loop
+   if exists(select from public.guests where id=p.guest_id and rsvp<>'no')
+     and p.capacity>(select count(*) from public.seating_placements where unit_id=p.unit_id) then
+     if p.seat>p.capacity or exists(select from public.seating_placements where unit_id=p.unit_id and seat=p.seat) then
+       p.seat:=null;
+       adjusted:=adjusted+1;
+     end if;
+     insert into public.seating_placements values(w,p.event,p.unit_id,p.guest_id,p.seat) on conflict do nothing;
+   else adjusted:=adjusted+1;
+   end if;
+   delete from private.held_seats where wedding_id=w and event=p.event and guest_id=p.guest_id;
+ end loop;
+ return adjusted;
+end $$;
+revoke all on function private.restore_archive_seats(uuid,text,uuid) from public,anon,authenticated;
+
+create or replace function private.manage_archive(w uuid,entry_token uuid,action text,confirmed jsonb) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare
+ entry private.archive_entries; impact jsonb; event_name text; adjusted integer:=0;
+ owner boolean := private.wedding_owner(w);
+ minimum private.feature_permission;
+
+begin
+ minimum := case action when 'restore' then 'edit' when 'preview' then 'delete' when 'purge' then 'delete' end;
+ if minimum is null then raise exception 'Unsupported archive action'; end if;
+ perform private.lock_wedding_feature(w,'archive',minimum);
+ owner := private.wedding_owner(w);
+ select * into entry from private.archive_entries where token=entry_token and wedding_id=w for update;
+ if not found then
+   if action in ('restore','purge') then return 'null'; end if;
+   raise exception 'Archive entry unavailable. Refresh and review.';
+ end if;
+ if not owner and not private.scoped_archive_allowed(entry,minimum) then
+   raise exception 'Archive action requires additional feature access' using errcode='42501';
+ end if;
+ if action='preview' then return private.archive_impact(entry); end if;
+ if action='restore' then
+   if private.has_inactive_parent(w,entry.kind,entry.record_id)
+   then raise exception 'Restore the archived parent first'; end if;
+   if entry.kind='seating_units' then
+     update public.seating_units u set position=(select coalesce(max(position),0)+1 from public.seating_units a
+       where a.wedding_id=w and a.event=u.event and a.is_active) where id=entry.record_id;
+   end if;
+   execute format('update public.%I set is_active=true where id=$1 and wedding_id=$2',entry.kind) using entry.record_id,w;
+   delete from private.archive_entries where token=entry_token;
+   if owner and entry.kind in ('guests','invitations','seating_units') then
+     adjusted:=private.restore_seats(w);
+   elsif entry.kind in ('guests','invitations','seating_units') then
+     adjusted:=private.restore_archive_seats(w,entry.kind,entry.record_id);
+   end if;
+ elsif action='purge' then
+   impact:=private.archive_impact(entry);
+   if impact is distinct from confirmed then raise exception 'The affected records changed. Reopen the confirmation.'; end if;
+   execute format('delete from public.%I where id=$1 and wedding_id=$2 and not is_active',entry.kind) using entry.record_id,w;
+ else raise exception 'Unsupported archive action'; end if;
+ if entry.kind in ('guests','invitations','seating_units') then
+   for event_name in select unnest(array['ceremony','reception']) loop
+     insert into public.seating_changes(wedding_id,event,revision)
+       select w,event_name,coalesce(max(revision),0)+1 from public.seating_changes where wedding_id=w and event=event_name;
+   end loop;
+ end if;
+ return jsonb_build_object('seats_to_review',adjusted);
+exception when unique_violation then raise exception 'An active item already uses that name. Rename it and try restoring again.';
+end $$;
+
+create or replace function private.apply_seating(w uuid, plan text, expected bigint, request_id uuid, command jsonb)
+returns void language plpgsql security definer set search_path='' as $$
+declare
+  action text := command->>'action';
+  unit public.seating_units;
+  target uuid := (command->>'unit_id')::uuid;
+  revision_now bigint;
+  n integer; next_position integer; sequence_no integer; new_label text;
+  capacity_new integer := (command->>'capacity')::int;
+  place integer := (command->>'position')::int;
+  seat_no integer := (command->>'seat')::int;
+  members uuid[]; person uuid := (command->>'guest_id')::uuid;
+  numbered_guest uuid := (command->>'number_guest_id')::uuid;
+begin
+  perform private.lock_wedding_feature(w,'seating',
+    case when action='delete' then 'delete'::private.feature_permission else 'edit'::private.feature_permission end);
+  if action in ('assign','number') and private.feature_permission_for(w,'guests') < 'view' then
+    raise exception 'Guest list access required for named assignments' using errcode='42501';
+  end if;
+  if plan is null or plan not in ('ceremony','reception') or request_id is null then raise exception 'Invalid seating request'; end if;
+  if exists(select from public.seating_changes c where c.wedding_id=w and c.event=plan and c.request_id=apply_seating.request_id) then return; end if;
+  select coalesce(max(revision),0) into revision_now from public.seating_changes where wedding_id=w and event=plan;
+  if expected is distinct from revision_now then raise exception 'The seating plan changed. Refresh and reopen it before saving.'; end if;
+  if target is not null then
+    select * into unit from public.seating_units where is_active and wedding_id=w and event=plan and id=target;
+    if not found then raise exception 'Row or table unavailable'; end if;
+  end if;
+  if action='add' then
+    n := (command->>'quantity')::int;
+    if n is null or n not between 1 and 200 then raise exception 'Add between 1 and 200 at a time'; end if;
+    select coalesce(max(position),0)+1 into next_position from public.seating_units where is_active and wedding_id=w and event=plan;
+    sequence_no := next_position;
+    for idx in 1..n loop
+      loop
+        new_label := case plan when 'ceremony' then 'Row ' else 'Table ' end || sequence_no;
+        sequence_no := sequence_no+1;
+        exit when not exists(select from public.seating_units where is_active and wedding_id=w and event=plan and label=new_label);
+      end loop;
+      insert into public.seating_units(wedding_id,event,label,capacity,shape,position,reserved)
+      values(w,plan,new_label,capacity_new,command->>'shape',next_position+idx-1,coalesce((command->>'reserved')::boolean,false));
+    end loop;
+  elsif action='edit' and target is not null then
+    if capacity_new < (select count(*) from public.seating_placements where unit_id=target)
+       or exists(select from public.seating_placements where unit_id=target and seat>capacity_new)
+    then raise exception 'Move guests or clear higher seat numbers before reducing capacity'; end if;
+    select count(*) into n from public.seating_units where is_active and wedding_id=w and event=plan;
+    if place is null or place not between 1 and n then raise exception 'Choose a position in the plan'; end if;
+    update public.seating_units set position=position+case when place<unit.position then 1 else -1 end
+    where is_active and wedding_id=w and event=plan and id<>target and position between least(place,unit.position) and greatest(place,unit.position);
+    update public.seating_units set position=place,label=trim(command->>'label'),capacity=capacity_new,
+      shape=command->>'shape',reserved=coalesce((command->>'reserved')::boolean,false) where id=target;
+  elsif action='delete' and target is not null then
+    perform private.archive_record('seating_units',target,unit.version);
+    update public.seating_changes c set request_id=apply_seating.request_id
+      where c.wedding_id=w and c.event=plan and c.revision=revision_now+1;
+    return;
+  elsif action='assign' then
+    select array_agg(g.id) into members from public.guests g join public.invitations i on i.id=g.invitation_id
+    where g.wedding_id=w and i.id=(command->>'household_id')::uuid and g.is_active and i.is_active
+      and g.rsvp<>'no' and (person is null or g.id=person);
+    if members is null then raise exception 'Choose an active household or guest'; end if;
+    if person is not null and not coalesce((command->>'split')::boolean,false) then raise exception 'Choose Split household to move one person'; end if;
+    if target is not null and unit.capacity < cardinality(members)+(select count(*) from public.seating_placements where unit_id=target and not (guest_id=any(members)))
+    then raise exception 'This group needs more open seats. The previous assignments have been kept.'; end if;
+    delete from private.held_seats where wedding_id=w and event=plan and guest_id=any(members);
+    -- Preserve numbered seats of household members already at the destination.
+    delete from public.seating_placements where wedding_id=w and event=plan and guest_id=any(members) and unit_id is distinct from target;
+    if target is not null then
+      insert into public.seating_placements(wedding_id,event,unit_id,guest_id)
+      select w,plan,target,unnest(members) on conflict(wedding_id,event,guest_id) do nothing;
+    end if;
+    if seat_no is not null then
+      if target is null or numbered_guest is null or not (numbered_guest=any(members)) then
+        raise exception 'Choose a guest from this household for the numbered seat';
+      end if;
+    end if;
+  elsif action='number' and target is not null then
+    numbered_guest := person;
+  else raise exception 'Unsupported seating change';
+  end if;
+  if action='number' or (action='assign' and seat_no is not null) then
+    if seat_no is not null and (seat_no not between 1 and unit.capacity or exists(
+      select from public.seating_placements where unit_id=target and seat=seat_no and guest_id<>numbered_guest))
+    then raise exception 'Choose an available seat within capacity'; end if;
+    update public.seating_placements set seat=seat_no where unit_id=target and guest_id=numbered_guest;
+    if not found then raise exception 'Assign this guest to the row or table first'; end if;
+  end if;
+  insert into public.seating_changes values(w,plan,revision_now+1,request_id);
 end $$;

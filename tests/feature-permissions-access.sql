@@ -158,7 +158,7 @@ select pg_temp.assert(public.feature_management(:'wedding') @> jsonb_build_objec
   jsonb_build_array(jsonb_build_object('user_id',:'invitee','grants',jsonb_build_object('moodboard','edit')))),
   'owner can inspect and update current grants');
 select pg_temp.assert_denied(format('select public.update_feature_grant(%L,%L,%L,%L)',
-  :'wedding',:'invitee','archive','edit'));
+  :'wedding',:'invitee','vendors','edit'));
 select set_config('request.jwt.claim.sub', :'invitee', true);
 select (public.shared_planner_snapshot(:'wedding')->'wedding'->>'board_version')::int as board_version \gset
 select public.save_shared_board(:'wedding',:'board_version','https://www.pinterest.com/test/replacement/');
@@ -243,5 +243,122 @@ select public.update_feature_grant(:'wedding',:'guest_viewer','guests','none');
 select set_config('request.jwt.claim.sub', :'guest_viewer', true);
 select pg_temp.assert_denied(format('select public.save_guest_record(%L,%L,%L,3,%L)',
   :'wedding','guests',:'guest','{"name":"Unavailable"}'));
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+insert into public.vendors(wedding_id,name) values(:'wedding','Private venue') returning id as venue \gset
+insert into public.events(wedding_id,title,kind,event_date,vendor_id)
+values(:'wedding','Venue tour','Tour','2027-05-20',:'venue') returning id as event \gset
+insert into public.tasks(wedding_id,title,planning_window,due_date,assignee_id)
+values(:'wedding','Confirm music','12_plus','2027-05-20',:'co_owner') returning id as task \gset
+select public.update_feature_grant(:'wedding',:'guest_viewer','schedule','edit');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert((with snapshot as materialized (select public.shared_planner_snapshot(:'wedding') doc)
+  select doc->'events'->0->>'title'='Venue tour' and not (doc->'events'->0 ? 'vendor_id')
+    and not (doc ? 'tasks') and not (doc ? 'installments') from snapshot),
+  'Schedule access keeps Checklist, payment dates and venue data private');
+select public.save_planning_record(:'wedding','events',:'event',1,'{"start_time":"09:00"}');
+select public.save_planning_record(:'wedding','events',:'event',1,'{"start_time":"09:00"}');
+select pg_temp.assert_denied(format('select public.save_planning_record(%L,%L,%L,2,%L)',
+  :'wedding','events',:'event','{"vendor_id":null}'));
+select pg_temp.assert_denied(format('select public.save_planning_record(%L,%L,%L,1,%L)',
+  :'wedding','tasks',:'task','{"completed":true}'));
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,2)','events',:'event'));
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+select pg_temp.assert((select vendor_id=:'venue' from public.events where id=:'event'),
+  'editing an appointment preserves its hidden vendor link');
+select public.update_feature_grant(:'wedding',:'guest_viewer','planning','manage');
+select public.update_feature_grant(:'wedding',:'guest_viewer','itinerary','delete');
+select public.update_feature_grant(:'wedding',:'guest_viewer','schedule','delete');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select public.update_feature_grant(:'wedding',:'invitee','planning','view');
+select pg_temp.assert_denied(format('select public.update_feature_grant(%L,%L,%L,%L)',
+  :'wedding',:'invitee','planning','manage'));
+select public.save_planning_record(:'wedding','tasks',:'task',1,'{"completed":true}');
+select public.seed_shared_checklist(:'wedding','[{"starter_key":"welcome","planning_window":"12_plus","title":"Welcome"}]');
+select public.seed_shared_checklist(:'wedding','[{"starter_key":"welcome","planning_window":"12_plus","title":"Welcome"}]');
+select pg_temp.assert(jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'tasks')=2,
+  'Checklist starter tasks are safe to retry');
+select public.delete_record('tasks',:'task',2);
+select public.delete_record('events',:'event',2);
+select gen_random_uuid() as activity \gset
+select public.save_planning_record(:'wedding','itinerary_items',:'activity',null,'{"title":"Ceremony","start_time":"13:00"}');
+select public.save_planning_record(:'wedding','itinerary_items',:'activity',null,'{"title":"Ceremony","start_time":"13:00"}');
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding')->'itinerary_items'->0->>'title'='Ceremony',
+  'Itinerary Edit can create activities and retry safely');
+select public.delete_record('itinerary_items',:'activity',1);
+select pg_temp.assert(jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'events')=0
+  and jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'itinerary_items')=0,
+  'Delete moves scheduled events and itinerary activities to Archive');
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','archive','view');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert(not exists(
+  select from jsonb_array_elements(public.shared_planner_snapshot(:'wedding')->'archive_entries') p
+  where p->>'kind' in ('guests','invitations') or (p->>'can_restore')::boolean or (p->>'can_purge')::boolean
+), 'Archive View is filtered by source View and exposes no mutation controls');
+select p->>'token' as task_token from jsonb_array_elements(public.shared_planner_snapshot(:'wedding')->'archive_entries') p
+where p->>'kind'='tasks' \gset
+select pg_temp.assert_denied(format('select public.manage_archive(%L,%L,%L)',:'wedding',:'task_token','restore'));
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','archive','edit');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select public.manage_archive(:'wedding',:'task_token','restore');
+select pg_temp.assert(jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'tasks')=2,
+  'Archive Edit restores a record with matching source Edit');
+select p->>'token' as itinerary_token from jsonb_array_elements(public.shared_planner_snapshot(:'wedding')->'archive_entries') p
+where p->>'kind'='itinerary_items' \gset
+select pg_temp.assert_denied(format('select public.manage_archive(%L,%L,%L)',:'wedding',:'itinerary_token','preview'));
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','archive','delete');
+select public.update_feature_grant(:'wedding',:'guest_viewer','guests','delete');
+select public.delete_record('guests',:'guest',3);
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select p->>'token' as guest_token from jsonb_array_elements(public.shared_planner_snapshot(:'wedding')->'archive_entries') p
+where p->>'kind'='guests' and p->>'label'='Shared guest' \gset
+select pg_temp.assert_denied(format('select public.manage_archive(%L,%L,%L)',:'wedding',:'guest_token','preview'));
+select pg_temp.assert_denied(format('select public.manage_archive(%L,%L,%L)',:'wedding',:'guest_token','restore'));
+select public.manage_archive(:'wedding',:'itinerary_token','preview') as impact \gset
+select public.manage_archive(:'wedding',:'itinerary_token','purge',:'impact');
+select pg_temp.assert(not exists(
+  select from jsonb_array_elements(public.shared_planner_snapshot(:'wedding')->'archive_entries') p
+  where p->>'token'=:'itinerary_token'
+), 'Archive Delete purges a record with matching source Delete');
+
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','guests','none');
+select public.update_feature_grant(:'wedding',:'guest_viewer','seating','edit');
+select id as named_guest,invitation_id as named_household from public.guests
+where wedding_id=:'wedding' and name='Imported guest' \gset
+reset role;
+insert into public.seating_units(wedding_id,event,label,shape,capacity,position)
+values(:'wedding','reception','Table 2','round',4,2) returning id as other_unit \gset
+insert into public.seating_placements(wedding_id,event,unit_id,guest_id,seat)
+values(:'wedding','reception',:'other_unit',:'named_guest',1);
+set local role authenticated;
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select pg_temp.assert((with snapshot as materialized (select public.shared_planner_snapshot(:'wedding') doc)
+  select jsonb_array_length(doc->'seating_placements')=1 and not (doc->'seating_placements'->0 ? 'guest_id')
+    and not (doc ? 'guests') from snapshot),
+  'Seating carries anonymous occupancy when the Guest list is hidden');
+select (public.shared_planner_snapshot(:'wedding')->'seating_revisions'->>'reception')::bigint as seating_revision \gset
+select pg_temp.assert_denied(format('select public.change_seating(%L,%L,%L,gen_random_uuid(),%L)',
+  :'wedding','reception',:'seating_revision',jsonb_build_object('action','assign','household_id',:'named_household')));
+select pg_temp.assert_denied(format('select public.delete_record(%L,%L,1)','seating_units',:'other_unit'));
+select public.change_seating(:'wedding','reception',:'seating_revision',gen_random_uuid(),
+  '{"action":"add","quantity":1,"capacity":8,"shape":"round"}');
+select pg_temp.assert(jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'seating_units')=3,
+  'Seating Edit can add tables with no Guest list access');
+select set_config('request.jwt.claim.sub', :'owner', true);
+select public.update_feature_grant(:'wedding',:'guest_viewer','seating','delete');
+select set_config('request.jwt.claim.sub', :'guest_viewer', true);
+select public.delete_record('seating_units',:'other_unit',1);
+select p->>'token' as seating_token from jsonb_array_elements(public.shared_planner_snapshot(:'wedding')->'archive_entries') p
+where p->>'kind'='seating_units' and p->>'label'='Table 2' \gset
+select pg_temp.assert_denied(format('select public.manage_archive(%L,%L,%L)',:'wedding',:'seating_token','preview'));
+select public.manage_archive(:'wedding',:'seating_token','restore');
+select pg_temp.assert(jsonb_array_length(public.shared_planner_snapshot(:'wedding')->'seating_placements')=1,
+  'restoring a seating unit restores its assignment without disclosing the guest');
 reset role;
 rollback;

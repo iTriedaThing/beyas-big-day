@@ -1,7 +1,10 @@
 import {button,escapeHTML as esc,input,select} from './ui.js';
 import {timeZones} from './features.js';
 
-export const sharedFeatures = [['guests','Guest list'],['moodboard','Mood board']];
+export const sharedFeatures = [
+  ['guests','Guest list'],['planning','Our checklist'],['schedule','Schedule'],
+  ['moodboard','Mood board'],['itinerary','Day-of itinerary'],['archive','Archive'],['seating','Seating chart']
+];
 const levelLabels = {none:'No access',view:'View',edit:'Edit',delete:'Delete',manage:'Manage'};
 const features = [
   ['budget','Budget'],['vendors','Vendors & quotes'],['guests','Guest list'],['planning','Our checklist'],

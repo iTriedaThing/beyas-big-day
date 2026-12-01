@@ -12,6 +12,17 @@ const data={
     {id:'r',event:'ceremony',position:1,label:'Family',capacity:8,shape:'row',reserved:true}],
   seating_placements:[{guest_id:'a',unit_id:'t',event:'reception',seat:2}]
 };
+test('seating views count anonymous assignments without exposing a guest roster',()=>{
+  const anonymous={...data,invitations:[],guests:[],
+    seating_placements:[{unit_id:'t',event:'reception',seat:2}]};
+  const options={readOnly:true,canSeeGuests:false};
+  const plan=renderSeating(anonymous,'reception','',options);
+  assert.match(plan,/1 assigned · 3 open seats/);
+  assert.doesNotMatch(plan,/Unassigned guests|data-action="seating-add"/);
+  const detail=renderSeating(anonymous,'reception','t',options);
+  assert.match(detail,/Guest list access is required to see names/);
+  assert.doesNotMatch(detail,/data-action="seating-(?:edit|delete|assign|chair)"/);
+});
 test('each event has independent assignments and includes active pending companions',()=>{
   const reception=seatingPlan(data,'reception');
   assert.deepEqual(reception.guests.map(g=>g.id),['a','b']);
