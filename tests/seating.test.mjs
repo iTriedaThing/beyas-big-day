@@ -18,7 +18,7 @@ test('seating views count anonymous assignments without exposing a guest roster'
   const options={readOnly:true,canSeeGuests:false};
   const plan=renderSeating(anonymous,'reception','',options);
   assert.match(plan,/1 assigned · 3 open seats/);
-  assert.doesNotMatch(plan,/Unassigned guests|data-action="seating-add"/);
+  assert.doesNotMatch(plan,/Unassigned guests|data-action="seating-add"|data-guest-filter/);
   const detail=renderSeating(anonymous,'reception','t',options);
   assert.match(detail,/Guest list access is required to see names/);
   assert.doesNotMatch(detail,/data-action="seating-(?:edit|delete|assign|chair)"/);
@@ -66,6 +66,24 @@ test('detail and list navigation use escaped names and numbered seats',()=>{
   assert.match(detail,/class="chair assigned"/);
   assert.match(renderSeating(data,'reception','removed'),/Go to a table/);
   assert.match(renderSeating({},'reception',''),/database update/);
+});
+test('seating filters restrict only the eligible unassigned roster',()=>{
+  const state=structuredClone(data);
+  state.guests[0].tag='Family';
+  state.guests[2].tag='Family';
+  state.guests.push({id:'e',invitation_id:'h',name:'Casey',tag:'Friends',rsvp:'pending'});
+  const filters={tag:['Family','Friends'],rsvp:['yes','pending']};
+  const seating=(event,options={})=>renderSeating(state,event,'',{filters,...options});
+  const reception=seating('reception');
+  assert.match(reception,/1 assigned · 3 open seats · 2 unassigned guests/);
+  assert.match(reception,/class="chair assigned"/);
+  assert.match(reception,/Casey[\s\S]*data-action="seating-person"/);
+  assert.doesNotMatch(reception,/&lt;Alex&gt;|Unnamed companion|value="no"/);
+  assert.match(seating('ceremony'),/&lt;Alex&gt;[\s\S]*Casey/);
+  assert.doesNotMatch(seating('ceremony',{readOnly:true}),/data-action="seating-person"/);
+  assert.match(seating('reception',{search:'Alex'}),/No unassigned guests match your filters/);
+  state.seating_placements.push(...['b','e'].map(guest_id=>({guest_id,unit_id:'t',event:'reception'})));
+  assert.match(seating('reception'),/No guests awaiting placement/);
 });
 test('edits capture the original revision and deletion requires the displayed label',()=>{
   let submit, saved;

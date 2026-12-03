@@ -1,6 +1,7 @@
 import {escapeHTML as esc,button as btn,input,select} from './ui.js';
 import {renderArchive} from './archive.js';
-import {guestSummary,taskSummary,taskDueDate,TASK_WINDOWS,DIETARY_FLAGS,GUEST_TAGS} from './planner.js';
+import {guestSummary,taskSummary,taskDueDate,TASK_WINDOWS,DIETARY_FLAGS} from './planner.js';
+import {hasGuestSelections,matchesGuestSelections,renderGuestFilters,renderClearGuestFilters} from './guest-filters.js';
 
 export const displayDate = date => date ? new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(`${date}T00:00:00Z`)) : 'Date to come';
 const guestName = guest => guest.name || 'Unnamed companion';
@@ -22,32 +23,45 @@ export function plannerOverview(data,today,{showGuests=true,showChecklist=true}=
   </section>`;
 }
 const waiting = () => `<section class="panel empty-state"><span class="empty-mark">✦</span><h2>A little more planning, coming together.</h2><p>These shared planning features are being prepared. Your budget is ready to use.</p>${btn('tab-budget','Back to budget')}</section>`;
-export function renderGuests(data,filters,{readOnly=false,canDelete=!readOnly,canEditSeating=true,canEditMenu=true}={}) {
-  if(!data.planner_ready)return waiting();
-  const s=guestSummary(data.invitations,data.guests);
+const receptionTables = data => data.seating_ready ? data.seating_units.filter(u=>u.event==='reception') : [];
+export function renderGuestHouseholds(data,filters,{readOnly=false,canDelete=!readOnly,canEditSeating=true,canEditMenu=true}={}) {
   const search=filters.search.trim().toLocaleLowerCase();
-  const tables=data.seating_ready?data.seating_units.filter(u=>u.event==='reception'):[];
-  const table=tables.find(u=>u.id===filters.table);
+  const table=receptionTables(data).find(u=>u.id===filters.table);
+  const selections=hasGuestSelections(filters);
   const cards=data.invitations.map(invitation=>{
     const all=data.guests.filter(g=>g.invitation_id===invitation.id);
     const matchesHousehold=[invitation.household_name,invitation.contact_email,invitation.phone].some(value=>value.toLocaleLowerCase().includes(search));
     if(filters.view==='active'&&invitation.archived)return '';
     let guests=all.filter(g=>filters.view==='all'||(filters.view==='archived'?(invitation.archived||g.archived):!g.archived));
-    guests=guests.filter(g=>(!filters.rsvp||g.rsvp===filters.rsvp)&&(!filters.tag||g.tag===filters.tag)
+    guests=guests.filter(g=>matchesGuestSelections(g,filters)
       &&(!table||g.meal_table===table.label)
       &&(!search||matchesHousehold||guestName(g).toLocaleLowerCase().includes(search)));
-    if(!guests.length&&(filters.view==='archived'||filters.rsvp||filters.tag||table||search&&!matchesHousehold))return '';
+    if(!guests.length&&(filters.view==='archived'||selections||table||search&&!matchesHousehold))return '';
     return `<article class="household-card ${invitation.archived?'is-archived':''}"><div class="household-head"><div><span class="eyebrow">ONE INVITATION · ${all.filter(g=>!g.archived).length} SEATS</span><h3>${esc(invitation.household_name)}</h3><p class="muted">${esc([invitation.contact_email,invitation.phone].filter(Boolean).join(' · ')||'Contact details still to come')}</p></div>${readOnly?'':`<div class="actions">${!invitation.archived?btn('guest-new','+ Guest',invitation.id):''}${btn('household-edit','Edit household',invitation.id)}${data.archive_ready?'':btn('household-archive',invitation.archived?'Restore':'Archive',invitation.id)}${canDelete&&data.feedback_ready?btn('household-delete','Delete',invitation.id):''}</div>`}</div>
       <div class="mailing-strip"><span class="${invitation.save_the_date_sent_on?'sent':''}">${invitation.save_the_date_sent_on?'✓':'○'} Save-the-date ${invitation.save_the_date_sent_on?esc(displayDate(invitation.save_the_date_sent_on)):'not sent'}</span><span class="${invitation.invitation_sent_on?'sent':''}">${invitation.invitation_sent_on?'✓':'○'} Invitation ${invitation.invitation_sent_on?esc(displayDate(invitation.invitation_sent_on)):'not sent'}</span></div>
       ${invitation.mailing_address?`<details class="contact-details"><summary>Mailing address & notes</summary><p class="preline">${esc(invitation.mailing_address)}</p><p class="preline">${esc(invitation.notes)}</p></details>`:invitation.notes?`<p class="preline muted">${esc(invitation.notes)}</p>`:''}
       <div class="guest-list">${guests.map(g=>guestRow(g,invitation.archived,data,readOnly,canDelete,canEditSeating,canEditMenu)).join('')||'<p class="muted">No active guests in this household.</p>'}</div></article>`;
   }).filter(Boolean);
+  return cards.join('')||`<section class="panel empty-state"><span class="empty-mark">♡</span><h3>${data.invitations.length?'No matches just yet.':'Start with someone you love.'}</h3><p>${data.invitations.length?'Try a different search or filter.':readOnly?'There are no households on the guest list yet.':'Add a household and give each person their own seat and reply.'}</p>${readOnly?'':btn('household-new','Add your first household','','')}</section>`;
+}
+
+export function renderGuests(data,filters,options={}) {
+  if(!data.planner_ready)return waiting();
+  const {readOnly=false}=options;
+  const s=guestSummary(data.invitations,data.guests);
+  const tables=receptionTables(data);
   return `<section class="page-heading"><div><span class="eyebrow">A CELEBRATION FULL OF YOUR PEOPLE</span><h2>The guest list</h2><p>One household, one invitation. A reply for every person.</p></div><div class="actions">${!readOnly&&data.guest_import_ready?btn('guests-import','Import guest CSV'):''}${btn('guests-export','Export guest CSV')}${readOnly?'':btn('household-new','+ Add household','','')}</div></section>
     <div class="cards guest-metrics"><article class="card"><span>Invited seats</span><strong class="amount">${s.invited}</strong><small>${s.households} households</small></article><article class="card"><span>Joyfully attending</span><strong class="amount good">${s.yes}</strong><small>${s.invited?Math.round(s.yes/s.invited*100):0}% of invited guests</small></article><article class="card"><span>Awaiting a reply</span><strong class="amount purple">${s.pending}</strong><small>A little follow-up goes a long way</small></article><article class="card"><span>Unable to attend</span><strong class="amount">${s.no}</strong><small>Counted individually, too</small></article></div>
     <div class="twocol"><section class="panel rsvp-panel"><div>${ring([[s.yes,'#314641'],[s.pending,'#8f79a1'],[s.no,'#d4ced9']],s.invited,`${s.yes} attending, ${s.pending} pending, ${s.no} declined`)}<div class="ring-center"><strong>${s.yes}</strong><span>YES</span></div></div><div><span class="eyebrow">THE REPLIES ARE COMING IN</span><h3>Who’s joining you?</h3><ul class="chart-key"><li><span class="key-dot green"></span>${s.yes} attending</li><li><span class="key-dot lilac"></span>${s.pending} pending</li><li><span class="key-dot silver"></span>${s.no} declined</li></ul><p class="muted">Planning headcount: ${data.wedding.planning_headcount??'not set'} ${readOnly||data.shared?'':btn('settings','Set count','','text-button')}</p></div></section>
     <section class="panel mailing-panel"><span class="eyebrow">FROM YOUR HOME TO THEIRS</span><h3>Happy mail</h3><div><p><strong>${s.saveDatesSent} / ${s.households}</strong> save-the-dates sent <small>${s.households-s.saveDatesSent} still to send</small></p>${progress(s.saveDatesSent,s.households,'Save-the-dates sent')}</div><div><p><strong>${s.invitationsSent} / ${s.households}</strong> invitations sent <small>${s.households-s.invitationsSent} still to send</small></p>${progress(s.invitationsSent,s.households,'Invitations sent')}</div></section></div>
-    <section class="panel guest-filters" aria-label="Filter guests"><div>${input('guest-search','Find your people',filters.search,'search','placeholder="Search guest or household…"')}</div><div>${select('guest-rsvp','Reply',[['','All replies'],['yes','Attending'],['pending','Awaiting reply'],['no','Declined']],filters.rsvp)}</div><div>${select('guest-tag','Relationship',[['','All relationships'],...GUEST_TAGS.map(t=>[t,t])],filters.tag)}</div>${tables.length?'<div>'+select('guest-table','Reception table',[['','All tables'],...tables.map(u=>[u.id,u.label])],filters.table)+'</div>':''}${data.archive_ready?'':'<div>'+select('guest-view','Show',[['active','Active'],['archived','Archived'],['all','All records']],filters.view)+'</div>'}</section>
-    <div class="households">${cards.join('')||`<section class="panel empty-state"><span class="empty-mark">♡</span><h3>${data.invitations.length?'No matches just yet.':'Start with someone you love.'}</h3><p>${data.invitations.length?'Try a different search or filter.':readOnly?'There are no households on the guest list yet.':'Add a household and give each person their own seat and reply.'}</p>${readOnly?'':btn('household-new','Add your first household','','')}</section>`}</div>
+    <section class="panel guest-filters" aria-label="Filter guests">
+      <div>${input('guest-search','Find your people',filters.search,'search','placeholder="Search guest or household…"')}</div>
+      ${renderGuestFilters('guests',filters)}
+      ${tables.length?'<div>'+select('guest-table','Reception table',[['','All tables'],...tables.map(u=>[u.id,u.label])],filters.table)+'</div>':''}
+      ${data.archive_ready?'':'<div>'+select('guest-view','Show',[['active','Active'],['archived','Archived'],['all','All records']],filters.view)+'</div>'}
+      ${renderClearGuestFilters('guests',filters)}
+    </section>
+    <div class="households" id="guest-results">${renderGuestHouseholds(data,filters,options)}</div>
     <section class="panel"><span class="eyebrow">A PLACE FOR EVERYONE AT THE TABLE</span><h3>Dietary requests</h3><p>${s.dietaryGuests} attending guests have a recorded request. A person with two restrictions still counts as one diner.</p><div class="dietary-counts">${s.dietary.map(d=>`<span class="dietary-count"><strong>${d.count}</strong>${d.label}</span>`).join('')}</div><p class="muted">Keep guest requests and your caterer’s confirmation separate in each guest’s details.</p></section>`;
 }
 function guestRow(g,householdArchived,data,readOnly,canDelete,canEditSeating,canEditMenu) {
