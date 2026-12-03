@@ -87,6 +87,8 @@ Add circular, rectangular or square tables individually or in batches of up to 2
 
 Use the search field in **Unassigned guests** to filter the current seating plan by household, guest name, or side of the aisle. For side of the aisle, enter the inviting partner’s name, or search for **Together** to find guests without a specific attribution.
 
+Open **Relationship** or **Reply** in the **Guest list** or **Unassigned guests** to check one or more options. A guest can match any checked option in a dropdown and must also match the other filters and search. Seating shows Attending and Awaiting reply because declined guests are ineligible. **Clear Selection** resets both dropdowns and keeps the search and other filters in place.
+
 Named assignments require Seating Edit and Guest list View. Members with Seating View can review the plan. Without Guest list View, they see aggregate occupancy.
 
 The ceremony can stay empty, include only reserved family rows, or cover the full guest list. Each row has its own capacity and can have a name and reserved designation. Each event has separate assignments. Declining or archiving a guest releases their places. Removing a row or table releases its occupants and keeps their invitations. The reception assignment also supplies the guest-list table filter and the caterer’s table label.

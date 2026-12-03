@@ -1,5 +1,6 @@
 import {escapeHTML as esc, button, input, select} from './ui.js';
 import {attributionOptions} from './features.js';
+import {guestFilterDefaults,hasGuestSelections,matchesGuestSelections,renderGuestFilters,renderClearGuestFilters} from './guest-filters.js';
 
 export const shapes = [['round','Circular'], ['rectangle','Rectangular'], ['square','Square']];
 export const guestLabel = guest => guest.name || 'Unnamed companion';
@@ -125,16 +126,18 @@ function detailPanel(plan, unit, {readOnly,canDelete,canSeeGuests,canAssign}) {
     }).join('')}</ul>`:'<p>No guests assigned yet.</p>'}${canAssign?button('seating-assign','Assign household',unit.id):''}</div>`:'<p>Guest list access is required to see names.</p>'}</div></section>`;
 }
 
-export function renderUnassignedGuests(plan, guests, members, search, canAssign, selectedGuest='') {
+export function renderUnassignedGuests(plan, guests, members, {search,canAssign,selectedGuest,filters}) {
   if (!guests.length) return '<p>No guests awaiting placement.</p>';
   const query = search.trim().toLowerCase();
   const sides = new Map(attributionOptions(members));
-  const matches = query ? guests.filter(guest => [
+  const matches = guests.filter(guest => matchesGuestSelections(guest,filters) && (!query || [
     guestLabel(guest),
     plan.households.get(guest.invitation_id).household_name,
     sides.get(guest.invited_by) || sides.get('')
-  ].some(value => value.toLowerCase().includes(query))) : guests;
-  if (!matches.length) return '<p>No unassigned guests match your search.</p>';
+  ].some(value => value.toLowerCase().includes(query))));
+  if (!matches.length) return hasGuestSelections(filters)
+    ? '<p>No unassigned guests match your filters.</p>'
+    : '<p>No unassigned guests match your search.</p>';
   return `<ul class="seat-roster">${matches.map(g=>{
     const name = esc(guestLabel(g)), household = esc(plan.households.get(g.invitation_id).household_name);
     const reply = g.rsvp==='yes'?'Attending':'Awaiting reply';
@@ -150,7 +153,7 @@ export function unassignedGuests(plan) {
 }
 
 export function renderSeating(data, event, selectedId,
-  {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests,search='',selectedGuest=''}={}) {
+  {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests,search='',selectedGuest='',filters=guestFilterDefaults()}={}) {
   if (!data.seating_ready) return '<section class="panel"><h2>Seating chart</h2><p>Shared seating will be available once the seating database update is applied.</p></section>';
   const plan = seatingPlan(data,event), ceremony = event === 'ceremony';
   const selected = plan.units.find(u=>u.id===selectedId);
@@ -161,8 +164,12 @@ export function renderSeating(data, event, selectedId,
   const open = plan.units.reduce((n,u)=>n+u.capacity,0)-assigned;
   const summary = `${assigned} assigned · ${open} open seats${canSeeGuests?` · ${unassigned.length} unassigned guests`:''}`;
   const sidebar = canSeeGuests?`<section class="panel ${ceremony?'':'reception-sidebar'}" aria-labelledby="unassigned-title"><h3 id="unassigned-title">Unassigned guests</h3>
-    ${input('seating-search','Search unassigned guests',search,'search','placeholder="Search by household, guest name, or side of the aisle"')}
-    <div id="unassigned-guest-results" aria-live="polite" ${ceremony?'':'tabindex="0" role="region" aria-label="Unassigned guest results"'}>${renderUnassignedGuests(plan,unassigned,data.members||[],search,canAssign,selectedGuest)}</div>
+    <div class="guest-filters seating-filters" role="group" aria-label="Filter unassigned guests">
+      <div>${input('seating-search','Search unassigned guests',search,'search','placeholder="Search by household, guest name, or side of the aisle"')}</div>
+      ${renderGuestFilters('seating',filters,false)}
+      ${renderClearGuestFilters('seating',filters)}
+    </div>
+    <div id="unassigned-guest-results" aria-live="polite" ${ceremony?'':'tabindex="0" role="region" aria-label="Unassigned guest results"'}>${renderUnassignedGuests(plan,unassigned,data.members||[],{search,canAssign,selectedGuest,filters})}</div>
   </section>`:'';
   if (!ceremony) {
     const people = new Map(plan.guests.map(g=>[g.id,g]));

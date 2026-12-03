@@ -33,7 +33,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   const el=id=>{if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);};
   const storage=new Map(), rootClasses=new Set(), scrollRestores=[];
   Object.assign(globalThis,{
-    document:{hidden:false,body:{style:el('body').style,classList:{toggle(){}}},documentElement:{classList:{add:name=>rootClasses.add(name),remove:name=>rootClasses.delete(name)}},querySelector:s=>s.startsWith('#')?el(s.slice(1)):null,addEventListener:(name,handler)=>listeners.set(name,handler)},
+    document:{hidden:false,body:{style:el('body').style,classList:{toggle(){}}},documentElement:{classList:{add:name=>rootClasses.add(name),remove:name=>rootClasses.delete(name)}},querySelector:s=>s.startsWith('#')?el(s.slice(1)):null,querySelectorAll:()=>[],addEventListener:(name,handler)=>listeners.set(name,handler)},
     window:{location:new URL('http://localhost/'),history:{replaceState(){}},scrollY:420,scrollTo:options=>scrollRestores.push(options),addEventListener:(name,handler)=>windowListeners.set(name,handler)},
     sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     FormData:class extends Map{constructor(form){super(Object.entries(form.values||{}));}},
@@ -115,6 +115,8 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await el('login').onsubmit({preventDefault(){},currentTarget:el('login')});await settle();
   let focusedAction;
   const click=async(action,id='',value)=>{const target={dataset:{action,id,value},disabled:false,isConnected:true,focus(){focusedAction=action;}};await listeners.get('click')({preventDefault(){},target:{closest:()=>target}});await settle();};
+  const checkFilter=(guestFilterGroup,value)=>listeners.get('change')({target:{checked:true,value,dataset:{guestFilterGroup}}});
+  const clearFilters=async view=>listeners.get('click')({target:el(view+'-clear-guest-filters')});
   const submit=async (values,expectedError=/^$/)=>{el('edit-form').values=values;await el('edit-form').onsubmit({preventDefault(){},currentTarget:el('edit-form')});await settle();assert.match(el('form-error').textContent,expectedError);};
   await click('task-new');
   assert.equal(el('editor').open,true);
@@ -161,8 +163,28 @@ test('feedback flows render and save through the app; Forecast survives polling 
     }
     assert.notEqual(seatingRequests[0].request_id,seatingRequests[1].request_id);
   });
+  checkFilter('tag','Family');
+  assert.equal(el('seating-clear-guest-filters').hidden,false);
+  assert.match(el('unassigned-guest-results').innerHTML,/No unassigned guests match your filters/);
   await click('seating-event','ceremony');
   assert.match(el('main').innerHTML,/id="f-seating-search"[^>]*value="sAm"/);
+  assert.match(el('main').innerHTML,/value="Family" checked/);
+  await click('tab-guests');
+  assert.match(el('main').innerHTML,/id="guests-clear-guest-filters" hidden/);
+  checkFilter('rsvp','no');
+  assert.match(el('guest-results').innerHTML,/Jules Chen/);
+  assert.doesNotMatch(el('guest-results').innerHTML,/Morgan Chen/);
+  poll.fn();await settle();
+  assert.match(el('main').innerHTML,/value="no" checked/);
+  await clearFilters('guests');
+  assert.equal(el('guests-clear-guest-filters').hidden,true);
+  assert.match(el('guest-results').innerHTML,/Morgan Chen/);
+  await click('tab-seating');
+  assert.match(el('main').innerHTML,/value="Family" checked/);
+  await clearFilters('seating');
+  assert.equal(el('seating-clear-guest-filters').hidden,true);
+  assert.match(el('unassigned-guest-results').innerHTML,/Sam Rivera/);
+  assert.doesNotMatch(el('unassigned-guest-results').innerHTML,/Alex Rivera/);
   listeners.get('input')({target:{id:searchField.id,value:''}});
   assert.match(el('unassigned-guest-results').innerHTML,/Alex Rivera/);
   await click('tab-planning');assert.match(el('main').innerHTML,/<h2>Your road to/);

@@ -19,7 +19,8 @@ import {rememberComparisonViewport} from './comparison-view.js';
 import {setupEditor} from './editor.js';
 import {createPhotoCache} from './photo-cache.js';
 import {TASK_WINDOWS,DIETARY_FLAGS,GUEST_TAGS,STARTER_TASKS,householdGuests,guestSummary} from './planner.js';
-import {renderGuests,renderPlanning,plannerOverview,displayDate} from './planner-views.js';
+import {renderGuests,renderGuestHouseholds,renderPlanning,plannerOverview,displayDate} from './planner-views.js';
+import {guestFilterDefaults,hasGuestSelections,selectionSummary} from './guest-filters.js';
 import {websiteLink,timeZones,countdown,attributionOptions,renderSchedule,upcomingVendorTours,renderMoodboard,pinterestBoard,validatePhoto} from './features.js';
 import {renderItinerary,itineraryTracks,itineraryRecord} from './itinerary.js';
 import {renderMenu,menuCourses,menuDiners,guestMeal,menuOptionRecord,menuEstimate,menuCSV,PRICE_BASES} from './menu.js';
@@ -32,7 +33,7 @@ const dialog = $('#editor');
 const editor = setupEditor(dialog, $('#editor-body'));
 let api, data, totals, weddingId, tab = 'budget', selectedExpense = '', selectedCategory = '', stopLive, loading = false, loadAgain = false, syncStatus = 'Connecting…', noticeTimer;
 let sessionEpoch = 0, handlingAuthRedirect = false;
-let guestFilters, menuFilters;
+let guestFilters, seatingFilters, menuFilters;
 let taskFilter = 'all', comparison = 'paid', scheduleFilter = 'upcoming', itineraryTrack='';
 let seatingEvent='reception', seatingUnit='', seatingSearch='';
 let receptionSelection=null, receptionDrag=null, receptionSaving=false, receptionMessage='';
@@ -112,7 +113,8 @@ function resetPrivateUI() {
   vendorComparison.reset();
   access=null; hubOptions=null; document.title='Our Big Day';
   tab='budget'; selectedExpense=''; selectedCategory=''; itineraryTrack='';
-  guestFilters={search:'',rsvp:'',tag:'',table:'',view:'active'};
+  guestFilters={search:'',table:'',view:'active',...guestFilterDefaults()};
+  seatingFilters=guestFilterDefaults();
   menuFilters={group:'course',vendor:'',search:''};
   seatingEvent='reception'; seatingUnit=''; seatingSearch='';
   receptionSelection=null; receptionDrag=null; receptionSaving=false; receptionMessage='';
@@ -358,7 +360,10 @@ async function reload() {
         seating_ready:Array.isArray(snapshot.seating_units),menu_ready:Array.isArray(snapshot.menu_courses),
         planner_ready:true,feedback_ready:true,archive_ready:true,guest_import_ready:true,itinerary_ready:true
       };
-      if (!canViewFeature(data,'guests') || !canViewFeature(data,'seating')) seatingSearch='';
+      if (!canViewFeature(data,'guests') || !canViewFeature(data,'seating')) {
+        seatingSearch='';
+        seatingFilters=guestFilterDefaults();
+      }
       if (canViewFeature(data,'budget')) {
         const linked = data.expenses.find(expense=>expense.menu_linked);
         if (linked) linked.menu_estimate_cents = visibleMenuEstimate();
@@ -414,6 +419,9 @@ function visibleMenuEstimate() {
       && data.menu_options.some(dish=>dish.selected && dish.pricing_basis==='per_choice')) return null;
   return menuEstimate(data).cents;
 }
+const guestViewOptions = () => ({readOnly:!canEditFeature(data,'guests'),canDelete:canDeleteFeature(data,'guests'),
+  canEditSeating:canAssignGuests(data),canEditMenu:canChooseGuestMeals(data)});
+
 function renderSharedWedding() {
   const sections = plannerFeatures.filter(([feature])=>canViewFeature(data,feature));
   const previousBoard = $('.moodboard-frame');
@@ -432,7 +440,7 @@ function renderSharedWedding() {
       `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
     ${tab==='budget' ? renderBudget()
       : tab==='vendors' ? renderVendors()
-      : tab==='guests' ? renderGuests(data,guestFilters,{readOnly,canDelete,canEditSeating:canAssignGuests(data),canEditMenu:canChooseGuestMeals(data)})
+      : tab==='guests' ? renderGuests(data,guestFilters,guestViewOptions())
       : tab==='planning' ? renderPlanning(data,taskFilter,today(),{readOnly,canDelete})
       : tab==='schedule' ? renderSchedule(data,today(),scheduleFilter,{readOnly,canDelete,canEditTask:canEditFeature(data,'planning'),canRecordPayment:canEditFeature(data,'budget')})
       : tab==='moodboard' ? renderMoodboard(data,{readOnly,canRemove:canDelete})
@@ -451,8 +459,10 @@ function renderSharedWedding() {
 }
 function render() {
   const field = document.activeElement;
-  const searchFocused = field?.id === 'f-seating-search';
+  const searchFocused = ['f-seating-search','f-guest-search'].includes(field?.id);
   const searchSelection = searchFocused && [field.selectionStart,field.selectionEnd,field.selectionDirection];
+  const dropdown = $('[data-guest-filter][open]');
+  const filterFocus = field?.closest('[data-guest-filter], .clear-guest-filters') ? field.id : '';
   const scrollIds = ['unassigned-guest-results','reception-table-scroll'];
   const restoreReception = isReceptionOverview();
   const offsets = restoreReception && scrollIds.map(id=>$('#'+id)?.scrollTop);
@@ -471,7 +481,7 @@ function render() {
     });
     updateReceptionControls();
   }
-  const nextSearch = searchFocused && tab==='seating' && $('#f-seating-search');
+  const nextSearch = searchFocused && $('#'+field.id);
   if (nextSearch) {
     nextSearch.focus({preventScroll:true});
     nextSearch.setSelectionRange(...searchSelection);
@@ -482,6 +492,9 @@ function render() {
     const fallback = field.dataset.action==='reception-chair' && document.getElementById('reception-details-'+table);
     (next && !next.closest('[hidden]') ? next : fallback || $('#f-seating-search'))?.focus({preventScroll:true});
   }
+  const nextDropdown = dropdown && $('#'+dropdown.id);
+  if (nextDropdown) nextDropdown.open=true;
+  if (filterFocus) $('#'+filterFocus)?.focus({preventScroll:true});
 }
 function renderFullWedding() {
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
@@ -524,7 +537,7 @@ function renderSeatingChart() {
   return renderSeating(data,seatingEvent,seatingUnit,{
     readOnly:!canEditFeature(data,'seating'),canDelete:canDeleteFeature(data,'seating'),
     canSeeGuests:canViewFeature(data,'guests'),canAssign:canAssignGuests(data),search:seatingSearch,
-    selectedGuest:receptionSelection?.guestId
+    selectedGuest:receptionSelection?.guestId,filters:seatingFilters
   });
 }
 function isReceptionOverview() {
@@ -1434,7 +1447,50 @@ const actions = {
   retry: async () => {await api.retryPending();if (!receptionSelection) receptionMessage='';notify('Original save confirmed.');await reload();},
   logout: async () => {resetPrivateUI();try{await api.signOut();}finally{renderLogin();}},
 };
+function currentGuestFilters() {
+  if (!data || !canViewFeature(data,'guests')) return null;
+  if (tab==='guests' && data.planner_ready) return guestFilters;
+  if (tab==='seating' && data.seating_ready && canViewFeature(data,'seating')) return seatingFilters;
+  return null;
+}
+function updateSeatingGuestResults() {
+  const plan=seatingPlan(data,seatingEvent);
+  const results=$('#unassigned-guest-results');
+  results.innerHTML=renderUnassignedGuests(plan,unassignedGuests(plan),data.members||[],{
+    search:seatingSearch,canAssign:canAssignGuests(data),selectedGuest:receptionSelection?.guestId,filters:seatingFilters
+  });
+  results.scrollTop=0;
+}
+function updateGuestResults() {
+  $('#guest-results').innerHTML=renderGuestHouseholds(data,guestFilters,guestViewOptions());
+}
+function updateGuestFilterControls(filters) {
+  for (const group of ['rsvp','tag']) {
+    $(`#${tab}-filter-${group}-summary`).textContent=selectionSummary(group,filters[group]);
+  }
+  $(`#${tab}-clear-guest-filters`).hidden=!hasGuestSelections(filters);
+  if (tab==='seating') updateSeatingGuestResults();
+  else updateGuestResults();
+}
+function closeGuestFilterOutside(event) {
+  const dropdown=$('[data-guest-filter][open]');
+  if (!dropdown || dropdown.contains(event.target)) return;
+  const restoreFocus=dropdown.contains(document.activeElement);
+  dropdown.open=false;
+  if (restoreFocus) dropdown.querySelector('summary').focus({preventScroll:true});
+}
+document.addEventListener('focusin',closeGuestFilterOutside);
 document.addEventListener('click', async event => {
+  closeGuestFilterOutside(event);
+  if (event.target.id===`${tab}-clear-guest-filters`) {
+    const filters=currentGuestFilters();
+    if (!filters) return;
+    Object.assign(filters,guestFilterDefaults());
+    for (const checkbox of document.querySelectorAll('.guest-filters [data-guest-filter-group]:checked')) checkbox.checked=false;
+    $(`#${tab}-filter-rsvp-toggle`).focus({preventScroll:true});
+    updateGuestFilterControls(filters);
+    return;
+  }
   const target = event.target.closest('[data-action]'); if (!target) return;
   const action = target.dataset.action;
   if (!canRunPlannerAction(data,action,target.dataset.id)) return;
@@ -1447,6 +1503,15 @@ document.addEventListener('click', async event => {
   } catch(error){notify(errorMessage(error),true); if(data)render();} finally{target.disabled=false;}
 });
 document.addEventListener('change',event => {
+  const group=event.target.dataset?.guestFilterGroup;
+  if (group==='tag' || group==='rsvp') {
+    const filters=currentGuestFilters();
+    if (!filters) return;
+    const {checked,value}=event.target;
+    filters[group]=checked ? [...filters[group],value] : filters[group].filter(option=>option!==value);
+    updateGuestFilterControls(filters);
+    return;
+  }
   if(event.target.id==='f-seating-unit'&&event.target.value)showSeatingUnit(event.target.value);
   if(event.target.id==='comparison'){comparison=event.target.value;$('#bars').innerHTML=bars(comparison);}
   if(event.target.id==='f-menu-group'){menuFilters.group=event.target.value;render();}
@@ -1454,23 +1519,20 @@ document.addEventListener('change',event => {
   if(event.target.id==='f-schedule-filter'){scheduleFilter=event.target.value;render();}
   if(event.target.id==='f-itinerary-track'){itineraryTrack=event.target.value;render();}
   if(event.target.id==='f-category-filter'){selectedCategory=event.target.value;render();}
-  const guestSelects={'f-guest-rsvp':'rsvp','f-guest-tag':'tag','f-guest-table':'table','f-guest-view':'view'};
-  if(guestSelects[event.target.id]){guestFilters[guestSelects[event.target.id]]=event.target.value;render();}
+  const guestSelects={'f-guest-table':'table','f-guest-view':'view'};
+  if(guestSelects[event.target.id]){guestFilters[guestSelects[event.target.id]]=event.target.value;updateGuestResults();}
 });
 document.addEventListener('input',event=>{
   if (event.target.id==='f-seating-search' && tab==='seating' && data?.seating_ready
       && canViewFeature(data,'seating') && canViewFeature(data,'guests')) {
     seatingSearch=event.target.value;
-    const plan=seatingPlan(data,seatingEvent);
-    const results = $('#unassigned-guest-results');
-    results.innerHTML=renderUnassignedGuests(plan,unassignedGuests(plan),data.members||[],seatingSearch,canAssignGuests(data),receptionSelection?.guestId);
-    results.scrollTop=0;
+    updateSeatingGuestResults();
     return;
   }
   if(event.target.id==='f-menu-search'){menuFilters.search=event.target.value;const cursor=event.target.selectionStart;render();$('#f-menu-search').focus();$('#f-menu-search').setSelectionRange(cursor,cursor);return;}
   if(event.target.id!=='f-guest-search')return;
-  guestFilters.search=event.target.value;const cursor=event.target.selectionStart;render();
-  $('#f-guest-search').focus();$('#f-guest-search').setSelectionRange(cursor,cursor);
+  guestFilters.search=event.target.value;
+  updateGuestResults();
 });
 const receptionDragType = 'application/x-reception-guest';
 document.addEventListener('dragstart',event=>{
@@ -1515,7 +1577,13 @@ document.addEventListener('drop',event=>{
   }
 });
 document.addEventListener('keydown',event=>{
-  if (event.key==='Escape' && !dialog.open && receptionSelection && !receptionDrag) {
+  if (event.key!=='Escape' || dialog.open) return;
+  const dropdown=event.target.closest('[data-guest-filter][open]');
+  if (dropdown) {
+    event.preventDefault();
+    dropdown.open=false;
+    dropdown.querySelector('summary').focus({preventScroll:true});
+  } else if (receptionSelection && !receptionDrag) {
     event.preventDefault();
     cancelReceptionSelection(true);
   }
