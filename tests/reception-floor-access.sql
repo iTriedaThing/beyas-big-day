@@ -37,7 +37,7 @@ values(:'other','reception','Other table','square',6,1) returning id as other_ta
 insert into public.invitations(wedding_id,household_name) values(:'wedding','Private household') returning id as household \gset
 insert into public.guests(wedding_id,invitation_id,name,rsvp)
 values(:'wedding',:'household','Private guest','yes') returning id as guest \gset
-\ir ../supabase/migrations/20261203042342_shared_reception_floor_plan.sql
+\ir ../supabase/migrations/20261203131541_shared_reception_floor_plan.sql
 
 select pg_temp.assert(exists(select from pg_publication_tables where pubname='supabase_realtime'
   and schemaname='public' and tablename='reception_layout_changes'),'layout events are published');

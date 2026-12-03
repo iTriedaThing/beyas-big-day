@@ -91,7 +91,7 @@ Open **Relationship** or **Reply** in the **Guest list** or **Unassigned guests*
 
 Named assignments require Seating Edit and Guest list View. Members with Seating View can review the plan. Without Guest list View, they see aggregate occupancy.
 
-After the [shared reception floor plan migration](supabase/migrations/20261203042342_shared_reception_floor_plan.sql), switch between **Grid** and **Floor plan** in Reception. Drag **Move table** to reposition a table, or activate that button and enter a position measured from the top-left of the room. Use the zoom controls, drag the floor background, or use the arrow keys with the room focused. **Fit room** shows the whole layout.
+After the [shared reception floor plan migration](supabase/migrations/20261203131541_shared_reception_floor_plan.sql), switch between **Grid** and **Floor plan** in Reception. Drag **Move table** to reposition a table, or activate that button and enter a position measured from the top-left of the room. Use the zoom controls, drag the floor background, or use the arrow keys with the room focused. **Fit room** shows the whole layout. Supabase recorded this migration on the hosted project on December 3, 2026.
 
 Members with Seating View share the same table positions across devices. Seating Edit allows table movement. Grid and Floor plan use the same numbered chairs, guest filters, and roster. Switching views keeps your zoom and pan. If a partner saves a newer layout while you are moving a table, refresh the plan and try the move again.
 
