@@ -8,6 +8,7 @@ const groups = {
 
 export const guestFilterDefaults = () => ({rsvp:[],tag:[]});
 export const hasGuestSelections = ({rsvp,tag}) => rsvp.length>0 || tag.length>0;
+export const hasClearableGuestFilters = filters => hasGuestSelections(filters) || Boolean(filters.table);
 export const matchesGuestSelections = (guest,{rsvp,tag}) =>
   (!rsvp.length || rsvp.includes(guest.rsvp)) && (!tag.length || tag.includes(guest.tag));
 
@@ -30,5 +31,5 @@ export function renderGuestFilters(view, filters, includeDeclined=true) {
 }
 
 export function renderClearGuestFilters(view, filters) {
-  return `<button type="button" class="secondary clear-guest-filters" id="${view}-clear-guest-filters"${hasGuestSelections(filters)?'':' hidden'}>Clear Selection</button>`;
+  return `<button type="button" class="secondary clear-guest-filters" id="${view}-clear-guest-filters"${hasClearableGuestFilters(filters)?'':' hidden'}>Clear Selection</button>`;
 }
