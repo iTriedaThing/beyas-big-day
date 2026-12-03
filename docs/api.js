@@ -214,6 +214,7 @@ export function realtimeTables(snapshot) {
   if (snapshot?.feedback_ready) tables.push('events','vendor_photos');
   if (snapshot?.itinerary_ready) tables.push('itinerary_items');
   if (snapshot?.seating_ready) tables.push('seating_changes');
+  if (snapshot?.reception_layout) tables.push('reception_layout_changes');
   if (snapshot?.menu_ready) tables.push('menu_courses','menu_options','guest_meals');
   if (snapshot?.comparison_ready) tables.push('comparison_lists','comparison_criteria','comparison_options','comparison_answers');
   return tables;

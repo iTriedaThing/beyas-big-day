@@ -136,8 +136,9 @@ test('switching weddings replaces every live filter and discards late events fro
   };
   const api={url:'https://fixture.supabase.co',key:'fixture',session:{access_token:'synthetic'}};
   const changes=[];
-  const tables=realtimeTables({planner_ready:true,feedback_ready:true,itinerary_ready:true,menu_ready:true,seating_ready:true,comparison_ready:true});
+  const tables=realtimeTables({planner_ready:true,feedback_ready:true,itinerary_ready:true,menu_ready:true,seating_ready:true,comparison_ready:true,reception_layout:{revision:0}});
   assert.ok(!realtimeTables({menu_ready:true}).includes('comparison_answers'));
+  assert.ok(!realtimeTables({seating_ready:true}).includes('reception_layout_changes'));
   for(const wedding of ['first','second']){
     const stop=subscribe(api,wedding,()=>changes.push(wedding),()=>{},tables);
     t.after(stop);
@@ -145,6 +146,7 @@ test('switching weddings replaces every live filter and discards late events fro
     socket.onopen();
     const filters=socket.last.payload.config.postgres_changes;
     assert.ok(filters.some(f=>f.table==='seating_changes'));
+    assert.ok(filters.some(f=>f.table==='reception_layout_changes'));
     assert.ok(filters.some(f=>f.table==='comparison_answers'));
     assert.ok(filters.every(f=>f.filter===(f.table==='weddings'?'id':'wedding_id')+'=eq.'+wedding));
     const message={data:JSON.stringify({event:'postgres_changes'})};

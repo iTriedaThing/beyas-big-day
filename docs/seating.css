@@ -171,7 +171,57 @@ button.seating-unit:hover { background: #f0f2ed; border-color: var(--green); }
 .reception-chair:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px; }
 .reception-roster-preview { display: grid; gap: 2px; padding: 0; margin: 2px 0; font-size: 12px; list-style: none; }
 .reception-number-hint { margin: 2px 0; font-size: 12px; }
-.reception-table .text-button { margin-top: auto; }
+.reception-table-actions { margin-top: auto; display: flex; gap: 6px; align-items: center; justify-content: space-between; width: 100%; }
+.reception-view-switch { margin-block: 12px; }
+.reception-view-switch [aria-pressed="true"] { background: var(--green); color: var(--white); }
+.reception-floor-toolbar .actions { gap: 6px; }
+.reception-floor-toolbar button { min-width: 42px; }
+.reception-floor-toolbar output { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.reception-floor-hint { margin-block: 6px 10px; font-size: 12px; }
+.reception-floor-viewport {
+  height: clamp(330px,62vh,690px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y pinch-zoom;
+  background: #e6eae4;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.reception-floor-spacer { position: relative; overflow: hidden; }
+.reception-floor-surface {
+  position: absolute;
+  transform-origin: top left;
+  background: var(--paper);
+  background-image: radial-gradient(#bdc9bd 1px, transparent 1px);
+  background-size: 24px 24px;
+  box-shadow: inset 0 0 0 2px #9eac9e;
+  cursor: grab;
+}
+.reception-floor-viewport.panning { cursor: grabbing; user-select: none; }
+.reception-floor-viewport.panning .reception-floor-surface { cursor: grabbing; }
+.reception-floor-surface .reception-table {
+  position: absolute;
+  box-sizing: border-box;
+  width: var(--floor-table-width);
+  height: var(--floor-table-height);
+  background: var(--white);
+  box-shadow: 0 2px 8px #263b301c;
+  cursor: auto;
+}
+.reception-floor-surface .reception-table:focus-within { z-index: 1; }
+.reception-floor-surface .reception-table.moving { z-index: 2; border-color: var(--green); }
+.reception-floor-surface .reception-table h4 {
+  font-size: clamp(18px,calc(14px / var(--floor-zoom)),44px);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.reception-floor-surface .reception-chair-grid { grid-template-columns: repeat(7,minmax(0,1fr)); gap: 4px; }
+.reception-floor-surface .reception-chair-grid .reception-chair { min-height: 28px; }
+.reception-floor-surface .reception-shape { max-width: 70px; }
+.reception-table-move { padding: 6px 9px; min-height: 36px; cursor: grab; touch-action: none; user-select: none; }
+.reception-table-move:active { cursor: grabbing; }
 
 @media(max-width:760px) {
   .reception-workspace:has(.reception-sidebar) { grid-template-columns: minmax(0,1fr); }

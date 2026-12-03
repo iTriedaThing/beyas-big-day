@@ -55,7 +55,9 @@ export function installMock(menuEstimate) {
   ];
   fixture.seating_placements=[{event:'reception',unit_id:'head',guest_id:'morgan-guest',seat:1}];
   fixture.seating_revisions={};
+  fixture.reception_layout={revision:0,positions:{head:{x:28,y:28},garden:{x:312,y:28}}};
   const seatingReceipts=new Set();
+  const layoutReceipts=new Set();
   fixture.tasks=[
     {id:'vision',starter_key:'vision',title:'Talk about the celebration you both want',planning_window:'12_plus',completed:true},
     {id:'budget-task',starter_key:'budget',title:'Agree on a wedding budget',planning_window:'12_plus',completed:true},
@@ -99,6 +101,9 @@ export function installMock(menuEstimate) {
         return g && h && !g.deleted && !h.deleted && !g.archived && !h.archived && g.rsvp!=='no';
       });
       const snapshot=structuredClone(fixture);
+      for (const id of Object.keys(snapshot.reception_layout.positions)) {
+        if (!snapshot.seating_units.some(unit=>unit.id===id)) delete snapshot.reception_layout.positions[id];
+      }
       for(const key of ['categories','vendors','expenses','quotes','installments','payments','invitations','guests','tasks','events','vendor_photos','itinerary_items','menu_courses','menu_options','guest_meals'])snapshot[key]=snapshot[key].filter(r=>!r.deleted);
       for(const g of snapshot.guests){
         const p=snapshot.seating_placements.find(p=>p.event==='reception' && p.guest_id===g.id);
@@ -115,6 +120,22 @@ export function installMock(menuEstimate) {
       return Response.json(snapshot);
     }
     if(path.startsWith('record_history?'))return Response.json(fixture.record_history.filter(h=>h.record_id===new URLSearchParams(path.split('?')[1]).get('record_id')?.slice(3)));
+    if(path==='rpc/change_reception_layout'){
+      const {expected,request_id,unit_id,x,y}=body;
+      const layout=fixture.reception_layout;
+      if(layoutReceipts.has(request_id))return Response.json(null);
+      if(expected!==layout.revision)return Response.json({message:'The floor plan changed. Refresh and move the table again.'},{status:400});
+      if(body.w!==w || !fixture.seating_units.some(unit=>unit.id===unit_id && unit.event==='reception')){
+        return Response.json({message:'This reception table is unavailable. Refresh and try again.'},{status:400});
+      }
+      if(![x,y].every(value=>Number.isInteger(value) && value>=0 && value<=1000000)){
+        return Response.json({message:'Choose a position within the reception room'},{status:400});
+      }
+      layout.positions[unit_id]={x,y};
+      layout.revision++;
+      layoutReceipts.add(request_id);
+      return Response.json(null);
+    }
     if(path==='rpc/change_seating'){
       const {plan:event,expected,command:c,request_id}=body;
       const reject=message=>Response.json({message},{status:400});
