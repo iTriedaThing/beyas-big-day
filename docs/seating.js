@@ -103,7 +103,7 @@ function receptionTable(plan, unit, people, {canSeeGuests,canAssign,point,canMov
     `<li>${p.seat?'Chair '+p.seat:'Any seat'} · ${esc(guestLabel(people.get(p.guest_id)))}</li>`).join('') : '';
   const unitLabel = esc(unit.label);
   const id = esc(unit.id);
-  return `<article class="reception-table" aria-labelledby="reception-table-${id}" ${point?`data-floor-table="${id}" data-floor-x="${point.x}" data-floor-y="${point.y}"`:''}>
+  return `<article class="reception-table" aria-labelledby="reception-table-${id}" ${point?`data-floor-table="${id}" data-floor-x="${point.x}" data-floor-y="${point.y}"`:''}${point&&canMove?' data-floor-draggable':''}>
     <div class="reception-table-heading"><h4 id="reception-table-${id}" ${point?`title="${unitLabel}"`:''}>${unitLabel}</h4><p>${shape} · ${placements.length} / ${unit.capacity} assigned${full?' · Full':''}${canSeeGuests && any?` · ${any} any seat`:''}</p></div>
     <svg class="seating-diagram ${compact&&chairs?'':'reception-shape'}" viewBox="0 0 300 212" ${compact&&chairs?`role="group" aria-label="${unitLabel} numbered chairs"`:'aria-hidden="true"'}><g class="surface">${surfaces[unit.shape]}</g>${compact?chairs:''}</svg>
     ${!compact&&chairs?`<div class="reception-chair-grid" role="group" aria-label="${unitLabel} numbered chairs">${chairs}</div>`:''}
@@ -130,7 +130,7 @@ function receptionBoard(plan, people, {layout,view,canSeeGuests,canAssign,readOn
       <button type="button" class="secondary" id="reception-floor-zoom-in" data-action="reception-floor-zoom" data-id="in" aria-label="Zoom in">+</button>
       <button type="button" class="secondary" id="reception-floor-zoom-fit" data-action="reception-floor-zoom" data-id="fit">Fit room</button>
     </div></div>
-    <p class="reception-floor-hint" id="reception-floor-instructions">Drag the room background or use the arrow keys to pan.${readOnly?'':' Drag Move table or activate it to enter a position.'}</p>
+    <p class="reception-floor-hint" id="reception-floor-instructions">Drag the room background or use the arrow keys to pan.${readOnly?'':' Drag a table card to move it, or use Move table to enter a position.'}</p>
     <div id="reception-floor-viewport" class="reception-floor-viewport" tabindex="0" role="region" aria-label="Reception floor plan" aria-describedby="reception-floor-instructions">
       <div class="reception-floor-spacer"><div class="reception-floor-surface" data-width="${room.width}" data-height="${room.height}" data-revision="${layout.revision}">${plan.units.map(unit=>receptionTable(plan,unit,people,{...options,point:room.positions.get(unit.id)})).join('')}</div></div>
     </div>

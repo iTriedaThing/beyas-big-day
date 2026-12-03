@@ -81,29 +81,31 @@ export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove})
   viewport.addEventListener('pointerdown',event=>{
     if (!event.isPrimary || event.button!==0) return;
     blockClick=false;
-    const handle=event.target.closest('[data-action="reception-floor-move"]');
     const table=event.target.closest('[data-floor-table]');
-    if (handle) {
-      if (!canStartMove()) { event.preventDefault(); return; }
-      handle.focus({preventScroll:true});
-    } else if (table || event.pointerType==='touch' || !surface.contains(event.target)
+    const control=event.target.closest('a,button,[data-action]');
+    const handle=control?.dataset.action==='reception-floor-move' ? control : null;
+    if (table) {
+      if (!table.hasAttribute('data-floor-draggable') || (control && !handle) || !canStartMove()) return;
+    } else if (event.pointerType==='touch' || !surface.contains(event.target)
       || (viewport.scrollWidth<=viewport.clientWidth && viewport.scrollHeight<=viewport.clientHeight)) return;
-    const source=handle || viewport;
+    (handle || viewport).focus({preventScroll:true});
+    const source=handle || table || viewport;
     source.setPointerCapture(event.pointerId);
     gesture={source,pointerId:event.pointerId,table,x:event.clientX,y:event.clientY,view:camera(),
       origin:table?{x:Number(table.dataset.floorX),y:Number(table.dataset.floorY)}:null};
     event.preventDefault();
   });
+  const positionAt=(active,event)=>moveFloorPosition(active.origin,
+    event.clientX-active.x+viewport.scrollLeft-active.view.x,
+    event.clientY-active.y+viewport.scrollTop-active.view.y,zoom,room);
   viewport.addEventListener('pointermove',event=>{
     if (gesture?.pointerId!==event.pointerId) return;
     const dx=event.clientX-gesture.x, dy=event.clientY-gesture.y;
     if (!gesture.moved && Math.hypot(dx,dy)<4) return;
     gesture.moved=true;
     if (gesture.table) {
-      gesture.point=moveFloorPosition(gesture.origin,
-        dx+viewport.scrollLeft-gesture.view.x,dy+viewport.scrollTop-gesture.view.y,zoom,room);
       gesture.table.classList.add('moving');
-      setTablePosition(gesture.table,gesture.point);
+      setTablePosition(gesture.table,positionAt(gesture,event));
     } else {
       viewport.classList.add('panning');
       viewport.scrollLeft=gesture.view.x-dx;
@@ -112,17 +114,17 @@ export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove})
   });
   function finish(event) {
     if (gesture?.pointerId!==event.pointerId) return;
-    const {table,point,origin,moved}=gesture;
+    const active=gesture;
+    const {table,origin,moved}=active;
     gesture=null;
     viewport.classList.remove('panning');
     if (!table) return;
     table.classList.remove('moving');
     blockClick=!!moved;
     if (!moved) return;
-    if (event.type!=='pointerup' || (point.x===origin.x && point.y===origin.y)) {
-      setTablePosition(table,origin);
-      return;
-    }
+    const point=event.type==='pointerup' ? positionAt(active,event) : origin;
+    setTablePosition(table,point);
+    if (point.x===origin.x && point.y===origin.y) return;
     saveMove(table.dataset.floorTable,point,revision).catch(()=>{
       if (table.isConnected) setTablePosition(table,origin);
     });
