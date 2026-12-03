@@ -6,6 +6,8 @@ import {menuEstimate} from '../docs/menu.js';
 import {config} from '../docs/config.js';
 
 test('feedback flows render and save through the app; Forecast survives polling and tab changes',async t=>{
+  // Start before the fixture's December 1 venue tour so it appears in Today & upcoming.
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-11-27T12:00:00Z')});
   const names=['document','window','sessionStorage','fetch','WebSocket','FormData','setInterval','clearInterval','setTimeout','clearTimeout'];
   const previous=new Map(names.map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
   t.after(()=>{for(const [name,descriptor]of previous){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}});
