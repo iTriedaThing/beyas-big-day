@@ -1,5 +1,6 @@
 import {button, escapeHTML as esc} from './ui.js';
 import {money, quoteTotal, quotePriceBasis} from './budget.js';
+import {packagePrice, renderPackageTerms} from './vendor-packages.js';
 import {comparisonModel, comparisonRows, offerLabels, outcomeLabels, starterTypes} from './vendor-comparison.js';
 import {canEditFeature,canDeleteFeature,canViewVendorExpense} from './permissions.js';
 
@@ -26,16 +27,17 @@ function columnHeader(column, total, data, access) {
   const {quote,counts} = column;
   const booked = quote && data.expenses.some(e => e.booked_quote_id === quote.id);
   const vendorPriceLabel = data.quotes.some(q => q.vendor_id === column.vendor_id) ? 'No package selected' : 'Awaiting quote';
-  const price = quote
+  const price = quote && data.vendor_packages_ready ? packagePrice(quote,data.wedding) : quote
     ? `<strong>${money(quoteTotal(quote),data.wedding.currency)}</strong><small>${quotePriceBasis(quote,data.wedding.currency)}</small>`
     : `<small>${vendorPriceLabel}</small>`;
   const summary = total ? `<strong>${counts.met} of ${total} ${total===1 ? 'must-have' : 'must-haves'} met</strong>` : '<small>No must-haves marked</small>';
   const actions = [];
-  if (access.edit && quote && !booked) actions.push(button('quote-edit','Edit quote',quote.id));
+  if (access.edit && quote && !booked) actions.push(button('quote-edit',data.vendor_packages_ready?'Edit package':'Edit quote',quote.id));
   if (access.budget && quote?.expense_id) actions.push(button('compare-expense',booked ? 'View agreement' : 'View expense',quote.expense_id));
   if (access.edit) actions.push(button('compare-remove','Remove column',column.id));
   return `<th scope="col"><h3>${esc(quote?.package_name || column.vendor.name)}</h3><p>${esc(quote ? column.vendor.name : 'Vendor details')}</p>
-    ${price}<div class="comparison-summary">${summary}
+    ${price}${quote && data.vendor_packages_ready ? `<details><summary>Package details</summary>${renderPackageTerms(quote,data.wedding.currency)}</details>` : ''}
+    <div class="comparison-summary">${summary}
     ${counts.unavailable ? `<small>${counts.unavailable} unavailable</small>` : ''}
     ${counts.declined ? `<small>${counts.declined} don’t meet your needs</small>` : ''}
     ${counts.ask ? button('compare-questions',counts.ask+' to ask about',column.id) : ''}

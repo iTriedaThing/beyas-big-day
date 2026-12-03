@@ -14,6 +14,7 @@ export function installMock(menuEstimate) {
   fixture.planner_ready=true;fixture.feedback_ready=true;fixture.itinerary_ready=true;
   fixture.guest_import_ready=true;
   fixture.comparison_ready=true;
+  fixture.vendor_packages_ready=true;
   for (const table of ['comparison_lists','comparison_options','comparison_criteria','comparison_answers']) fixture[table]=[];
   const guestImports=new Set();
   fixture.menu_ready=true;fixture.menu_courses=[
@@ -216,6 +217,16 @@ export function installMock(menuEstimate) {
         for(const g of h.people)fixture.guests.push({id:crypto.randomUUID(),wedding_id:w,invitation_id:id,name:g.name||null,is_companion:g.companion,rsvp:g.rsvp,tag:'',gift_received:false,dietary_flags:[],dietary_notes:g.dietary_notes,caterer_confirmation:'',archived:false,version:1});
       }
       guestImports.add(body.request_id);return Response.json(null);
+    }
+    if(path==='rpc/save_vendor_package'){
+      const existing=fixture.quotes.find(q=>q.id===body.package);
+      if(existing){
+        if(existing.version!==body.expected) return Response.json({message:'The package changed. Refresh and review.'},{status:409});
+        Object.assign(existing,body.changes,{version:existing.version+1});
+      } else {
+        fixture.quotes.push({id:body.package,wedding_id:w,expense_id:null,version:1,...body.changes});
+      }
+      return Response.json(null);
     }
     if(path==='rpc/create_comparison'){
       if(!fixture.comparison_lists.some(l=>l.id===body.list)){

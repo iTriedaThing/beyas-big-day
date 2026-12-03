@@ -55,6 +55,12 @@ The feature permissions release lets owners invite members with View, Edit, Dele
 
 ### Vendor and package comparisons
 
+In **Vendors & quotes**, open a vendor’s **Packages** area and choose **Add package**. Save an offer as soon as you know its name. Add an optional quoted price, minimum spend, minimum guest count, and itemized inclusions and exclusions. Items may have their own notes, and extras may carry an optional price. For a per-guest quote, the estimate uses the saved guest count. Minimums and extras are shown alongside it and do not change the estimate or Forecast.
+
+**Link Budget expense** connects a package to an existing expense. A package needs a price and, for per-guest pricing, a saved guest count before you can prefer or book it. Vendor Edit is enough for standalone packages; linking also needs Budget View, and choosing a preferred quote or booking it needs Budget Edit. Archiving a package or its vendor hides its comparison columns. A linked package follows the existing archive behavior of quotes when an expense is archived.
+
+Apply the [vendor packages migration](supabase/migrations/20261203133524_vendor_packages.sql) after the reception floor-plan migration. Legacy quote IDs, inclusions, saved counts, comparison answers, and Budget references do not need a backfill. The new controls appear after the snapshot advertises package support.
+
 In **Vendors & quotes**, choose **Compare vendors**, or choose **Compare** on a vendor or **Compare package** on a quote. Open a shared checklist or start one from the venue or caterer template. **Custom** starts a blank checklist for another vendor category. Both wedding members can edit the same criteria, display order and must-have priorities.
 
 Add a vendor column to record facts before receiving a quote. Add individual package columns to compare offers from the same or different vendors. Each package inherits the vendor answer for that checklist until someone enters a package-specific answer. **Unknown** records an open package question. **Use vendor answer** clears the override. Removing a column keeps its answers available when the column is added again. To delete a shared checklist, open it, choose **Delete** beside **Add criterion**, and type **DELETE** to confirm. This removes the checklist and its answers for both partners. Vendor contacts and package quotes stay available.
