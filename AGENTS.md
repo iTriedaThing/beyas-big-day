@@ -1,0 +1,9 @@
+# Project requirements
+
+## Shared planner data
+
+Persist saved planning records and shared settings in the wedding’s backend. Saved changes must be available to the same member on another device and to both partners and other authorized members after synchronization. Browser storage may hold drafts, caches, and personal display preferences.
+
+The reception floor plan is shared wedding data. Save table positions by wedding and table ID so every member with Seating View sees the same arrangement after switching views, refreshing, or signing in on another device. Moving a table requires Seating Edit. Both views use the same tables and guest assignments, with names governed by Guest list permissions. Zoom and pan are personal view preferences.
+
+Verify shared persistence in a fresh browser session for the same member and in a separate signed-in session for another authorized member. Verify read and edit permissions for the affected data.
