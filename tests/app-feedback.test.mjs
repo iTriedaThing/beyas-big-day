@@ -205,6 +205,40 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await clearFilters('guests');
   assert.equal(el('guests-clear-guest-filters').hidden,true);
   assert.match(el('guest-results').innerHTML,/Morgan Chen/);
+  await t.test('Clear Selection resets the reception table and preserves search and view',async(t)=>{
+    const select=(id,value)=>{
+      const element=el(id);
+      element.value=value;
+      listeners.get('change')({target:element});
+    };
+    t.after(()=>{
+      select('f-guest-table','');
+      select('f-guest-view','active');
+      listeners.get('input')({target:{id:'f-guest-search',value:''}});
+    });
+    listeners.get('input')({target:{id:'f-guest-search',value:'Chen'}});
+    select('f-guest-view','all');
+    select('f-guest-table','head');
+    assert.equal(el('guests-clear-guest-filters').hidden,false);
+    assert.match(el('guest-results').innerHTML,/Morgan Chen/);
+    assert.doesNotMatch(el('guest-results').innerHTML,/Jules Chen/);
+    await click('refresh');
+    assert.match(el('main').innerHTML,/id="guests-clear-guest-filters">Clear Selection/);
+    await clearFilters('guests');
+    assert.equal(el('f-guest-table').value,'');
+    assert.equal(el('guests-clear-guest-filters').hidden,true);
+    assert.match(el('guest-results').innerHTML,/Morgan Chen[\s\S]*Jules Chen/);
+    assert.doesNotMatch(el('guest-results').innerHTML,/Alex Rivera/);
+
+    select('f-guest-table','head');
+    checkFilter('rsvp','no');
+    assert.match(el('guest-results').innerHTML,/No matches just yet/);
+    await clearFilters('guests');
+    await click('refresh');
+    assert.match(el('main').innerHTML,/id="f-guest-search"[^>]*value="Chen"/);
+    assert.match(el('main').innerHTML,/id="f-guest-view"[^>]*>[\s\S]*?<option value="all" selected>/);
+    assert.match(el('main').innerHTML,/id="f-guest-table"[^>]*><option value="" selected>All tables/);
+  });
   await click('tab-seating');
   assert.match(el('main').innerHTML,/value="Family" checked/);
   await clearFilters('seating');

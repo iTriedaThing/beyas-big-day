@@ -21,7 +21,7 @@ import {setupEditor} from './editor.js';
 import {createPhotoCache} from './photo-cache.js';
 import {TASK_WINDOWS,DIETARY_FLAGS,GUEST_TAGS,STARTER_TASKS,householdGuests,guestSummary} from './planner.js';
 import {renderGuests,renderGuestHouseholds,renderPlanning,plannerOverview,displayDate} from './planner-views.js';
-import {guestFilterDefaults,hasGuestSelections,selectionSummary} from './guest-filters.js';
+import {guestFilterDefaults,hasClearableGuestFilters,selectionSummary} from './guest-filters.js';
 import {websiteLink,timeZones,countdown,attributionOptions,renderSchedule,upcomingVendorTours,renderMoodboard,pinterestBoard,validatePhoto} from './features.js';
 import {renderItinerary,itineraryTracks,itineraryRecord} from './itinerary.js';
 import {renderMenu,menuCourses,menuDiners,guestMeal,menuOptionRecord,menuEstimate,menuCSV,PRICE_BASES} from './menu.js';
@@ -464,6 +464,10 @@ function render() {
   if (floorControls) floorCamera=floorControls.camera();
   floorControls=null;
   if (tab==='seating' && seatingUnit && data.seating_ready && !data.seating_units.some(unit=>unit.id===seatingUnit)) seatingUnit='';
+  if (tab==='guests' && guestFilters.table
+      && (!data.seating_ready || !data.seating_units.some(unit=>unit.event==='reception' && unit.id===guestFilters.table))) {
+    guestFilters.table='';
+  }
   const field = document.activeElement;
   const searchFocused = ['f-seating-search','f-guest-search'].includes(field?.id);
   const searchSelection = searchFocused && [field.selectionStart,field.selectionEnd,field.selectionDirection];
@@ -1537,7 +1541,7 @@ function updateGuestFilterControls(filters) {
   for (const group of ['rsvp','tag']) {
     $(`#${tab}-filter-${group}-summary`).textContent=selectionSummary(group,filters[group]);
   }
-  $(`#${tab}-clear-guest-filters`).hidden=!hasGuestSelections(filters);
+  $(`#${tab}-clear-guest-filters`).hidden=!hasClearableGuestFilters(filters);
   if (tab==='seating') updateSeatingGuestResults();
   else updateGuestResults();
 }
@@ -1555,6 +1559,11 @@ document.addEventListener('click', async event => {
     const filters=currentGuestFilters();
     if (!filters) return;
     Object.assign(filters,guestFilterDefaults());
+    if (tab==='guests') {
+      guestFilters.table='';
+      const table=$('#f-guest-table');
+      if (table) table.value='';
+    }
     for (const checkbox of document.querySelectorAll('.guest-filters [data-guest-filter-group]:checked')) checkbox.checked=false;
     $(`#${tab}-filter-rsvp-toggle`).focus({preventScroll:true});
     updateGuestFilterControls(filters);
@@ -1588,8 +1597,11 @@ document.addEventListener('change',event => {
   if(event.target.id==='f-schedule-filter'){scheduleFilter=event.target.value;render();}
   if(event.target.id==='f-itinerary-track'){itineraryTrack=event.target.value;render();}
   if(event.target.id==='f-category-filter'){selectedCategory=event.target.value;render();}
-  const guestSelects={'f-guest-table':'table','f-guest-view':'view'};
-  if(guestSelects[event.target.id]){guestFilters[guestSelects[event.target.id]]=event.target.value;updateGuestResults();}
+  if(event.target.id==='f-guest-table'){
+    guestFilters.table=event.target.value;
+    updateGuestFilterControls(guestFilters);
+  }
+  if(event.target.id==='f-guest-view'){guestFilters.view=event.target.value;updateGuestResults();}
 });
 document.addEventListener('input',event=>{
   if (event.target.id==='f-seating-search' && tab==='seating' && data?.seating_ready

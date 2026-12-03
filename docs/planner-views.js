@@ -54,11 +54,13 @@ export function renderGuests(data,filters,options={}) {
     <div class="cards guest-metrics"><article class="card"><span>Invited seats</span><strong class="amount">${s.invited}</strong><small>${s.households} households</small></article><article class="card"><span>Joyfully attending</span><strong class="amount good">${s.yes}</strong><small>${s.invited?Math.round(s.yes/s.invited*100):0}% of invited guests</small></article><article class="card"><span>Awaiting a reply</span><strong class="amount purple">${s.pending}</strong><small>A little follow-up goes a long way</small></article><article class="card"><span>Unable to attend</span><strong class="amount">${s.no}</strong><small>Counted individually, too</small></article></div>
     <div class="twocol"><section class="panel rsvp-panel"><div>${ring([[s.yes,'#314641'],[s.pending,'#8f79a1'],[s.no,'#d4ced9']],s.invited,`${s.yes} attending, ${s.pending} pending, ${s.no} declined`)}<div class="ring-center"><strong>${s.yes}</strong><span>YES</span></div></div><div><span class="eyebrow">THE REPLIES ARE COMING IN</span><h3>Who’s joining you?</h3><ul class="chart-key"><li><span class="key-dot green"></span>${s.yes} attending</li><li><span class="key-dot lilac"></span>${s.pending} pending</li><li><span class="key-dot silver"></span>${s.no} declined</li></ul><p class="muted">Planning headcount: ${data.wedding.planning_headcount??'not set'} ${readOnly||data.shared?'':btn('settings','Set count','','text-button')}</p></div></section>
     <section class="panel mailing-panel"><span class="eyebrow">FROM YOUR HOME TO THEIRS</span><h3>Happy mail</h3><div><p><strong>${s.saveDatesSent} / ${s.households}</strong> save-the-dates sent <small>${s.households-s.saveDatesSent} still to send</small></p>${progress(s.saveDatesSent,s.households,'Save-the-dates sent')}</div><div><p><strong>${s.invitationsSent} / ${s.households}</strong> invitations sent <small>${s.households-s.invitationsSent} still to send</small></p>${progress(s.invitationsSent,s.households,'Invitations sent')}</div></section></div>
-    <section class="panel guest-filters" aria-label="Filter guests">
-      <div>${input('guest-search','Find your people',filters.search,'search','placeholder="Search guest or household…"')}</div>
-      ${renderGuestFilters('guests',filters)}
-      ${tables.length?'<div>'+select('guest-table','Reception table',[['','All tables'],...tables.map(u=>[u.id,u.label])],filters.table)+'</div>':''}
-      ${data.archive_ready?'':'<div>'+select('guest-view','Show',[['active','Active'],['archived','Archived'],['all','All records']],filters.view)+'</div>'}
+    <section class="panel" aria-label="Filter guests">
+      <div class="guest-filters">
+        <div>${input('guest-search','Find your people',filters.search,'search','placeholder="Search guest or household…"')}</div>
+        ${renderGuestFilters('guests',filters)}
+        ${tables.length?'<div>'+select('guest-table','Reception table',[['','All tables'],...tables.map(u=>[u.id,u.label])],filters.table)+'</div>':''}
+        ${data.archive_ready?'':'<div>'+select('guest-view','Show',[['active','Active'],['archived','Archived'],['all','All records']],filters.view)+'</div>'}
+      </div>
       ${renderClearGuestFilters('guests',filters)}
     </section>
     <div class="households" id="guest-results">${renderGuestHouseholds(data,filters,options)}</div>
