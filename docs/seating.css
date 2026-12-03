@@ -209,7 +209,8 @@ button.seating-unit:hover { background: #f0f2ed; border-color: var(--green); }
   cursor: auto;
 }
 .reception-floor-surface .reception-table:focus-within { z-index: 1; }
-.reception-floor-surface .reception-table.moving { z-index: 2; border-color: var(--green); }
+.reception-floor-surface [data-floor-draggable] { cursor: grab; user-select: none; touch-action: none; }
+.reception-floor-surface .reception-table.moving { z-index: 2; border-color: var(--green); cursor: grabbing; }
 .reception-floor-surface .reception-table h4 {
   font-size: clamp(18px,calc(14px / var(--floor-zoom)),44px);
   display: -webkit-box;
