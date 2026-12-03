@@ -125,6 +125,21 @@ language sql stable set search_path='' as $$
   );
 $$;
 
+-- Owners still load the full planner through budget_snapshot. Overlay the
+-- same vendor records used by the scoped planner, keeping its Budget payload.
+create function private.owner_vendor_package_records(w uuid) returns jsonb
+language sql stable security definer set search_path='' as $$
+  select case when private.is_member(w) then private.scoped_vendor_records(w,true) else '{}'::jsonb end;
+$$;
+revoke all on function private.owner_vendor_package_records(uuid) from public,anon,authenticated;
+grant execute on function private.owner_vendor_package_records(uuid) to authenticated;
+
+create or replace function public.budget_snapshot(w uuid) returns jsonb
+language sql stable security invoker set search_path='' as $$
+  select private.pre_reception_layout_snapshot(w) || private.reception_layout_fields(w)
+    || private.owner_vendor_package_records(w);
+$$;
+
 -- The caller saves package facts and links an expense in separate operations.
 -- The wedding lock serializes edits with Budget selections, archive, and grant changes.
 create function private.save_vendor_package(w uuid, package uuid, expected integer, changes jsonb) returns void
