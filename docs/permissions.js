@@ -45,7 +45,7 @@ const featureActions = {
     view:['compare-home','compare-close','compare-vendor','compare-quote','compare-list',
       'compare-filter','compare-questions','compare-decisions'],
     edit:['vendor-new','vendor-edit','vendor-note','photo-new','quote-edit','package-new','compare-create','compare-add',
-      'compare-criterion','compare-answer','compare-remove'],
+      'compare-criterion','compare-criteria','compare-answer','compare-remove','package-criteria'],
     delete:['vendor-delete','photo-delete','quote-delete','compare-delete','compare-criterion-delete']
   },
   guests:{
@@ -108,7 +108,7 @@ const editRoutes = {
   'rpc/change_reception_layout':'seating',
   'rpc/create_shared_household':'guests', 'rpc/import_guest_csv':'guests',
   'rpc/seed_shared_checklist':'planning', 'rpc/create_shared_expense':'budget',
-  'rpc/record_shared_payment':'budget', 'rpc/create_comparison':'vendors'
+  'rpc/record_shared_payment':'budget', 'rpc/create_comparison':'vendors', 'rpc/apply_vendor_criteria':'vendors'
 };
 
 // Record the grants carried by the request itself. The server still checks

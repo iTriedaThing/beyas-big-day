@@ -17,6 +17,7 @@ import { cents, money, quoteTotal, quotePriceBasis, summarize, installmentBalanc
 import {escapeHTML as esc,button as btn,input,textarea as area,select} from './ui.js';
 import {setupComparison} from './comparison-editor.js';
 import {openPackageForm, packagePrice, renderPackageTerms} from './vendor-packages.js';
+import {criterionCatalogForm} from './criterion-catalog.js';
 import {rememberComparisonViewport} from './comparison-view.js';
 import {setupEditor} from './editor.js';
 import {createPhotoCache} from './photo-cache.js';
@@ -800,7 +801,9 @@ function renderVendors() {
   const canSchedule = data.feedback_ready && canScheduleVendorVisit(data);
   const tours = seeSchedule ? upcomingVendorTours(data.events,today()) : [];
   const budget = canViewVendorExpense(data);
-  return `<section class="panel"><div class="section-head"><h2>Your vendors</h2><div class="actions">${data.comparison_ready?btn('compare-home','Compare vendors'):''}${canEditVendors()?btn('vendor-new','Add vendor','',''):''}</div></div>
+  return `<section class="panel"><div class="section-head"><h2>Your vendors</h2><div class="actions">${data.comparison_ready?btn('compare-home','Compare vendors'):''}
+    ${canEditVendors()?btn('vendor-new','Add vendor','',''):''}
+    ${data.vendor_criteria_ready&&data.quotes.length&&canEditVendors()?btn('package-criteria','Apply criteria to packages'):''}</div></div>
     ${[...data.vendors].sort((a,b)=>(b.rating||0)-(a.rating||0)||a.name.localeCompare(b.name)).map(v => {
       const rows = budget ? totals.rows.filter(e=>e.vendor_id===v.id&&e.agreed_cents!==null) : [];
       const quotes = data.shared || data.vendor_packages_ready ? data.quotes.filter(q=>q.vendor_id===v.id) : [];
@@ -1560,6 +1563,7 @@ const actions = {
   'expense-open': id => {selectedExpense=id;render();$('#expense-detail').scrollIntoView({block:'start'});},
   'quote-new': id => quoteForm('',id), 'quote-edit': id => quoteForm(id),
   'package-new': id => packageForm(id), 'package-link':packageLinkForm,
+  'package-criteria': () => criterionCatalogForm({data,openForm,operation}),
   'vendor-quote-new': id => quoteForm('','',id),
   prefer: async id => {const q=data.quotes.find(q => q.id===id);await savePlanningRecord('expenses',data.expenses.find(e => e.id===q.expense_id),{preferred_quote_id:id});await reload();},
   'clear-preferred': async id => {await savePlanningRecord('expenses',data.expenses.find(e => e.id===id),{preferred_quote_id:null});await reload();},

@@ -9,7 +9,7 @@ export function packagePrice(quote, wedding) {
   const currency = wedding.currency;
   const total = quoteTotal(quote);
   const basis = quote.unit_cents == null
-    ? (quote.pricing_basis === 'per_person' ? 'Per guest' : 'Fixed package')
+    ? (quote.pricing_basis === 'per_person' ? 'Per guest' : '')
     : quotePriceBasis(quote,currency);
   const price = quote.unit_cents == null ? 'Price unknown' : total == null ? 'Estimate needs a guest count' : money(total,currency);
   const guests = wedding.planning_headcount;
@@ -17,7 +17,7 @@ export function packagePrice(quote, wedding) {
     [quote.minimum_spend_cents, total, 'Minimum spend', n => money(n,currency), 'Estimate below minimum spend', 'Estimate unknown'],
     [quote.minimum_guests, guests, 'Minimum guests', String, 'Planning guest count below minimum', 'Planning guest count unknown']
   ];
-  return `<p class="amount">${price}</p><small>${basis}</small>${minimums.filter(([minimum]) => minimum != null)
+  return `<p class="amount">${price}</p>${basis ? `<small>${basis}</small>` : ''}${minimums.filter(([minimum]) => minimum != null)
     .map(([minimum,planned,label,format,below,unknown]) => `<p><strong>${label}</strong> · ${format(minimum)}
       ${planned == null ? `<small>${unknown}</small>` : planned < minimum ? `<small class="warning">${below}</small>` : ''}</p>`).join('')}`;
 }
@@ -38,21 +38,17 @@ export function renderPackageTerms(quote, currency) {
     ${quote.notes ? `<p class="preline">${esc(quote.notes)}</p>` : ''}`;
 }
 
-const offerChoices = {
-  included:[['included','Included'],['conditional','Available with conditions']],
-  unavailable:[['unavailable','Excluded'],['extra','Available as an extra']],
-  unknown:[['unknown','Unanswered'],['included','Included'],['conditional','Available with conditions'],
-    ['unavailable','Excluded'],['extra','Available as an extra']]
-};
+const offerChoices = [['unknown','Unanswered'],['included','Included'],['conditional','Available with conditions'],
+  ['unavailable','Excluded'],['extra','Available as an extra']];
 function groupFor(offer) {
   if (offer === 'extra') return 'unavailable';
   return offer === 'conditional' ? 'included' : offer;
 }
-function itemForm(item, number, group) {
+function itemForm(item, number) {
   const key = 'item-'+number;
   return `<fieldset class="package-item" data-item="${number}"><legend>Item ${number+1}</legend>
     ${input(key+'-label','Item name',item.label,'text','required maxlength="160"')}
-    ${select(key+'-offer','Offer',offerChoices[group],item.offer)}
+    ${select(key+'-offer','Offer',offerChoices,item.offer)}
     ${packageAmount(key+'-addon','Add-on price (optional)',item.addon_cents)}
     ${textarea(key+'-notes','Item notes',item.notes)}
     <button type="button" class="secondary" data-remove-item>Remove item</button></fieldset>`;
@@ -64,16 +60,17 @@ export function openPackageForm({openForm, fields, save, quote, wedding, editor}
   if (items.some(item => item.offer === 'unknown')) rows.push('unknown');
   const original = new Map(items.map((item,index) => [String(index),item]));
   let index = items.length;
+  const headcount = quote ? quote.headcount : wedding.planning_headcount;
   openForm(quote ? 'Edit package' : 'Add package',
     input('package_name','Package name',quote?.package_name,'text','required maxlength="160"')+
     select('pricing_basis','Pricing basis',[['fixed','Fixed package'],['per_person','Per guest']],quote?.pricing_basis || 'fixed')+
     packageAmount('unit','Quoted price (optional)',quote?.unit_cents)+
-    input('headcount','Guest count for estimate (optional)',quote?.headcount ?? wedding.planning_headcount ?? '','number','min="1" max="100000" step="1"')+
+    input('headcount','Guest count for estimate (optional)',headcount>0 ? headcount : '','number','min="1" max="100000" step="1"')+
     packageAmount('minimum_spend','Minimum spend (optional)',quote?.minimum_spend_cents)+
     input('minimum_guests','Minimum guests (optional)',quote?.minimum_guests ?? '','number','min="0" max="100000" step="1"')+
     textarea('notes','Package notes',quote?.notes)+fields+
     `<div class="package-groups">${rows.map(group => `<section><h3>${{included:'Inclusions',unavailable:'Exclusions',unknown:'Unanswered'}[group]}</h3>
-      <div data-package-group="${group}">${items.map((item,i) => groupFor(item.offer)===group ? itemForm(item,i,group) : '').join('')}</div>
+      <div data-package-group="${group}">${items.map((item,i) => groupFor(item.offer)===group ? itemForm(item,i) : '').join('')}</div>
       ${group==='unknown' ? '' : `<button type="button" class="secondary" data-add-item="${group}">Add ${group==='included'?'inclusion':'exclusion'}</button>`}</section>`).join('')}</div>`,
     form => {
       const package_items = [...editor.querySelectorAll('[data-item]')].map(row => {
@@ -123,7 +120,7 @@ export function openPackageForm({openForm, fields, save, quote, wedding, editor}
     const group = add.dataset.addItem;
     if (editor.querySelectorAll('[data-item]').length>=100) return;
     const list = add.previousElementSibling;
-    list.insertAdjacentHTML('beforeend',itemForm({offer:group},index++,group));
+    list.insertAdjacentHTML('beforeend',itemForm({offer:group},index++));
     wire(list.lastElementChild);
     list.lastElementChild.querySelector('input').focus();
   };

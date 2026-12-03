@@ -48,6 +48,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .package-groups ul{padding-inline-start:1.25rem}
 .package-item{min-width:0;margin-block:0 .75rem;padding:.75rem;border:1px solid var(--line);border-radius:8px}
 .package-item textarea{min-height:4rem}
+.criterion-picker{min-width:0;border:1px solid var(--line);border-radius:8px;padding:.75rem}
+.criterion-picker .criterion-choice{display:flex;align-items:center;gap:.6rem;margin:0;min-height:44px}
+.criterion-choice input[type="checkbox"]{width:1.15rem;height:1.15rem;flex:none;margin:0}
 .quote .package-groups,.comparison-table .package-groups{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
 @media(max-width:630px){.package-groups{grid-template-columns:1fr}}
 label{display:block;font-size:12px;font-weight:600;color:var(--sage);margin:16px 0 6px}
