@@ -55,6 +55,8 @@ The feature permissions release lets owners invite members with View, Edit, Dele
 
 ### Vendor and package comparisons
 
+Use **Add note** on a vendor card to append tour observations, questions, or follow-ups. Use **Edit details** to revise an earlier note.
+
 In **Vendors & quotes**, open a vendor’s **Packages** area and choose **Add package**. Save an offer as soon as you know its name. Add an optional quoted price, minimum spend, minimum guest count, and itemized inclusions and exclusions. Items may have their own notes, and extras may carry an optional price. For a per-guest quote, the estimate uses the saved guest count. Minimums and extras are shown alongside it and do not change the estimate or Forecast.
 
 **Link Budget expense** connects a package to an existing expense. A package needs a price and, for per-guest pricing, a saved guest count before you can prefer or book it. Vendor Edit is enough for standalone packages; linking also needs Budget View, and choosing a preferred quote or booking it needs Budget Edit. Archiving a package or its vendor hides its comparison columns. A linked package follows the existing archive behavior of quotes when an expense is archived.

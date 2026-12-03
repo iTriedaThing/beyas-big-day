@@ -44,7 +44,7 @@ const featureActions = {
   vendors:{
     view:['compare-home','compare-close','compare-vendor','compare-quote','compare-list',
       'compare-filter','compare-questions','compare-decisions'],
-    edit:['vendor-new','vendor-edit','photo-new','quote-edit','package-new','compare-create','compare-add',
+    edit:['vendor-new','vendor-edit','vendor-note','photo-new','quote-edit','package-new','compare-create','compare-add',
       'compare-criterion','compare-answer','compare-remove'],
     delete:['vendor-delete','photo-delete','quote-delete','compare-delete','compare-criterion-delete']
   },

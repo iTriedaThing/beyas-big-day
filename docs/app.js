@@ -813,7 +813,9 @@ function renderVendors() {
         <p>${esc([v.contact_name,v.email,v.phone].filter(Boolean).join(' · '))}</p><p class="vendor-website">${websiteLink(v.website)}</p>
         <p>${esc(v.vendor_kind==='venue'?'Venue':'Vendor')} · ${v.rating?`${v.rating}/5 overall rating`:'Not rated yet'}</p>
         ${seeSchedule?renderVendorTours(tours.filter(tour=>tour.vendor_id===v.id)):''}
-        ${v.next_step?`<p><strong>Next step</strong> · ${esc(v.next_step)}</p>`:''}${vendorPhotos(v.id)}<p class="preline">${esc(v.notes)}</p>
+        ${v.next_step?`<p><strong>Next step</strong> · ${esc(v.next_step)}</p>`:''}${vendorPhotos(v.id)}
+        ${v.notes?`<p class="preline">${esc(v.notes)}</p>`:''}
+        ${canEditVendors()?btn('vendor-note','Add note',v.id):''}
         ${data.menu_ready&&canViewVendorDishes(data)?`<p>${data.menu_options.filter(o=>o.vendor_id===v.id).length} menu dishes ${btn('menu-vendor-open','View dishes',v.id)}</p>`:''}
         ${data.vendor_packages_ready ? `<section class="vendor-packages"><div class="section-head"><h4>Packages</h4>
           ${canEditVendors()?btn('package-new','Add package',v.id):''}</div>
@@ -1049,12 +1051,24 @@ function vendorForm(id, guided = false) {
     + input('email','Email',v?.email,'email') + input('phone','Phone',v?.phone,'tel') + input('website','Website',v?.website,'url')
     + (data.feedback_ready?select('vendor_kind','Type',[['vendor','Vendor'],['venue','Venue']],v?.vendor_kind||'vendor')
       + select('rating','Overall rating',[['','Not rated'],...['1','2','3','4','5'].map(r=>[r,`${r}/5`])],String(v?.rating||'')):'')
-    + area('notes','Notes',v?.notes), f => {
+    + area('notes','Notes',v?.notes,4000+(v?.notes?.length || 0)), f => {
       const record={...f,...(data.feedback_ready?{rating:f.rating?Number(f.rating):null}:{})};
       if ('next_step' in f) record.next_step=f.next_step.trim() || null;
       if (guided && !record.next_step) throw new Error('Enter what you’ll do next with this vendor.');
       return savePlanningRecord('vendors',v,record);
     });
+}
+function vendorNoteForm(id) {
+  const vendor = data.vendors.find(record => record.id===id);
+  if (!vendor) throw new Error('This vendor is no longer available. Refresh and try again.');
+  openForm('Add a vendor note',`<p>${esc(vendor.name)}</p>`+
+    area('note','Tour observations, questions or follow-up'),form => {
+    if (!form.note.trim()) throw new Error('Enter a note.');
+    const previous = vendor.notes || '';
+    const breaks = previous.match(/\n*$/)[0].length;
+    const separator = previous ? '\n'.repeat(Math.max(0,2-breaks)) : '';
+    return savePlanningRecord('vendors',vendor,{notes:previous+separator+form.note});
+  },'Add note');
 }
 function expenseForm(id) {
   if (!data.categories.length) { categoryForm(); return; }
@@ -1541,7 +1555,7 @@ const actions = {
   start, refresh: reload, settings: () => settingsForm(), export: exportCSVs,
   'category-new': () => categoryForm(), 'category-edit': categoryForm,
   'filter-category': id => {selectedCategory=id;tab='budget';render();$('#expenses').scrollIntoView({block:'start'});},
-  'vendor-new': () => vendorForm(), 'vendor-edit': vendorForm,
+  'vendor-new': () => vendorForm(), 'vendor-edit': vendorForm, 'vendor-note':vendorNoteForm,
   'expense-new': () => expenseForm(), 'expense-edit': expenseForm,
   'expense-open': id => {selectedExpense=id;render();$('#expense-detail').scrollIntoView({block:'start'});},
   'quote-new': id => quoteForm('',id), 'quote-edit': id => quoteForm(id),
