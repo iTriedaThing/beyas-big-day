@@ -81,13 +81,15 @@ The [Aisle migration](supabase/migrations/20261125044138_aisle_guided_setup.sql)
 
 ### Visual seating
 
-**09 · Seating chart** opens on the reception. Add circular, rectangular or square tables individually or in batches of up to 200. Select a table in the diagram or the list to rename it (including a head table), change its shape, capacity or position, and assign guests. Repeat batches to extend either plan. The room overview follows display order and wraps to the available width.
+**09 · Seating chart** opens on the reception. On desktop, the unassigned guest list sits beside the tables in saved display order. Drag one guest to an open, numbered chair, or select the guest and click a chair. **Choose chair by number** works with a keyboard or touch and supports tables of any size. Use **Cancel selection** or Escape to stop choosing a chair. A full table has no open chairs even if one or more occupants have **Any seat** assignments.
 
-Assigning or moving a household includes all active attending and pending guests, including unnamed companions. **Split household** moves one person. Guests can take any seat at their table or receive a specific number. Choose a chair in the diagram or use the guest’s seat-number control. Large rows (over 20 seats) and tables (over 32) use a simplified diagram with the full capacity and numbered roster available in the detail view.
+Add circular, rectangular or square tables individually or in batches of up to 200. Use **Details & roster** to read the full guest list for a table, or to change its name, shape, capacity or position. Assigning or moving a household includes all active attending and pending guests, including unnamed companions. **Split household** moves one person. Guests can take any seat at their table or receive a specific number. Reception tables with 13 to 32 seats show a numbered grid. Tables over 32 seats and ceremony rows over 20 use a simplified diagram and keep exact assignments in the roster.
 
 Use the search field in **Unassigned guests** to filter the current seating plan by household, guest name, or side of the aisle. For side of the aisle, enter the inviting partner’s name, or search for **Together** to find guests without a specific attribution.
 
 Open **Relationship** or **Reply** in the **Guest list** or **Unassigned guests** to check one or more options. A guest can match any checked option in a dropdown and must also match the other filters and search. Seating shows Attending and Awaiting reply because declined guests are ineligible. **Clear Selection** resets both dropdowns and keeps the search and other filters in place.
+
+Named assignments require Seating Edit and Guest list View. Members with Seating View can review the plan. Without Guest list View, they see aggregate occupancy.
 
 The ceremony can stay empty, include only reserved family rows, or cover the full guest list. Each row has its own capacity and can have a name and reserved designation. Each event has separate assignments. Declining or archiving a guest releases their places. Removing a row or table releases its occupants and keeps their invitations. The reception assignment also supplies the guest-list table filter and the caterer’s table label.
 
