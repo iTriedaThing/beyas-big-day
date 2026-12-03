@@ -89,7 +89,7 @@ test('templates are editable starting questions and other categories start blank
 test('columns reuse saved quote prices and safely render terms and vendor names',() => {
   const data=wedding();
   data.vendors[0].name='<Garden>';
-  data.comparison_answers[0].notes='<suite>';
+  data.comparison_answers[0].notes='Ask about <suite>\n\nChairs & tables';
   data.expenses=[{id:'e',booked_quote_id:'q',menu_linked:true}];
   const html=comparisonView(data,{id:'list',name:'Venues'},{filter:'all'});
   assert.match(html,/\$14,500.00/);
@@ -97,6 +97,6 @@ test('columns reuse saved quote prices and safely render terms and vendor names'
   assert.match(html,/Awaiting quote/);
   assert.match(html,/View agreement/);
   assert.doesNotMatch(html,/data-action="quote-edit"|<Garden>|<suite>/);
-  assert.match(html,/&lt;suite&gt;/);
+  assert.ok(html.includes('<p>Ask about &lt;suite&gt;\n\nChairs &amp; tables</p>'));
   assert.equal(quotePriceBasis({pricing_basis:'fixed'},'USD'),'Fixed package price');
 });

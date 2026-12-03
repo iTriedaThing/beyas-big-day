@@ -45,9 +45,10 @@ test('each household guest renders their name, actions, tags and RSVP controls i
   assert.ok(rows[0].includes('data-action="menu-meal"'));
   assert.ok(!rows[1].includes('data-action="menu-meal"'));
 });
-test('task rendering escapes notes and titles',()=>{
-  const markup=renderPlanning({planner_ready:true,wedding:{wedding_date:null},members:[],tasks:[{id:'t',title:'<script>unsafe</script>',notes:'<b>note</b>',planning_window:'12_plus',completed:false}]},'all','2026-11-13');
-  assert.ok(!markup.includes('<script>'));assert.ok(markup.includes('&lt;b&gt;note&lt;/b&gt;'));
+test('task rendering preserves note line breaks and escapes notes and titles',()=>{
+  const markup=renderPlanning({planner_ready:true,wedding:{wedding_date:null},members:[],tasks:[{id:'t',title:'<script>unsafe</script>',notes:'First line\nSecond line\n\n<b>note</b> & more',planning_window:'12_plus',completed:false}]},'all','2026-11-13');
+  assert.doesNotMatch(markup,/<script>|<b>note<\/b>/);
+  assert.ok(markup.includes('<small class="preline">First line\nSecond line\n\n&lt;b&gt;note&lt;/b&gt; &amp; more</small>'));
 });
 test('new planner screens stay usable while the additive migration is pending',()=>{
   assert.ok(renderGuests({planner_ready:false},{}).includes('Your budget is ready to use'));

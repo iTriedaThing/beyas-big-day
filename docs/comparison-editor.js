@@ -80,7 +80,7 @@ export function setupComparison({getData,openForm,insert,update,operation,show,r
     const {own,column,answer} = cell;
     const offers = Object.entries(offerLabels).filter(([value]) => value!=='inherit' || column.quote_id);
     openForm('Edit comparison answer',`<p><strong>${esc(row.criterion.label)}</strong> · ${esc(column.name)}</p>`+
-      (cell.inherited ? `<p>Vendor answer: ${offerLabels[answer.offer]} ${esc(answer.notes)}</p>` : '')+
+      (cell.inherited ? `<p class="preline">Vendor answer: ${offerLabels[answer.offer]} ${esc(answer.notes)}</p>` : '')+
       select('offer','What does this option offer?',offers,own?.offer || (cell.inherited ? 'inherit' : 'unknown'))+
       select('fit','Does it meet your requirement?',[['auto','Use offer status'],['yes','Yes, works for us'],['no','No, doesn’t meet our needs']],own?.fit || 'auto')+
       textarea('notes','Terms, extra costs or questions',own?.notes || ''),f => {

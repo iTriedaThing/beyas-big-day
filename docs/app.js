@@ -543,7 +543,7 @@ function renderQuote(q, expense) {
     <h3>${esc(q.package_name)}</h3><p>${esc(vendorName(q.vendor_id))}</p><p class="muted">${esc([vendor?.contact_name,vendor?.email,vendor?.phone].filter(Boolean).join(' · '))} ${websiteLink(vendor?.website||'')}</p>
     <p class="amount">${fmt(quoteTotal(q))}</p>
     <small>${quotePriceBasis(q,data.wedding.currency)}</small>
-    <p>${esc(q.details)}</p><p>Rating: ${q.rating ? `${q.rating}/5` : 'Not rated'}</p><p>${esc(q.notes)}</p>
+    <p class="preline">${esc(q.details)}</p><p>Rating: ${q.rating ? `${q.rating}/5` : 'Not rated'}</p><p class="preline">${esc(q.notes)}</p>
     ${booked ? '<p class="badge">BOOKED · preserved offer</p>' : `
       ${preferred ? '<p class="badge">PREFERRED</p>' : ''}
       <div class="actions">${canEditVendors()?btn('quote-edit', 'Edit quote', q.id):''}
@@ -594,7 +594,7 @@ function renderVendors() {
         <p>${esc([v.contact_name,v.email,v.phone].filter(Boolean).join(' · '))}</p><p class="vendor-website">${websiteLink(v.website)}</p>
         <p>${esc(v.vendor_kind==='venue'?'Venue':'Vendor')} · ${v.rating?`${v.rating}/5 overall rating`:'Not rated yet'}</p>
         ${seeSchedule?renderVendorTours(tours.filter(tour=>tour.vendor_id===v.id)):''}
-        ${v.next_step?`<p><strong>Next step</strong> · ${esc(v.next_step)}</p>`:''}${vendorPhotos(v.id)}<p>${esc(v.notes)}</p>
+        ${v.next_step?`<p><strong>Next step</strong> · ${esc(v.next_step)}</p>`:''}${vendorPhotos(v.id)}<p class="preline">${esc(v.notes)}</p>
         ${data.menu_ready&&canViewVendorDishes(data)?`<p>${data.menu_options.filter(o=>o.vendor_id===v.id).length} menu dishes ${btn('menu-vendor-open','View dishes',v.id)}</p>`:''}
         ${quotes.length?`<div class="quote-grid">${quotes.map(q=>renderQuote(q,budget?data.expenses.find(e=>e.id===q.expense_id):undefined)).join('')}</div>`:''}
         ${budget?(rows.length?expenseTable(rows):'<p class="muted">No booked expenses yet.</p>'):''}</article>`;

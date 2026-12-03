@@ -134,6 +134,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('unassigned-guest-results').innerHTML,/Alex Rivera/);
   await click('tab-planning');assert.match(el('main').innerHTML,/<h2>Your road to/);
   await click('tab-vendors');assert.match(el('main').innerHTML,/<a href="https:\/\/example.invalid\//);
+  assert.ok(el('main').innerHTML.includes('<p class="preline">Seasonal menu.\nIncludes service.\n\nAsk about &lt;rain&gt; &amp; wind.</p>'));
   await click('compare-vendor','vendor');
   await click('compare-create','Caterers');
   await submit({name:'Catering shortlist'});
@@ -143,12 +144,20 @@ test('feedback flows render and save through the app; Forecast survives polling 
   const listId=el('main').innerHTML.match(/data-action="compare-list" data-id="([^"]+)"/)[1];
   await click('compare-close');
   await click('expense-open','catering');
+  assert.ok(el('main').innerHTML.includes('<p class="preline">Three courses\n\nService &amp; setup</p>'));
+  assert.ok(el('main').innerHTML.includes('<p class="preline">Unused reference offer\nAsk about &lt;dessert&gt;.</p>'));
   await click('compare-quote','q2');
   await click('compare-list',listId);
   assert.match(el('main').innerHTML,/Garden dinner/);
   assert.match(el('main').innerHTML,/View agreement/);
   assert.doesNotMatch(el('main').innerHTML,/data-action="quote-edit"/);
   assert.match(el('main').innerHTML,/data-action="compare-add"[^]*data-action="compare-criterion"[^]*data-action="compare-delete"/);
+  const [[,criterion,vendorColumn],[,,packageColumn]]=[...el('main').innerHTML.matchAll(/data-action="compare-answer" data-id="([^"]+)" data-value="([^"]+)"/g)];
+  await click('compare-answer',criterion,vendorColumn);
+  await submit({offer:'included',fit:'auto',notes:'Service included\n\nAsk about <chairs> & tables.'});
+  await click('compare-answer',criterion,packageColumn);
+  assert.ok(el('fields').innerHTML.includes('<p class="preline">Vendor answer: Included Service included\n\nAsk about &lt;chairs&gt; &amp; tables.</p>'));
+  el('editor').close();
   await click('compare-delete',listId);
   assert.match(el('fields').innerHTML,/Type DELETE to confirm/);
   await submit({confirm:'delete'},/Type DELETE to confirm/);
