@@ -55,13 +55,25 @@ The feature permissions release lets owners invite members with View, Edit, Dele
 
 ### Vendor and package comparisons
 
+Use **Add note** on a vendor card to append tour observations, questions, or follow-ups. Use **Edit details** to revise an earlier note.
+
+In **Vendors & quotes**, open a vendor’s **Packages** area and choose **Add package**. Save an offer as soon as you know its name. Add an optional quoted price, minimum spend, minimum guest count, and itemized inclusions and exclusions. Items may have their own notes, and extras may carry an optional price. For a per-guest quote, the estimate uses the saved guest count. Minimums and extras are shown alongside it and do not change the estimate or Forecast.
+
+**Link Budget expense** connects a package to an existing expense. A package needs a price and, for per-guest pricing, a saved guest count before you can prefer or book it. Vendor Edit is enough for standalone packages; linking also needs Budget View, and choosing a preferred quote or booking it needs Budget Edit. Archiving a package or its vendor hides its comparison columns. A linked package follows the existing archive behavior of quotes when an expense is archived.
+
+Apply the [vendor packages migration](supabase/migrations/20261203133524_vendor_packages.sql) after the reception floor-plan migration. Legacy quote IDs, inclusions, saved counts, comparison answers, and Budget references do not need a backfill. The new controls appear after the snapshot advertises package support.
+
 In **Vendors & quotes**, choose **Compare vendors**, or choose **Compare** on a vendor or **Compare package** on a quote. Open a shared checklist or start one from the venue or caterer template. **Custom** starts a blank checklist for another vendor category. Both wedding members can edit the same criteria, display order and must-have priorities.
 
-Add a vendor column to record facts before receiving a quote. Add individual package columns to compare offers from the same or different vendors. Each package inherits the vendor answer for that checklist until someone enters a package-specific answer. **Unknown** records an open package question. **Use vendor answer** clears the override. Removing a column keeps its answers available when the column is added again. To delete a shared checklist, open it, choose **Delete** beside **Add criterion**, and type **DELETE** to confirm. This removes the checklist and its answers for both partners. Vendor contacts and package quotes stay available.
+Add vendor or package columns to compare offers from the same or different vendors. Use **Add criteria** to select several standards or create a reusable custom criterion. Use **Apply criteria to packages** on the Vendors & quotes page to select several packages at once. This links matching items without changing their answers and creates unanswered rows for new items. A custom criterion is reusable inside its wedding.
+
+A saved package fact appears with its status, notes, and any add-on price. Existing comparison answers take precedence. Choose **Use package answer** to keep the underlying package facts live while recording a decision for the checklist. **Unknown** records an open question. **Use vendor answer** preserves the vendor-level inheritance. Removing a column keeps its answers available when it is added again. To delete a shared checklist, open it, choose **Delete**, and type **DELETE** to confirm.
 
 Each column summarizes its must-haves. An included item initially counts as met. An extra fee or conditional offer stays **To decide** until the couple records their decision. **To ask** collects unanswered questions for a tour. **Differences** includes differences in terms, even when both options meet the criterion. Package prices use the quote’s saved basis and headcount. Use **Option actions** to edit an eligible quote or visit its expense to choose a preferred offer or record a booking.
 
 The [comparison migration](supabase/migrations/20261125201731_vendor_comparison.sql) adds wedding-scoped checklists, criteria, selected columns and answers. Comparison controls appear when the database advertises `comparison_ready`. Supabase recorded this migration on the hosted Big Day project on November 25, 2026. The member snapshot, nonmember isolation, and published frontend assets were verified. Brochure import and Aisle Assist extraction are future work.
+
+Apply the [reusable vendor criteria migration](supabase/migrations/20261203134329_reusable_vendor_criteria.sql) after the vendor packages migration. It seeds the standard catalog without rewriting existing rows or answers. Compare recognizes an unambiguous legacy label match. Adding the matching criterion explicitly saves its stable link and preserves the row’s priority and answers.
 
 - `docs/vendor-comparison.js` defines starter questions, inheritance, counts and filters. `docs/comparison-view.js` renders the matrix. `docs/comparison-editor.js` connects edits to the planner’s existing forms and save path.
 - Run `node --test tests/*.test.mjs` and `node scripts/check.mjs` for the frontend. Run `psql -X -d <fresh-disposable-local-database> -f tests/all.sql` for migration, access and consistency tests. The SQL bootstrap is for local test databases only.
@@ -135,7 +147,7 @@ node scripts/serve.mjs
 
 Open `http://127.0.0.1:4173/`. With unconfigured `docs/config.js`, the page shows setup instructions and makes no backend requests. Serve over HTTP locally; ES modules do not work reliably from `file://` URLs.
 
-For a **mock-data UI preview**, use `node scripts/preview-fixture.mjs`, open `http://127.0.0.1:4174/`, and use any example email/password. This intercepts requests in memory and never authenticates with Supabase. Refreshing resets fixture records. The mock server is separate from the production server, and its fixtures are outside `docs/`, so Pages cannot publish them.
+For a **mock-data UI preview**, use `node scripts/preview-fixture.mjs` and open `http://127.0.0.1:4174/`. Use `preview@example.invalid` for the owner or `partner@example.invalid` for a member with Vendor View, with any example password. Both sessions read the same in-memory fixture until the server restarts. The mock server does not authenticate with Supabase, and Pages cannot publish the fixtures.
 
 ## Set up Supabase (administrative, review before applying)
 

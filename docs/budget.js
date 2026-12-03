@@ -9,11 +9,12 @@ export function cents(value, optional = false) {
   return result;
 }
 export function quoteTotal(quote) {
+  if (quote.unit_cents == null || (quote.pricing_basis === 'per_person' && quote.headcount == null)) return null;
   return quote.unit_cents * (quote.pricing_basis === 'per_person' ? quote.headcount : 1);
 }
 export function quotePriceBasis(quote, currency) {
   return quote.pricing_basis === 'per_person'
-    ? `${money(quote.unit_cents, currency)} per guest × ${quote.headcount} guests`
+    ? `${money(quote.unit_cents, currency)} per guest${quote.headcount == null ? '' : ` × ${quote.headcount} guests`}`
     : 'Fixed package price';
 }
 function netPayments(payments, include) {

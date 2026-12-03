@@ -18,7 +18,7 @@ export function starterCriteria(type) {
 
 export const offerLabels = {
   unknown:'Unknown', included:'Included', extra:'Available for an extra fee',
-  conditional:'Available with conditions', unavailable:'Unavailable', inherit:'Use vendor answer'
+  conditional:'Available with conditions', unavailable:'Unavailable', inherit:'Use vendor answer', package:'Use package answer'
 };
 export const outcomeLabels = {met:'Met', unavailable:'Unavailable', declined:'Doesn’t meet our needs', ask:'To ask', decide:'To decide'};
 export function outcome(answer) {
@@ -27,6 +27,16 @@ export function outcome(answer) {
   if (answer.fit === 'no') return 'declined';
   if (answer.fit === 'yes' || answer.offer === 'included') return 'met';
   return 'decide';
+}
+
+const normalizedLabel = label => label.trim().toLowerCase();
+function packageFact(quote, catalogId, label) {
+  if (!quote || !catalogId) return undefined;
+  const items = quote.package_items || [];
+  const linked = items.find(item => item.criterion_id===catalogId);
+  if (linked) return linked;
+  const matches = items.filter(item => !item.criterion_id && normalizedLabel(item.label)===normalizedLabel(label));
+  return matches.length===1 ? matches[0] : undefined;
 }
 
 export function comparisonModel(data, listId) {
@@ -43,18 +53,34 @@ export function comparisonModel(data, listId) {
   }).sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const criteria = data.comparison_criteria.filter(c => c.list_id === listId && !c.removed)
     .sort((a,b) => Number(b.must_have)-Number(a.must_have) || a.position-b.position || a.id.localeCompare(b.id));
+  const labelCounts = new Map();
+  for (const criterion of criteria) {
+    const label = normalizedLabel(criterion.label);
+    labelCounts.set(label,(labelCounts.get(label) || 0)+1);
+  }
+  const catalog = data.criterion_catalog || [];
+  const catalogById = new Map(catalog.map(entry => [entry.id,entry]));
+  const catalogByLabel = new Map(catalog.map(entry => [normalizedLabel(entry.label),entry]));
   const rows = criteria.map(criterion => {
+    const label = normalizedLabel(criterion.label);
+    const entry = criterion.catalog_id ? catalogById.get(criterion.catalog_id)
+      : labelCounts.get(label)===1 ? catalogByLabel.get(label) : undefined;
     const cells = columns.map(column => {
       const own = answers.get(criterion.id + ':' + column.id);
       const base = vendorOptions.get(column.vendor_id);
-      // An explicit unknown overrides the vendor. Only absence or a cleared override inherits.
-      const inherited = column.quote && (!own || own.offer === 'inherit') && answers.get(criterion.id + ':' + base?.id);
-      const answer = inherited || (own?.offer === 'inherit' ? undefined : own);
+      const fact = packageFact(column.quote,entry?.id,entry?.label);
+      const fromPackage = own?.offer==='package' || (!own && fact && (fact.offer!=='unknown' || fact.notes));
+      const inherited = !fromPackage && column.quote && (!own || own.offer==='inherit')
+        && answers.get(criterion.id + ':' + base?.id);
+      const answer = fromPackage ? (fact && {...fact,fit:own?.fit || 'auto'})
+        : inherited || (own?.offer==='inherit' ? undefined : own);
       const result = outcome(answer);
       if (criterion.must_have) column.counts[result]++;
-      return {column, own, answer, inherited:Boolean(inherited), result};
+      return {column,own,answer,inherited:Boolean(inherited),packageAnswer:fact,fromPackage:Boolean(fromPackage),result};
     });
-    const signatures = cells.map(({answer,result}) => JSON.stringify([result,answer?.offer || 'unknown',answer?.notes || '']));
+    const signatures = cells.map(({answer,result,fromPackage,own}) =>
+      JSON.stringify([result,answer?.offer || 'unknown',answer?.notes || '',answer?.addon_cents ?? null,
+        fromPackage ? own?.notes || '' : '']));
     return {criterion,cells,different:new Set(signatures).size > 1};
   });
   return {columns,rows,mustHaves:criteria.filter(c => c.must_have).length};

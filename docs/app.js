@@ -16,6 +16,8 @@ import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
 import { cents, money, quoteTotal, quotePriceBasis, summarize, installmentBalance, csv, localDate } from './budget.js';
 import {escapeHTML as esc,button as btn,input,textarea as area,select} from './ui.js';
 import {setupComparison} from './comparison-editor.js';
+import {openPackageForm, packagePrice, renderPackageTerms} from './vendor-packages.js';
+import {criterionCatalogForm} from './criterion-catalog.js';
 import {rememberComparisonViewport} from './comparison-view.js';
 import {setupEditor} from './editor.js';
 import {createPhotoCache} from './photo-cache.js';
@@ -754,15 +756,20 @@ function renderQuote(q, expense) {
   const preferred = q.id === expense?.preferred_quote_id;
   return `<article class="quote ${preferred ? 'preferred' : ''}">
     <h3>${esc(q.package_name)}</h3><p>${esc(vendorName(q.vendor_id))}</p><p class="muted">${esc([vendor?.contact_name,vendor?.email,vendor?.phone].filter(Boolean).join(' · '))} ${websiteLink(vendor?.website||'')}</p>
-    <p class="amount">${fmt(quoteTotal(q))}</p>
-    <small>${quotePriceBasis(q,data.wedding.currency)}</small>
-    <p class="preline">${esc(q.details)}</p><p>Rating: ${q.rating ? `${q.rating}/5` : 'Not rated'}</p><p class="preline">${esc(q.notes)}</p>
+    ${data.vendor_packages_ready
+      ? packagePrice(q,data.wedding)+renderPackageTerms(q,data.wedding.currency)
+      : `<p class="amount">${fmt(quoteTotal(q))}</p><small>${quotePriceBasis(q,data.wedding.currency)}</small>
+        <p class="preline">${esc(q.details)}</p><p class="preline">${esc(q.notes)}</p>`}
+    <p>Rating: ${q.rating ? `${q.rating}/5` : 'Not rated'}</p>
+    ${data.vendor_packages_ready && expense ? `<p>Linked Budget expense · ${esc(expense.title)}</p>` : ''}
     ${booked ? '<p class="badge">BOOKED · preserved offer</p>' : `
       ${preferred ? '<p class="badge">PREFERRED</p>' : ''}
-      <div class="actions">${canEditVendors()?btn('quote-edit', 'Edit quote', q.id):''}
-      ${expense?.agreed_cents===null&&canSelectQuote(data)?btn('prefer','Prefer this quote',q.id)+btn('book-quote','Book this package',q.id):''}</div>`}
+      <div class="actions">${canEditVendors()?btn('quote-edit',data.vendor_packages_ready?'Edit package':'Edit quote',q.id):''}
+      ${data.vendor_packages_ready && !q.expense_id && canAddQuote(data) && data.expenses.length
+        ? btn('package-link','Link Budget expense',q.id) : ''}
+      ${expense?.agreed_cents===null&&canSelectQuote(data)&&quoteTotal(q)!=null?btn('prefer','Prefer this quote',q.id)+btn('book-quote','Book this package',q.id):''}</div>`}
   ${data.comparison_ready?btn('compare-quote','Compare package',q.id):''}
-  ${data.feedback_ready&&canDeleteVendors()&&!booked?btn('quote-delete','Delete quote',q.id):''}</article>`;
+  ${data.feedback_ready&&canDeleteVendors()&&!booked?btn('quote-delete',data.vendor_packages_ready?'Delete package':'Delete quote',q.id):''}</article>`;
 }
 function renderExpense(id) {
   const e = data.expenses.find(e => e.id === id); if (!e) return '';
@@ -794,22 +801,30 @@ function renderVendors() {
   const canSchedule = data.feedback_ready && canScheduleVendorVisit(data);
   const tours = seeSchedule ? upcomingVendorTours(data.events,today()) : [];
   const budget = canViewVendorExpense(data);
-  return `<section class="panel"><div class="section-head"><h2>Your vendors</h2><div class="actions">${data.comparison_ready?btn('compare-home','Compare vendors'):''}${canEditVendors()?btn('vendor-new','Add vendor','',''):''}</div></div>
+  return `<section class="panel"><div class="section-head"><h2>Your vendors</h2><div class="actions">${data.comparison_ready?btn('compare-home','Compare vendors'):''}
+    ${canEditVendors()?btn('vendor-new','Add vendor','',''):''}
+    ${data.vendor_criteria_ready&&data.quotes.length&&canEditVendors()?btn('package-criteria','Apply criteria to packages'):''}</div></div>
     ${[...data.vendors].sort((a,b)=>(b.rating||0)-(a.rating||0)||a.name.localeCompare(b.name)).map(v => {
       const rows = budget ? totals.rows.filter(e=>e.vendor_id===v.id&&e.agreed_cents!==null) : [];
-      const quotes = data.shared ? data.quotes.filter(q=>q.vendor_id===v.id) : [];
+      const quotes = data.shared || data.vendor_packages_ready ? data.quotes.filter(q=>q.vendor_id===v.id) : [];
       return `<article class="panel"><div class="section-head"><h3>${esc(v.name)}</h3><div class="actions">
         ${data.comparison_ready?btn('compare-vendor','Compare',v.id):''}
         ${canEditVendors()?btn('vendor-edit','Edit details',v.id)+(data.feedback_ready?btn('photo-new','Attach picture',v.id):''):''}
-        ${data.shared&&canAddQuote(data)&&data.expenses.length?btn('vendor-quote-new','Add quote',v.id):''}
+        ${!data.vendor_packages_ready&&data.shared&&canAddQuote(data)&&data.expenses.length?btn('vendor-quote-new','Add quote',v.id):''}
         ${canSchedule?btn('event-vendor','Schedule visit',v.id):''}
         ${data.feedback_ready&&canDeleteVendors()?btn('vendor-delete','Delete',v.id):''}</div></div>
         <p>${esc([v.contact_name,v.email,v.phone].filter(Boolean).join(' · '))}</p><p class="vendor-website">${websiteLink(v.website)}</p>
         <p>${esc(v.vendor_kind==='venue'?'Venue':'Vendor')} · ${v.rating?`${v.rating}/5 overall rating`:'Not rated yet'}</p>
         ${seeSchedule?renderVendorTours(tours.filter(tour=>tour.vendor_id===v.id)):''}
-        ${v.next_step?`<p><strong>Next step</strong> · ${esc(v.next_step)}</p>`:''}${vendorPhotos(v.id)}<p class="preline">${esc(v.notes)}</p>
+        ${v.next_step?`<p><strong>Next step</strong> · ${esc(v.next_step)}</p>`:''}${vendorPhotos(v.id)}
+        ${v.notes?`<p class="preline">${esc(v.notes)}</p>`:''}
+        ${canEditVendors()?btn('vendor-note','Add note',v.id):''}
         ${data.menu_ready&&canViewVendorDishes(data)?`<p>${data.menu_options.filter(o=>o.vendor_id===v.id).length} menu dishes ${btn('menu-vendor-open','View dishes',v.id)}</p>`:''}
-        ${quotes.length?`<div class="quote-grid">${quotes.map(q=>renderQuote(q,budget?data.expenses.find(e=>e.id===q.expense_id):undefined)).join('')}</div>`:''}
+        ${data.vendor_packages_ready ? `<section class="vendor-packages"><div class="section-head"><h4>Packages</h4>
+          ${canEditVendors()?btn('package-new','Add package',v.id):''}</div>
+          ${quotes.length ? quotes.map(q=>renderQuote(q,budget?data.expenses.find(e=>e.id===q.expense_id):undefined)).join('')
+            : '<p class="empty">No packages yet.</p>'}</section>`
+          : quotes.length?`<div class="quote-grid">${quotes.map(q=>renderQuote(q,budget?data.expenses.find(e=>e.id===q.expense_id):undefined)).join('')}</div>`:''}
         ${budget?(rows.length?expenseTable(rows):'<p class="muted">No booked expenses yet.</p>'):''}</article>`;
     }).join('')||'<p class="empty">No vendors yet.</p>'}</section>
     ${budget?`<section class="panel"><h2>Compare offers by expense</h2>${expenseTable(totals.rows)}</section>${selectedExpense?renderExpense(selectedExpense):''}`:''}`;
@@ -869,7 +884,7 @@ function settingsForm(guided = false) {
     + input('wedding_date','Wedding date (optional)',w.wedding_date || '','date')
     + (data.planner_ready?input('planning_headcount','Planning guest count (optional)',w.planning_headcount??'','number','min="0" max="100000" step="1"'):'')
     + select('time_zone','Time zone',timeZones(w.time_zone),w.time_zone)
-    + '<p class="muted">Currency is fixed after your first expense or recorded menu price. Dates follow your wedding’s time zone. Planning headcount is a starting point for new per-guest quotes; existing offers keep their saved count.</p>',
+    + '<p class="muted">Currency is fixed after your first expense or recorded menu or package price. Dates follow your wedding’s time zone. Planning headcount is a starting point for new per-guest quotes. Existing offers keep their saved count.</p>',
     f => update('weddings',w,{
       name:f.name.trim(),currency:f.currency,cap_cents:cents(f.cap,guided) ?? 0,
       wedding_date:f.wedding_date || null,time_zone:f.time_zone.trim(),
@@ -1039,12 +1054,24 @@ function vendorForm(id, guided = false) {
     + input('email','Email',v?.email,'email') + input('phone','Phone',v?.phone,'tel') + input('website','Website',v?.website,'url')
     + (data.feedback_ready?select('vendor_kind','Type',[['vendor','Vendor'],['venue','Venue']],v?.vendor_kind||'vendor')
       + select('rating','Overall rating',[['','Not rated'],...['1','2','3','4','5'].map(r=>[r,`${r}/5`])],String(v?.rating||'')):'')
-    + area('notes','Notes',v?.notes), f => {
+    + area('notes','Notes',v?.notes,4000+(v?.notes?.length || 0)), f => {
       const record={...f,...(data.feedback_ready?{rating:f.rating?Number(f.rating):null}:{})};
       if ('next_step' in f) record.next_step=f.next_step.trim() || null;
       if (guided && !record.next_step) throw new Error('Enter what you’ll do next with this vendor.');
       return savePlanningRecord('vendors',v,record);
     });
+}
+function vendorNoteForm(id) {
+  const vendor = data.vendors.find(record => record.id===id);
+  if (!vendor) throw new Error('This vendor is no longer available. Refresh and try again.');
+  openForm('Add a vendor note',`<p>${esc(vendor.name)}</p>`+
+    area('note','Tour observations, questions or follow-up'),form => {
+    if (!form.note.trim()) throw new Error('Enter a note.');
+    const previous = vendor.notes || '';
+    const breaks = previous.match(/\n*$/)[0].length;
+    const separator = previous ? '\n'.repeat(Math.max(0,2-breaks)) : '';
+    return savePlanningRecord('vendors',vendor,{notes:previous+separator+form.note});
+  },'Add note');
 }
 function expenseForm(id) {
   if (!data.categories.length) { categoryForm(); return; }
@@ -1080,9 +1107,34 @@ function expenseForm(id) {
     $('#f-paid_on').required = mode === 'paid';
   };
 }
+function savePackage(quote, changes) {
+  return operation('rpc/save_vendor_package',{
+    w:weddingId,package:quote?.id || crypto.randomUUID(),expected:quote?.version ?? null,changes
+  });
+}
+function packageForm(vendorId, quote) {
+  const vendor = data.vendors.find(v => v.id === vendorId);
+  if (!vendor || !data.vendor_packages_ready) throw new Error('Package unavailable. Refresh and try again.');
+  const fields = `<p>${esc(vendor.name)}</p>`
+    + (quote?.details ? area('details','Original inclusions',quote.details) : '')
+    + select('rating','Your rating',[['','Not rated'],...['1','2','3','4','5'].map(r => [r,`${r}/5`])],String(quote?.rating || ''));
+  openPackageForm({openForm,fields,quote,wedding:data.wedding,editor:dialog,
+    save:payload => savePackage(quote,{...payload,vendor_id:vendorId})});
+}
+function packageLinkForm(id) {
+  const quote = data.quotes.find(q => q.id === id);
+  if (!quote || quote.expense_id || !data.expenses.length) throw new Error('Package or expense unavailable.');
+  openForm('Link a Budget expense',`<p>${esc(quote.package_name)}</p>`
+    + select('expense_id','Existing expense',[['','Choose an expense'],...opts(data.expenses,'title')])
+    + '<p class="muted">After linking, open the expense to choose a preferred quote or record an agreement.</p>', form => {
+      if (!form.expense_id) throw new Error('Choose an existing expense.');
+      return savePackage(quote,{expense_id:form.expense_id});
+    },'Link expense');
+}
 function quoteForm(id, expenseId, vendorId) {
   if (!data.vendors.length) { notify('Add a vendor contact first, then add its quote.'); vendorForm(); return; }
   const q = data.quotes.find(q => q.id === id);
+  if (q && data.vendor_packages_ready) return packageForm(q.vendor_id,q);
   if (!q && (!canAddQuote(data) || !data.expenses.length)) throw new Error('Choose a visible Budget expense for the quote.');
   openForm(q ? 'Edit quote' : 'Add a package quote',input('package_name','Package name',q?.package_name || '','text','required maxlength="160"') + (!q&&!expenseId?select('expense_id','Budget expense',opts(data.expenses,'title'),data.expenses[0].id):'') + select('vendor_id','Vendor',opts(data.vendors),q?.vendor_id || vendorId || data.vendors[0].id) + select('pricing_basis','Pricing basis',[['fixed','Fixed package'],['per_person','Per guest']],q?.pricing_basis || 'fixed') + amount('unit','Package price / price per guest',q?.unit_cents ?? null,true) + input('headcount','Planning headcount for per-guest offers',q?.headcount || data.wedding.planning_headcount || 1,'number','min="1" max="100000" required') + area('details','What’s included',q?.details) + select('rating','Your rating',[['','Not rated'],...['1','2','3','4','5'].map(r => [r,`${r}/5`])],String(q?.rating || '')) + area('notes','Notes',q?.notes), f => {
     const fields = {package_name:f.package_name.trim(),pricing_basis:f.pricing_basis,unit_cents:cents(f.unit),headcount:Number(f.headcount),details:f.details,rating:f.rating ? Number(f.rating) : null,notes:f.notes};
@@ -1220,7 +1272,7 @@ function deleteForm(table,id) {
   };
   const archiveImpact={
     categories:'Expenses in this category, including their quotes, installments, and payments, will be hidden from active totals.',
-    vendors:'Linked expenses, quotes, dishes, visits, and pictures will be hidden. Day-of activities stay on the itinerary.',
+    vendors:'Linked expenses, packages, dishes, visits, and pictures will be hidden. Day-of activities stay on the itinerary.',
     expenses:'Its quotes, installments, and payments will be hidden from active totals.',
     invitations:'Guests in this household will be hidden from counts and their seats will become available.',
     comparison_lists:'The checklist, its criteria, columns and answers will be hidden. Vendor contacts and package quotes remain available.'
@@ -1506,10 +1558,12 @@ const actions = {
   start, refresh: reload, settings: () => settingsForm(), export: exportCSVs,
   'category-new': () => categoryForm(), 'category-edit': categoryForm,
   'filter-category': id => {selectedCategory=id;tab='budget';render();$('#expenses').scrollIntoView({block:'start'});},
-  'vendor-new': () => vendorForm(), 'vendor-edit': vendorForm,
+  'vendor-new': () => vendorForm(), 'vendor-edit': vendorForm, 'vendor-note':vendorNoteForm,
   'expense-new': () => expenseForm(), 'expense-edit': expenseForm,
   'expense-open': id => {selectedExpense=id;render();$('#expense-detail').scrollIntoView({block:'start'});},
   'quote-new': id => quoteForm('',id), 'quote-edit': id => quoteForm(id),
+  'package-new': id => packageForm(id), 'package-link':packageLinkForm,
+  'package-criteria': () => criterionCatalogForm({data,openForm,operation}),
   'vendor-quote-new': id => quoteForm('','',id),
   prefer: async id => {const q=data.quotes.find(q => q.id===id);await savePlanningRecord('expenses',data.expenses.find(e => e.id===q.expense_id),{preferred_quote_id:id});await reload();},
   'clear-preferred': async id => {await savePlanningRecord('expenses',data.expenses.find(e => e.id===id),{preferred_quote_id:null});await reload();},

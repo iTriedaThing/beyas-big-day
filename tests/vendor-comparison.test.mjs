@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {comparisonModel, comparisonRows, outcome, starterCriteria} from '../docs/vendor-comparison.js';
 import {comparisonView,listPicker} from '../docs/comparison-view.js';
+import {criterionCatalogForm} from '../docs/criterion-catalog.js';
 import {quotePriceBasis} from '../docs/budget.js';
 
 function wedding() {
@@ -85,6 +86,64 @@ test('templates are editable starting questions and other categories start blank
     assert.ok(criteria.every(c => c.label && c.section && !c.must_have));
   }
   assert.deepEqual(starterCriteria('Custom'),[]);
+});
+test('saved package facts compare across and within vendors while checklist decisions retain precedence',() => {
+  const data=wedding();
+  data.criterion_catalog=[{id:'linen-key',label:'Linens',section:'Reception'},{id:'custom-key',label:'Candle storage'}];
+  data.comparison_criteria=[
+    {...data.comparison_criteria[0],label:'Linen selection',catalog_id:'linen-key'},
+    {...data.comparison_criteria[1],label:'Candle storage',catalog_id:'custom-key'}
+  ];
+  data.quotes[0].package_items=[
+    {criterion_id:'linen-key',label:'Table cloths',offer:'included',notes:'30 colors\n\nAsk for samples'},
+    {criterion_id:'custom-key',label:'Candle storage',offer:'included',notes:'Lockable room'}
+  ];
+  data.quotes.push(
+    {id:'same',vendor_id:'v',package_name:'Afternoon',pricing_basis:'fixed',unit_cents:null,package_items:[
+      {label:'Linens',offer:'included',notes:'Only ivory'},
+      {criterion_id:'custom-key',label:'Candle storage',offer:'unknown',notes:''}
+    ]},
+    {id:'different',vendor_id:'b',package_name:'Courtyard',pricing_basis:'fixed',unit_cents:0,package_items:[
+      {criterion_id:'linen-key',label:'Linens',offer:'unavailable',notes:'Bring your own'}
+    ]}
+  );
+  data.comparison_options.push({id:'same-pkg',vendor_id:'v',quote_id:'same',selected:true,list_id:'list'});
+  data.comparison_options[2].quote_id='different';
+  const cell=(row,column)=>comparisonModel(data,'list').rows[row].cells.find(cell=>cell.column.id===column);
+  assert.equal(cell(0,'pkg').answer.notes,'30 colors\n\nAsk for samples');
+  assert.equal(cell(0,'same-pkg').answer.notes,'Only ivory');
+  assert.equal(cell(0,'other').result,'unavailable');
+  assert.equal(cell(1,'pkg').answer.notes,'Lockable room');
+  assert.equal(cell(1,'same-pkg').result,'ask');
+  assert.equal(cell(1,'same-pkg').answer,undefined);
+  const html=comparisonView(data,{id:'list',name:'Venue packages'},{filter:'different'});
+  assert.match(html,/Included[\s\S]*Only ivory[\s\S]*Included[\s\S]*30 colors\n\nAsk for samples/);
+  assert.match(html,/From package/);
+  data.comparison_answers.push({option_id:'pkg',criterion_id:'suite',list_id:'list',offer:'unknown',fit:'auto',notes:'Recheck'});
+  assert.equal(cell(0,'pkg').answer.notes,'Recheck');
+  data.comparison_answers[1].offer='inherit';
+  assert.equal(cell(0,'pkg').answer.notes,'500 USD for the day');
+  Object.assign(data.comparison_answers[1],{offer:'package',fit:'no',notes:'Our palette needs more'});
+  assert.equal(cell(0,'pkg').result,'declined');
+  assert.equal(cell(0,'pkg').answer.notes,'30 colors\n\nAsk for samples');
+  assert.equal(cell(0,'pkg').own.notes,'Our palette needs more');
+});
+
+test('the catalog sends only deliberately selected criteria and packages in one operation',()=>{
+  const data={...wedding(),comparison_lists:[],criterion_catalog:[{id:'linens',label:'Linens',section:'Rentals'}]};
+  let submit,request;
+  criterionCatalogForm({data,openForm:(title,html,save)=>{
+    assert.match(title,/Apply criteria/);
+    assert.match(html,/name="package-q"/);
+    assert.match(html,/name="criterion-linens"/);
+    assert.doesNotMatch(html,/checked/);
+    submit=save;
+  },operation:(path,body)=>{ request={path,body}; }});
+  assert.throws(()=>submit({custom_label:'',custom_section:''}),/Select at least one package/);
+  submit({'package-q':'on','criterion-linens':'on',custom_label:' Candle storage ',custom_section:'Logistics'});
+  assert.deepEqual(request,{path:'rpc/apply_vendor_criteria',body:{w:data.wedding.id,request:{
+    package_ids:['q'],criterion_ids:['linens'],custom_label:'Candle storage',custom_section:'Logistics'
+  }}});
 });
 test('columns reuse saved quote prices and safely render terms and vendor names',() => {
   const data=wedding();

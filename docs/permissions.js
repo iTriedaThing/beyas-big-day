@@ -44,8 +44,8 @@ const featureActions = {
   vendors:{
     view:['compare-home','compare-close','compare-vendor','compare-quote','compare-list',
       'compare-filter','compare-questions','compare-decisions'],
-    edit:['vendor-new','vendor-edit','photo-new','quote-edit','compare-create','compare-add',
-      'compare-criterion','compare-answer','compare-remove'],
+    edit:['vendor-new','vendor-edit','vendor-note','photo-new','quote-edit','package-new','compare-create','compare-add',
+      'compare-criterion','compare-criteria','compare-answer','compare-remove','package-criteria'],
     delete:['vendor-delete','photo-delete','quote-delete','compare-delete','compare-criterion-delete']
   },
   guests:{
@@ -71,7 +71,7 @@ const crossFeatureActions = {
   'reception-choose-chair':canAssignGuests, 'reception-cancel':canAssignGuests,
   'menu-meal':canChooseGuestMeals, 'menu-export':canViewGuestMeals, 'menu-print':canViewGuestMeals,
   'menu-link':canLinkCateringExpense, 'menu-expense':canViewCateringExpense,
-  'compare-expense':canViewVendorExpense, 'quote-new':canAddQuote, 'vendor-quote-new':canAddQuote,
+  'compare-expense':canViewVendorExpense, 'quote-new':canAddQuote, 'vendor-quote-new':canAddQuote, 'package-link':canAddQuote,
   'prefer':canSelectQuote, 'clear-preferred':canSelectQuote, 'book-quote':canSelectQuote,
   'event-vendor':canScheduleVendorVisit, 'menu-vendor-open':canViewVendorDishes
 };
@@ -108,13 +108,15 @@ const editRoutes = {
   'rpc/change_reception_layout':'seating',
   'rpc/create_shared_household':'guests', 'rpc/import_guest_csv':'guests',
   'rpc/seed_shared_checklist':'planning', 'rpc/create_shared_expense':'budget',
-  'rpc/record_shared_payment':'budget', 'rpc/create_comparison':'vendors'
+  'rpc/record_shared_payment':'budget', 'rpc/create_comparison':'vendors', 'rpc/apply_vendor_criteria':'vendors'
 };
 
 // Record the grants carried by the request itself. The server still checks
 // dependent records that may be invisible or may change after the save starts.
 export function scopedSaveRequirements(path, body, snapshot) {
   switch (path) {
+    case 'rpc/save_vendor_package':
+      return Object.hasOwn(body.changes,'expense_id') ? {vendors:'edit',budget:'view'} : {vendors:'edit'};
     case 'rpc/save_guest_record': {
       const grants = {guests:'edit'};
       const guest = body.kind==='guests' && snapshot.guests?.find(item=>item.id===body.record_id);
