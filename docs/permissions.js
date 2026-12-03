@@ -66,6 +66,8 @@ const actionGrants = new Map(Object.entries(featureActions).flatMap(([feature,gr
 const crossFeatureActions = {
   'guest-seating':canAssignGuests, 'seating-assign':canAssignGuests, 'seating-number':canAssignGuests,
   'seating-person':canAssignGuests, 'seating-chair':canAssignGuests,
+  'reception-guest':canAssignGuests, 'reception-chair':canAssignGuests,
+  'reception-choose-chair':canAssignGuests, 'reception-cancel':canAssignGuests,
   'menu-meal':canChooseGuestMeals, 'menu-export':canViewGuestMeals, 'menu-print':canViewGuestMeals,
   'menu-link':canLinkCateringExpense, 'menu-expense':canViewCateringExpense,
   'compare-expense':canViewVendorExpense, 'quote-new':canAddQuote, 'vendor-quote-new':canAddQuote,
