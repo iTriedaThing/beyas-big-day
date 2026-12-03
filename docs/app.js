@@ -7,7 +7,7 @@ import {
 } from './permissions.js';
 import {prepareGuestImport,maxFileBytes} from './guest-import.js';
 import {aisleReady,aisleStartsOpen,renderAisle} from './aisle.js';
-import {renderSeating, renderUnassignedGuests, seatingPlan, unassignedGuests} from './seating.js';
+import {guestLabel, receptionAssignment, renderSeating, renderUnassignedGuests, seatingPlan, unassignedGuests} from './seating.js';
 import {seatingForm} from './seating-editor.js';
 import { config } from './config.js';
 import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest} from './enrollment.js';
@@ -35,6 +35,7 @@ let sessionEpoch = 0, handlingAuthRedirect = false;
 let guestFilters, menuFilters;
 let taskFilter = 'all', comparison = 'paid', scheduleFilter = 'upcoming', itineraryTrack='';
 let seatingEvent='reception', seatingUnit='', seatingSearch='';
+let receptionSelection=null, receptionDrag=null, receptionSaving=false, receptionMessage='';
 let aisleOpen=null;
 const budgetActions = () => btn('expense-new','+ Add expense','','') + btn('payment-new','Record payment');
 const plannerSections = {
@@ -65,7 +66,7 @@ const plannerSections = {
     primary:() => data.menu_ready ? btn('menu-dish-new','+ Add dish','','') : ''
   },
   archive: {render:() => renderArchive(data)},
-  seating: {render:() => renderSeating(data,seatingEvent,seatingUnit,{search:seatingSearch})}
+  seating: {render:renderSeatingChart}
 };
 const vendorComparison = setupComparison({
   getData:() => data, openForm, insert:(table,fields)=>savePlanningRecord(table,null,fields),
@@ -114,6 +115,7 @@ function resetPrivateUI() {
   guestFilters={search:'',rsvp:'',tag:'',table:'',view:'active'};
   menuFilters={group:'course',vendor:'',search:''};
   seatingEvent='reception'; seatingUnit=''; seatingSearch='';
+  receptionSelection=null; receptionDrag=null; receptionSaving=false; receptionMessage='';
   aisleOpen=null;
   $('#back-to-top').hidden=true;
   document.body.classList.toggle('printing-itinerary',false);
@@ -345,6 +347,8 @@ async function reload() {
         // Closed dialogs can still contain private values and a captured save callback.
         grantsRevision++;
         clearEditor();
+        clearReceptionSelection();
+        receptionSaving=false;
       }
       if (reconcileScopedSave(weddingId,snapshot)) notify(discardedSaveNotice,true);
       data = {
@@ -437,8 +441,7 @@ function renderSharedWedding() {
         canEditGuests:canEditFeature(data,'guests'),canSeeBudget:canViewCateringExpense(data),
         canLinkBudget:canLinkCateringExpense(data),canChooseMeals:canChooseGuestMeals(data)})
       : tab==='archive' ? renderArchive(data)
-      : tab==='seating' ? renderSeating(data,seatingEvent,seatingUnit,{readOnly,canDelete,canSeeGuests:canViewFeature(data,'guests'),
-        canAssign:canAssignGuests(data),search:seatingSearch})
+      : tab==='seating' ? renderSeatingChart()
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
   const nextBoard = $('.moodboard-frame');
   if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
@@ -449,13 +452,35 @@ function renderSharedWedding() {
 function render() {
   const field = document.activeElement;
   const searchFocused = field?.id === 'f-seating-search';
-  const selection = searchFocused ? [field.selectionStart,field.selectionEnd,field.selectionDirection] : null;
+  const searchSelection = searchFocused && [field.selectionStart,field.selectionEnd,field.selectionDirection];
+  const scrollIds = ['unassigned-guest-results','reception-table-scroll'];
+  const restoreReception = isReceptionOverview();
+  const offsets = restoreReception && scrollIds.map(id=>$('#'+id)?.scrollTop);
+  const focusId = restoreReception && /^reception-(guest-|chair-|details-|choose-chair$|table-scroll$)/.test(field?.id)
+    ? field.id : '';
+  if (receptionSelection && restoreReception && canAssignGuests(data) &&
+      (data.seating_revisions.reception || 0)!==receptionSelection.revision) {
+    clearReceptionSelection('The reception plan changed. Review the updated board and select the guest again.');
+  }
   if (data.shared) renderSharedWedding();
   else renderFullWedding();
-  const nextField = selection && $('#f-seating-search');
-  if (nextField) {
-    nextField.focus({preventScroll:true});
-    nextField.setSelectionRange(...selection);
+  if (offsets && tab==='seating') {
+    scrollIds.forEach((id,index)=>{
+      const region = $('#'+id);
+      if (region && offsets[index]!==undefined) region.scrollTop=offsets[index];
+    });
+    updateReceptionControls();
+  }
+  const nextSearch = searchFocused && tab==='seating' && $('#f-seating-search');
+  if (nextSearch) {
+    nextSearch.focus({preventScroll:true});
+    nextSearch.setSelectionRange(...searchSelection);
+  }
+  if (focusId && tab==='seating') {
+    const next = document.getElementById(focusId);
+    const table = field.dataset.id;
+    const fallback = field.dataset.action==='reception-chair' && document.getElementById('reception-details-'+table);
+    (next && !next.closest('[hidden]') ? next : fallback || $('#f-seating-search'))?.focus({preventScroll:true});
   }
 }
 function renderFullWedding() {
@@ -480,6 +505,7 @@ function renderFullWedding() {
   if (tab === 'menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
 }
 function showSeatingUnit(id) {
+  clearReceptionSelection();
   seatingUnit=id; render();
   const heading=id?$('#unit-title'):$('#f-seating-unit');
   heading?.focus();
@@ -489,7 +515,111 @@ function editSeating(action,id,event) {
     tab='seating'; seatingEvent=event; showSeatingUnit(''); return;
   }
   return seatingForm(action,id,{data,event,selectedId:tab==='seating'?seatingUnit:'',openForm,
-    save:(plan,expected,command)=>operation('rpc/change_seating',{w:weddingId,plan,expected,request_id:crypto.randomUUID(),command})});
+    save:saveSeating});
+}
+function saveSeating(plan,expected,command) {
+  return operation('rpc/change_seating',{w:weddingId,plan,expected,request_id:crypto.randomUUID(),command});
+}
+function renderSeatingChart() {
+  return renderSeating(data,seatingEvent,seatingUnit,{
+    readOnly:!canEditFeature(data,'seating'),canDelete:canDeleteFeature(data,'seating'),
+    canSeeGuests:canViewFeature(data,'guests'),canAssign:canAssignGuests(data),search:seatingSearch,
+    selectedGuest:receptionSelection?.guestId
+  });
+}
+function isReceptionOverview() {
+  return tab==='seating' && seatingEvent==='reception' && !seatingUnit && data?.seating_ready;
+}
+function activeReceptionPlan() {
+  if (isReceptionOverview() && canAssignGuests(data)) return seatingPlan(data,'reception');
+}
+function clearReceptionSelection(message='') {
+  receptionSelection=null;
+  receptionDrag=null;
+  receptionMessage=message;
+}
+function updateReceptionControls() {
+  const status = $('#reception-status');
+  if (!status) return;
+  const selected = receptionSelection?.guestId;
+  const bar = $('#reception-placement-actions');
+  const workspace = $('#reception-workspace');
+  bar.hidden=!selected || !!receptionDrag;
+  workspace.classList.toggle('choosing-chair',!!selected);
+  workspace.querySelectorAll('[data-action="reception-guest"]').forEach(button=>{
+    button.setAttribute('aria-pressed',String(button.dataset.id===selected));
+  });
+  const message = receptionMessage || (selected
+    ? `Choose an open chair for ${receptionSelection.label}.`
+    : status.dataset.guide);
+  if (status.textContent!==message) status.textContent=message;
+}
+function selectReceptionGuest(id) {
+  const plan = activeReceptionPlan();
+  if (!plan || receptionSaving) return false;
+  if (api.pending) throw new Error('Use Retry pending save before assigning a chair.');
+  const guest = unassignedGuests(plan).find(g=>g.id===id);
+  if (!guest) return false;
+  receptionSelection={guestId:id,revision:plan.revision,label:guestLabel(guest)};
+  receptionMessage='';
+  return true;
+}
+function cancelReceptionSelection(focusGuest=false) {
+  const id = receptionSelection?.guestId;
+  clearReceptionSelection('Selection canceled.');
+  updateReceptionControls();
+  if (focusGuest && id) (document.getElementById('reception-guest-'+id) || $('#f-seating-search'))?.focus({preventScroll:true});
+}
+function chooseReceptionChair() {
+  const plan = activeReceptionPlan(), selection = receptionSelection;
+  if (!plan || !selection || receptionSaving) return;
+  if (api.pending) throw new Error('Use Retry pending save before assigning a chair.');
+  const choices = plan.units.filter(unit=>plan.byUnit.get(unit.id).length < unit.capacity);
+  if (!choices.length) throw new Error('All reception tables are full.');
+  openForm('Choose a reception chair',`<p>Seat ${esc(selection.label)}.</p>`+
+    select('reception-destination','Reception table',choices.map(u=>[u.id,`${u.label} · chairs 1–${u.capacity}`]))+
+    input('reception-number','Chair number','','number','required min="1" step="1"'), async fields=>{
+      const current = activeReceptionPlan();
+      if (!current) throw new Error('You need Seating Edit and Guest list View to assign a chair.');
+      const {guest,unit,command} = receptionAssignment(current,selection,fields['reception-destination'],Number(fields['reception-number']));
+      await saveSeating('reception',selection.revision,command);
+      if (receptionSelection===selection) clearReceptionSelection(`${guestLabel(guest)} assigned to ${unit.label}, chair ${command.seat}.`);
+    },'Assign chair');
+}
+async function placeReceptionGuest(unitId,seat) {
+  const plan = activeReceptionPlan(), selection = receptionSelection;
+  if (!plan || receptionSaving) return;
+  if (!selection) {
+    receptionMessage='Select a guest first, then choose an open chair.';
+    updateReceptionControls();
+    return;
+  }
+  const epoch = sessionEpoch, accessRevision = grantsRevision;
+  const current = () => epoch===sessionEpoch && accessRevision===grantsRevision;
+  try {
+    if (api.pending) throw new Error('Use Retry pending save before assigning a chair.');
+    const {guest,unit,command} = receptionAssignment(plan,selection,unitId,seat);
+    receptionSaving=true;
+    clearReceptionSelection(`Saving ${guestLabel(guest)} to ${unit.label}, chair ${seat}…`);
+    updateReceptionControls();
+    await saveSeating('reception',selection.revision,command);
+    if (!current()) return;
+    await reload();
+    if (!current()) return;
+    receptionMessage=`${guestLabel(guest)} assigned to ${unit.label}, chair ${seat}.`;
+    if (!isReceptionOverview()) notify(receptionMessage);
+  } catch (error) {
+    if (!current()) return;
+    clearReceptionSelection(`Could not assign the chair. ${errorMessage(error)}`);
+    if (api.pending) render();
+    if (!isReceptionOverview()) notify(receptionMessage,true);
+    else if (document.activeElement?.id==='reception-choose-chair') $('#f-seating-search')?.focus({preventScroll:true});
+  } finally {
+    if (current()) {
+      receptionSaving=false;
+      if (isReceptionOverview()) updateReceptionControls();
+    }
+  }
 }
 function updateBackToTop() {
   const nav=document.querySelector('.planner-nav');
@@ -1240,12 +1370,23 @@ const actions = {
     if(epoch===sessionEpoch)await start({hub:true,target:hubOptions?.target});
   },
   ...Object.fromEntries(plannerFeatures.map(([id]) => [`tab-${id}`, () => {
+    if (id!=='seating') clearReceptionSelection();
     aisleOpen=false;
     tab = id;
     render();
   }])),
   'seating-event':event=>{seatingEvent=event;showSeatingUnit('');},
   'seating-open':showSeatingUnit,'seating-overview':()=>showSeatingUnit(''),
+  'reception-guest':id=>{
+    if (receptionSelection?.guestId===id) cancelReceptionSelection();
+    else if (selectReceptionGuest(id)) {
+      updateReceptionControls();
+      $('#reception-choose-chair')?.focus({preventScroll:true});
+    }
+  },
+  'reception-choose-chair':chooseReceptionChair,
+  'reception-cancel':()=>cancelReceptionSelection(true),
+  'reception-chair':(id,seat)=>placeReceptionGuest(id,Number(seat)),
   'guest-seating':id=>editSeating('person',id,'reception'),
   ...Object.fromEntries(['add','edit','delete','number','assign','person','chair'].map(action=>['seating-'+action,id=>editSeating(action,id,seatingEvent)])),
   'menu-course-new':()=>menuCourseForm(),'menu-course-edit':menuCourseForm,
@@ -1290,7 +1431,7 @@ const actions = {
   'installment-new': id => installmentForm('',id), 'installment-edit': id => installmentForm(id),
   'payment-new': () => paymentForm(), 'payment-expense': id => paymentForm(id),
   'payment-installment': id => paymentForm(data.installments.find(i => i.id===id).expense_id,id),
-  retry: async () => {await api.retryPending();notify('Original save confirmed.');await reload();},
+  retry: async () => {await api.retryPending();if (!receptionSelection) receptionMessage='';notify('Original save confirmed.');await reload();},
   logout: async () => {resetPrivateUI();try{await api.signOut();}finally{renderLogin();}},
 };
 document.addEventListener('click', async event => {
@@ -1321,13 +1462,63 @@ document.addEventListener('input',event=>{
       && canViewFeature(data,'seating') && canViewFeature(data,'guests')) {
     seatingSearch=event.target.value;
     const plan=seatingPlan(data,seatingEvent);
-    $('#unassigned-guest-results').innerHTML=renderUnassignedGuests(plan,unassignedGuests(plan),data.members||[],seatingSearch,canAssignGuests(data));
+    const results = $('#unassigned-guest-results');
+    results.innerHTML=renderUnassignedGuests(plan,unassignedGuests(plan),data.members||[],seatingSearch,canAssignGuests(data),receptionSelection?.guestId);
+    results.scrollTop=0;
     return;
   }
   if(event.target.id==='f-menu-search'){menuFilters.search=event.target.value;const cursor=event.target.selectionStart;render();$('#f-menu-search').focus();$('#f-menu-search').setSelectionRange(cursor,cursor);return;}
   if(event.target.id!=='f-guest-search')return;
   guestFilters.search=event.target.value;const cursor=event.target.selectionStart;render();
   $('#f-guest-search').focus();$('#f-guest-search').setSelectionRange(cursor,cursor);
+});
+const receptionDragType = 'application/x-reception-guest';
+document.addEventListener('dragstart',event=>{
+  const source = event.target.closest('[data-action="reception-guest"]');
+  if (!source || !event.dataTransfer) return;
+  try {
+    if (!selectReceptionGuest(source.dataset.id)) { event.preventDefault(); return; }
+    const selection = receptionSelection;
+    receptionDrag=selection;
+    event.dataTransfer.setData(receptionDragType,selection.guestId);
+    event.dataTransfer.effectAllowed='move';
+    source.addEventListener('dragend',()=>{
+      if (receptionDrag===selection) cancelReceptionSelection();
+    },{once:true});
+    updateReceptionControls();
+  } catch (error) {
+    event.preventDefault();
+    notify(errorMessage(error),true);
+  }
+});
+function receptionDropTarget(event) {
+  if (!receptionDrag || receptionDrag!==receptionSelection || !event.dataTransfer?.types.includes(receptionDragType)) return;
+  return event.target.closest('[data-action="reception-chair"]');
+}
+document.addEventListener('dragover',event=>{
+  const target = receptionDropTarget(event);
+  if (!target) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect='move';
+  target.classList.add('drop-target');
+});
+document.addEventListener('dragleave',event=>{
+  receptionDropTarget(event)?.classList.remove('drop-target');
+});
+document.addEventListener('drop',event=>{
+  const target = receptionDropTarget(event);
+  if (!target) return;
+  event.preventDefault();
+  target.classList.remove('drop-target');
+  if (event.dataTransfer.getData(receptionDragType)===receptionSelection.guestId) {
+    void placeReceptionGuest(target.dataset.id,Number(target.dataset.value));
+  }
+});
+document.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && !dialog.open && receptionSelection && !receptionDrag) {
+    event.preventDefault();
+    cancelReceptionSelection(true);
+  }
 });
 $('#cancel').onclick = () => dialog.close();
 dialog.addEventListener('cancel',event => {if($('#cancel').disabled)event.preventDefault();});

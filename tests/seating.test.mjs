@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderSeating,seatingPlan} from '../docs/seating.js';
+import {receptionAssignment,renderSeating,seatingPlan} from '../docs/seating.js';
 import {seatingForm} from '../docs/seating-editor.js';
 
 const data={
@@ -18,7 +18,7 @@ test('seating views count anonymous assignments without exposing a guest roster'
   const options={readOnly:true,canSeeGuests:false};
   const plan=renderSeating(anonymous,'reception','',options);
   assert.match(plan,/1 assigned · 3 open seats/);
-  assert.doesNotMatch(plan,/Unassigned guests|data-action="seating-add"/);
+  assert.doesNotMatch(plan,/Unassigned guests|numbered chairs|Details &amp; roster|data-action="seating-add"/);
   const detail=renderSeating(anonymous,'reception','t',options);
   assert.match(detail,/Guest list access is required to see names/);
   assert.doesNotMatch(detail,/data-action="seating-(?:edit|delete|assign|chair)"/);
@@ -85,4 +85,48 @@ test('large capacities keep the diagram bounded and retain exact assignment numb
   assert.match(detail,/Seat 99999/);
   assert.match(detail,/99999 open/);
   assert.ok(detail.length<5000);
+  const board=renderSeating(state,'reception','');
+  assert.match(board,/Choose chair by number/);
+  assert.ok(board.length<6000);
+  assert.equal(receptionAssignment(seatingPlan(state,'reception'),{guestId:'b',revision:4},'t',100000).command.seat,100000);
+});
+
+test('the reception board lists eligible guests to the left of tables in saved order',()=>{
+  const state=structuredClone(data);
+  state.seating_units.unshift({id:'second',event:'reception',position:2,label:'The square',capacity:20,shape:'square'});
+  const result=renderSeating(state,'reception','');
+  assert.match(result,/Unassigned guests[\s\S]*draggable="true"[\s\S]*Unnamed companion[\s\S]*Family[\s\S]*Reception tables/);
+  assert.match(result,/Head &amp; family[\s\S]*The square/);
+  assert.match(result,/Head &amp; family, chair 2, &lt;Alex&gt;/);
+  assert.match(result,/data-action="reception-chair" data-id="second" data-value="20"/);
+  assert.doesNotMatch(result,/data-action="reception-chair" data-id="t" data-value="2"/);
+  const readOnly=renderSeating(state,'reception','',{readOnly:true});
+  assert.match(readOnly,/Details &amp; roster/);
+  assert.doesNotMatch(readOnly,/draggable|data-action="reception-|data-action="seating-add"/);
+  const empty=renderSeating({...state,seating_units:[]},'reception','');
+  assert.match(empty,/No reception tables yet/);
+  assert.doesNotMatch(empty,/draggable|data-action="reception-/);
+});
+
+test('exact assignment moves a single guest and validates the revision, occupancy and capacity',()=>{
+  const state=structuredClone(data);
+  const selection={guestId:'b',revision:4};
+  const assign=(seat)=>receptionAssignment(seatingPlan(state,'reception'),selection,'t',seat).command;
+  assert.deepEqual(assign(4),{
+    action:'assign',household_id:'h',guest_id:'b',split:true,unit_id:'t',seat:4,number_guest_id:'b'
+  });
+  assert.throws(()=>assign(2),/occupied/);
+  assert.throws(()=>assign(5),/within the table/);
+  assert.throws(()=>assign(1.5),/within the table/);
+  state.seating_units[0].capacity=2;
+  state.seating_placements.push({guest_id:'other',unit_id:'t',event:'reception',seat:null});
+  assert.throws(()=>assign(1),/table is full/);
+  const board=renderSeating(state,'reception','');
+  assert.match(board,/2 \/ 2 assigned · Full · 1 any seat/);
+  assert.doesNotMatch(board,/data-action="reception-chair"/);
+  state.seating_revisions.reception++;
+  assert.throws(()=>assign(1),/plan changed/);
+  state.seating_revisions.reception--;
+  state.seating_placements.push({guest_id:'b',unit_id:'t',event:'reception',seat:null});
+  assert.throws(()=>assign(1),/no longer unassigned/);
 });

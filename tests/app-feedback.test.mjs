@@ -13,7 +13,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   t.after(()=>{for(const [name,descriptor]of previous){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}});
   const elements=new Map(),listeners=new Map(),windowListeners=new Map(),intervals=[];
   class Element {
-    constructor(id){this.id=id;this.textContent='';this.open=false;this.isConnected=true;this.disabled=false;this.value='';this.style={setProperty(){},removeProperty(){}};this.listeners=new Map();}
+    constructor(id){this.id=id;this.textContent='';this.open=false;this.isConnected=true;this.disabled=false;this.value='';this.dataset={};this.style={setProperty(){},removeProperty(){}};this.classList={toggle(){},add(){},remove(){}};this.listeners=new Map();}
     set innerHTML(html){
       this.html=html;
       for(const match of html.matchAll(/(?:^|\s)id="([^"]+)"/g))elements.set(match[1],new Element(match[1]));
@@ -24,6 +24,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
     get innerHTML(){return this.html||'';}
     replaceChildren(){this.innerHTML='';}
     querySelector(){return new Element('button');}
+    querySelectorAll(){return [];}
     showModal(){this.open=true;}
     close(){this.open=false;this.listeners.get('close')?.();}
     append(){}reset(){}scrollIntoView(){}focus(){}select(){}setSelectionRange(){}
@@ -40,9 +41,13 @@ test('feedback flows render and save through the app; Forecast survives polling 
     fetch:async()=>{throw new Error('Unexpected real network request in app fixture');}
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
-  let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline;
-  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[];
+  let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline, rejectSeat;
+  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[];
   globalThis.fetch=async(url,options)=>{
+    if (String(url).endsWith('/rpc/change_seating')) {
+      seatingRequests.push(JSON.parse(options.body));
+      if (rejectSeat) return Response.json({message:'The seating plan changed. Refresh and reopen it before saving.'},{status:400});
+    }
     if (sharedSnapshot && String(url).endsWith('/rpc/feature_management')) {
       return Response.json({owner:false,members:[{user_id:'third-member',display_name:'Third member',grants:{moodboard:'view'}}]});
     }
@@ -130,6 +135,32 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('unassigned-guest-results').innerHTML,/Sam Rivera/);
   assert.doesNotMatch(el('unassigned-guest-results').innerHTML,/Alex Rivera/);
   assert.equal(el('f-seating-search'),searchField);
+  await t.test('exact-chair save preserves search and other event placements',async()=>{
+    await click('reception-guest','sam');
+    await click('reception-chair','head','1');
+    assert.match(el('reception-status').textContent,/occupied/);
+    assert.equal(seatingRequests.length,0);
+    rejectSeat=true;
+    await click('reception-guest','sam');
+    await click('reception-chair','head','2');
+    assert.match(el('reception-status').textContent,/Could not assign.*plan changed.*Refresh/);
+    assert.match(el('main').innerHTML,/id="reception-guest-sam"/);
+    await click('refresh');
+    assert.match(el('main').innerHTML,/id="reception-guest-sam"/);
+    rejectSeat=false;
+    await click('reception-guest','sam');
+    await click('reception-chair','head','2');
+    assert.match(el('reception-status').textContent,/Sam Rivera assigned to Head table, chair 2/);
+    assert.match(el('main').innerHTML,/No unassigned guests match your search/);
+    assert.match(el('main').innerHTML,/id="f-seating-search"[^>]*value="sAm"/);
+    for (const {plan,expected,command,request_id} of seatingRequests) {
+      assert.equal(plan,'reception');
+      assert.equal(expected,0);
+      assert.match(request_id,/^[\da-f-]{36}$/);
+      assert.deepEqual(command,{action:'assign',household_id:'rivera',guest_id:'sam',split:true,unit_id:'head',seat:2,number_guest_id:'sam'});
+    }
+    assert.notEqual(seatingRequests[0].request_id,seatingRequests[1].request_id);
+  });
   await click('seating-event','ceremony');
   assert.match(el('main').innerHTML,/id="f-seating-search"[^>]*value="sAm"/);
   listeners.get('input')({target:{id:searchField.id,value:''}});

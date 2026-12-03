@@ -6,7 +6,8 @@ import {scopedSaveRequirements,canRetryScopedSave,pendingWeddingId,canRunPlanner
 
 test('cross-feature buttons and dispatched actions use the same grants',()=>{
   const cases=[
-    [canAssignGuests,['guest-seating','seating-person','seating-chair'],{guests:'view',seating:'edit'}],
+    [canAssignGuests,['guest-seating','seating-person','seating-chair','reception-guest','reception-chair',
+      'reception-choose-chair','reception-cancel'],{guests:'view',seating:'edit'}],
     [canChooseGuestMeals,['menu-meal'],{guests:'view',menu:'edit'}],
     [canLinkCateringExpense,['menu-link'],{menu:'edit',budget:'edit'}],
     [canSelectQuote,['prefer','clear-preferred','book-quote'],{vendors:'edit',budget:'edit'}],
@@ -56,6 +57,20 @@ test('queued cross-feature saves keep the grants they used when submitted',()=>{
   snapshot.permissions.seating='view';
   snapshot.seating_placements=[];
   assert.equal(canRetryScopedSave(pending,snapshot),false);
+});
+
+test('an exact chair save and retry require Seating Edit and Guest list View',()=>{
+  const snapshot={wedding:{id:'w'},permissions:{seating:'edit',guests:'view'}};
+  const path='rpc/change_seating';
+  const body={w:'w',plan:'reception',expected:4,request_id:'request',command:{
+    action:'assign',household_id:'h',guest_id:'g',split:true,unit_id:'t',seat:2,number_guest_id:'g'
+  }};
+  const requiredGrants=scopedSaveRequirements(path,body,snapshot);
+  assert.deepEqual(requiredGrants,{seating:'edit',guests:'view'});
+  const pending={path,requiredGrants,options:{body}};
+  assert.equal(canRetryScopedSave(pending,snapshot),true);
+  assert.equal(canRetryScopedSave(pending,{...snapshot,permissions:{seating:'edit',guests:'none'}}),false);
+  assert.equal(canRetryScopedSave(pending,{...snapshot,permissions:{seating:'view',guests:'view'}}),false);
 });
 
 test('Archive retries use current entry capability and retain the original grants if the token is consumed',()=>{

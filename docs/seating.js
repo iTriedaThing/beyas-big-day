@@ -18,6 +18,23 @@ export function seatingPlan(data, event) {
   return {event,units,guests,households,byGuest,byUnit,revision:data.seating_revisions[event] || 0};
 }
 
+export function receptionAssignment(plan, selection, unitId, seat) {
+  if (plan.event !== 'reception' || plan.revision !== selection.revision) {
+    throw new Error('The reception plan changed. Refresh and select the guest again.');
+  }
+  const guest = plan.guests.find(g => g.id === selection.guestId);
+  if (!guest || plan.byGuest.has(guest.id)) throw new Error('This guest is no longer unassigned.');
+  const unit = plan.units.find(u => u.id === unitId);
+  if (!unit || !Number.isInteger(seat) || seat < 1 || seat > unit.capacity) {
+    throw new Error('Choose a numbered chair within the table’s capacity.');
+  }
+  const placements = plan.byUnit.get(unit.id);
+  if (placements.some(p => p.seat === seat)) throw new Error('That chair is occupied. Choose another chair.');
+  if (placements.length >= unit.capacity) throw new Error('That table is full. Choose another table.');
+  return {guest,unit,command:{action:'assign',household_id:guest.invitation_id,guest_id:guest.id,split:true,
+    unit_id:unit.id,seat,number_guest_id:guest.id}};
+}
+
 // Number clockwise from the top at round tables, along the perimeter on straight tables,
 // and from left to right across the aisle for ceremony rows.
 function seatPoint(shape, index, count) {
@@ -41,19 +58,57 @@ function seatPoint(shape, index, count) {
   return [left,top+height-(distance-width)];
 }
 
-function diagram(unit, placements, detail, interactive=detail) {
+const surfaces = {round:'<circle cx="150" cy="106" r="60"/>',rectangle:'<rect x="57" y="74" width="186" height="64" rx="8"/>',square:'<rect x="97" y="53" width="106" height="106" rx="8"/>',row:'<path d="M14 87h120m32 0h120" class="pew"/>'};
+
+function diagram(unit, placements, detail, interactive=detail, showChairs=true) {
   const row = unit.shape === 'row';
-  const surface = {round:'<circle cx="150" cy="106" r="60"/>',rectangle:'<rect x="57" y="74" width="186" height="64" rx="8"/>',square:'<rect x="97" y="53" width="106" height="106" rx="8"/>',row:'<path d="M14 87h120m32 0h120" class="pew"/>'};
   const numbered = new Set(placements.map(p=>p.seat).filter(Boolean));
   // Dense layouts use a shape overview and an exact capacity/numbered roster below.
-  const showSeats = unit.capacity <= (row ? 20 : 32);
+  const showSeats = showChairs && unit.capacity <= (row ? 20 : 32);
   const seats = showSeats ? Array.from({length:unit.capacity},(_,i)=>{
     const [x,y] = seatPoint(unit.shape,i,unit.capacity);
     const radius = row ? Math.min(10,100/unit.capacity) : Math.min(12,150/unit.capacity);
     const chair = `<g class="chair ${numbered.has(i+1)?'assigned':''}"><circle cx="${x}" cy="${y}" r="${radius}"/>${detail?`<text x="${x}" y="${y}" font-size="${radius*1.14}">${i+1}</text>`:''}</g>`;
     return interactive ? `<a href="#unit-title" data-action="seating-chair" data-id="${i+1}" aria-label="Seat ${i+1}, ${numbered.has(i+1)?'assigned':'available'}">${chair}</a>` : chair;
   }).join('') : '';
-  return `<svg class="seating-diagram" viewBox="0 ${row?48:0} 300 ${row?52:212}" ${interactive&&showSeats?'role="group" aria-label="Choose a numbered seat"':'aria-hidden="true"'}><g class="surface">${surface[unit.shape]}</g>${seats}</svg>`;
+  return `<svg class="seating-diagram" viewBox="0 ${row?48:0} 300 ${row?52:212}" ${interactive&&showSeats?'role="group" aria-label="Choose a numbered seat"':'aria-hidden="true"'}><g class="surface">${surfaces[unit.shape]}</g>${seats}</svg>`;
+}
+
+function receptionTable(plan, unit, people, {canSeeGuests,canAssign}) {
+  const placements = plan.byUnit.get(unit.id);
+  const full = placements.length >= unit.capacity;
+  const compact = unit.capacity <= 12;
+  const numbered = new Map(placements.filter(p=>p.seat!==null).map(p=>[p.seat,p]));
+  const chairs = canSeeGuests && unit.capacity <= 32 ? Array.from({length:unit.capacity},(_,index)=>{
+    const seat = index+1;
+    const occupant = numbered.get(seat), guest = people.get(occupant?.guest_id);
+    const state = occupant?'occupied':full?'full':'available';
+    const label = esc(`${unit.label}, chair ${seat}, ${guest?guestLabel(guest):state==='full'?'table full':state}`);
+    const attributes = `class="reception-chair ${state}" title="${label}"`;
+    const action = canAssign && state==='available'
+      ? `data-action="reception-chair" data-id="${esc(unit.id)}" data-value="${seat}" id="reception-chair-${esc(unit.id)}-${seat}" aria-label="${label}"` : '';
+    if (!compact) return action
+      ? `<button type="button" ${attributes} ${action}>${seat}</button>`
+      : `<span ${attributes}>${seat}<span class="visually-hidden">, ${label}</span></span>`;
+    const [x,y] = seatPoint(unit.shape,index,unit.capacity);
+    const chair = `<circle cx="${x}" cy="${y}" r="17"/><text x="${x}" y="${y}">${seat}</text>`;
+    return action ? `<a href="#reception-status" ${attributes} ${action}><title>${label}</title>${chair}</a>`
+      : `<g ${attributes}><title>${label}</title>${chair}</g>`;
+  }).join('') : '';
+  const shape = shapes.find(([key])=>key===unit.shape)[1];
+  const any = placements.filter(p=>p.seat===null).length;
+  const preview = canSeeGuests ? placements.filter(p=>people.has(p.guest_id)).slice(0,3).map(p=>
+    `<li>${p.seat?'Chair '+p.seat:'Any seat'} · ${esc(guestLabel(people.get(p.guest_id)))}</li>`).join('') : '';
+  const unitLabel = esc(unit.label);
+  return `<article class="reception-table" aria-labelledby="reception-table-${esc(unit.id)}">
+    <div class="reception-table-heading"><h4 id="reception-table-${esc(unit.id)}">${unitLabel}</h4><p>${shape} · ${placements.length} / ${unit.capacity} assigned${full?' · Full':''}${canSeeGuests && any?` · ${any} any seat`:''}</p></div>
+    <svg class="seating-diagram ${compact&&chairs?'':'reception-shape'}" viewBox="0 0 300 212" ${compact&&chairs?`role="group" aria-label="${unitLabel} numbered chairs"`:'aria-hidden="true"'}><g class="surface">${surfaces[unit.shape]}</g>${compact?chairs:''}</svg>
+    ${!compact&&chairs?`<div class="reception-chair-grid" role="group" aria-label="${unitLabel} numbered chairs">${chairs}</div>`:''}
+    ${canAssign&&!full&&unit.capacity>32?'<p class="reception-number-hint">Select a guest and choose a chair by number.</p>':''}
+    ${preview?`<ul class="reception-roster-preview">${preview}</ul>`:''}
+    <button type="button" class="text-button" id="reception-details-${esc(unit.id)}" data-action="seating-open" data-id="${esc(unit.id)}" aria-label="${unitLabel} details`+
+    `${canSeeGuests?' and roster':''}">${canSeeGuests?'Details &amp; roster':'Table details'}</button>
+  </article>`;
 }
 
 function detailPanel(plan, unit, {readOnly,canDelete,canSeeGuests,canAssign}) {
@@ -64,13 +119,13 @@ function detailPanel(plan, unit, {readOnly,canDelete,canSeeGuests,canAssign}) {
   return `<section class="panel seating-detail" aria-labelledby="unit-title">
     ${button('seating-overview','← Full plan','','text-button')}
     <div class="section-head"><div><h2 id="unit-title" tabindex="-1">${esc(unit.label)}</h2><p>${placements.length} assigned · ${unit.capacity-placements.length} open${unit.reserved?' · Reserved row':''}</p></div><div class="actions">${readOnly?'':button('seating-edit','Edit '+kind,unit.id)}${canDelete?button('seating-delete','Remove '+kind,unit.id):''}</div></div>
-    <div class="seating-closeup"><div class="seating-drawing">${diagram(unit,placements,true,canAssign)}</div>${canSeeGuests?`<div><h3>Guest list</h3>${roster.length?`<ul class="seat-roster">${roster.map(p=>{
+    <div class="seating-closeup"><div class="seating-drawing">${diagram(unit,placements,true,canAssign,canSeeGuests)}</div>${canSeeGuests?`<div><h3>Guest list</h3>${roster.length?`<ul class="seat-roster">${roster.map(p=>{
       const guest=people.get(p.guest_id);
       return `<li><div><strong>${esc(guestLabel(guest))}</strong><small>${esc(plan.households.get(guest.invitation_id).household_name)} · ${p.seat?'Seat '+p.seat:'Any seat'}</small></div><div class="actions">${canAssign?button('seating-number','Seat number',guest.id)+button('seating-person','Move or remove',guest.id):''}</div></li>`;
     }).join('')}</ul>`:'<p>No guests assigned yet.</p>'}${canAssign?button('seating-assign','Assign household',unit.id):''}</div>`:'<p>Guest list access is required to see names.</p>'}</div></section>`;
 }
 
-export function renderUnassignedGuests(plan, guests, members, search, canAssign) {
+export function renderUnassignedGuests(plan, guests, members, search, canAssign, selectedGuest='') {
   if (!guests.length) return '<p>No guests awaiting placement.</p>';
   const query = search.trim().toLowerCase();
   const sides = new Map(attributionOptions(members));
@@ -80,7 +135,14 @@ export function renderUnassignedGuests(plan, guests, members, search, canAssign)
     sides.get(guest.invited_by) || sides.get('')
   ].some(value => value.toLowerCase().includes(query))) : guests;
   if (!matches.length) return '<p>No unassigned guests match your search.</p>';
-  return `<ul class="seat-roster">${matches.map(g=>`<li><div><strong>${esc(guestLabel(g))}</strong><small>${esc(plan.households.get(g.invitation_id).household_name)} · ${g.rsvp==='yes'?'Attending':'Awaiting reply'}</small></div>${canAssign&&plan.units.length?button('seating-person','Assign',g.id):''}</li>`).join('')}</ul>`;
+  return `<ul class="seat-roster">${matches.map(g=>{
+    const name = esc(guestLabel(g)), household = esc(plan.households.get(g.invitation_id).household_name);
+    const reply = g.rsvp==='yes'?'Attending':'Awaiting reply';
+    if (plan.event==='reception' && canAssign && plan.units.length) {
+      return `<li><button type="button" class="reception-guest" id="reception-guest-${esc(g.id)}" data-action="reception-guest" data-id="${esc(g.id)}" draggable="true" aria-pressed="${selectedGuest===g.id}"><strong>${name}</strong><small>${household} · ${reply}</small></button></li>`;
+    }
+    return `<li><div><strong>${name}</strong><small>${household} · ${reply}</small></div>${canAssign&&plan.units.length?button('seating-person','Assign',g.id):''}</li>`;
+  }).join('')}</ul>`;
 }
 
 export function unassignedGuests(plan) {
@@ -88,24 +150,46 @@ export function unassignedGuests(plan) {
 }
 
 export function renderSeating(data, event, selectedId,
-  {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests,search=''}={}) {
+  {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests,search='',selectedGuest=''}={}) {
   if (!data.seating_ready) return '<section class="panel"><h2>Seating chart</h2><p>Shared seating will be available once the seating database update is applied.</p></section>';
   const plan = seatingPlan(data,event), ceremony = event === 'ceremony';
   const selected = plan.units.find(u=>u.id===selectedId);
-  const controls = `<section class="page-heading"><div><h2>Seating chart</h2><p>${ceremony?'Reserve the family rows, assign every seat, or leave the ceremony open.':'Arrange your tables and keep each household together.'}</p></div><div class="actions" role="group" aria-label="Seating plan">${['reception','ceremony'].map(key=>`<button type="button" class="secondary" data-action="seating-event" data-id="${key}" aria-pressed="${event===key}">${key==='reception'?'Reception':'Ceremony'}</button>`).join('')}</div></section>`;
+  const controls = `<section class="page-heading"><div><h2>Seating chart</h2><p>${ceremony?'Reserve the family rows, assign every seat, or leave the ceremony open.':'Arrange tables and assign reception guests.'}</p></div><div class="actions" role="group" aria-label="Seating plan">${['reception','ceremony'].map(key=>`<button type="button" class="secondary" data-action="seating-event" data-id="${key}" aria-pressed="${event===key}">${key==='reception'?'Reception':'Ceremony'}</button>`).join('')}</div></section>`;
   if (selected) return controls+detailPanel(plan,selected,{readOnly,canDelete,canSeeGuests,canAssign});
   const unassigned = unassignedGuests(plan);
   const assigned = plan.units.reduce((n,u)=>n+plan.byUnit.get(u.id).length,0);
   const open = plan.units.reduce((n,u)=>n+u.capacity,0)-assigned;
-  const title = ceremony?'Ceremony rows':'Reception tables';
+  const summary = `${assigned} assigned · ${open} open seats${canSeeGuests?` · ${unassigned.length} unassigned guests`:''}`;
+  const sidebar = canSeeGuests?`<section class="panel ${ceremony?'':'reception-sidebar'}" aria-labelledby="unassigned-title"><h3 id="unassigned-title">Unassigned guests</h3>
+    ${input('seating-search','Search unassigned guests',search,'search','placeholder="Search by household, guest name, or side of the aisle"')}
+    <div id="unassigned-guest-results" aria-live="polite" ${ceremony?'':'tabindex="0" role="region" aria-label="Unassigned guest results"'}>${renderUnassignedGuests(plan,unassigned,data.members||[],search,canAssign,selectedGuest)}</div>
+  </section>`:'';
+  if (!ceremony) {
+    const people = new Map(plan.guests.map(g=>[g.id,g]));
+    const interactive = canAssign && plan.units.length > 0;
+    const guide = open===0 ? 'The reception tables are full.'
+      : unassigned.length ? 'Drag a guest to an open chair, or select a guest to choose a chair by number.' : '';
+    return controls+`<div id="reception-workspace" class="reception-workspace">
+      ${interactive?`<div class="reception-placement-bar">
+        <p id="reception-status" role="status" data-guide="${guide}">${guide}</p>
+        <div id="reception-placement-actions" class="actions" hidden>
+          <button type="button" class="secondary" id="reception-choose-chair" data-action="reception-choose-chair">Choose chair by number</button>
+          ${button('reception-cancel','Cancel selection','','text-button')}
+        </div>
+      </div>`:''}
+      ${sidebar}
+      <section class="panel reception-tables" aria-labelledby="reception-tables-title">
+        <div class="section-head"><div><h3 id="reception-tables-title">Reception tables</h3><p>${summary}</p></div>${readOnly?'':button('seating-add','+ Add tables','','')}</div>
+        ${plan.units.length?`${select('seating-unit','Go to a table',[['','Choose…'],...plan.units.map(u=>[u.id,u.label])])}
+          <div id="reception-table-scroll" class="reception-table-scroll" tabindex="0" role="region" aria-label="Reception table board"><div class="reception-tables-grid">${plan.units.map(unit=>receptionTable(plan,unit,people,{canSeeGuests,canAssign})).join('')}</div></div>`
+          :`<p>No reception tables yet.${readOnly?'':' Add a table to start seating guests.'}</p>`}
+      </section>
+    </div>`;
+  }
   const board = plan.units.map(u=>{
     const assigned=plan.byUnit.get(u.id);
-    return `<button type="button" class="seating-unit" data-action="seating-open" data-id="${esc(u.id)}">${diagram(u,assigned,false)}<strong>${esc(u.label)}</strong><small>${u.reserved?'Reserved · ':''}${assigned.length} / ${u.capacity} assigned</small></button>`;
+    return `<button type="button" class="seating-unit" data-action="seating-open" data-id="${esc(u.id)}">${diagram(u,assigned,false,false,canSeeGuests)}<strong>${esc(u.label)}</strong><small>${u.reserved?'Reserved · ':''}${assigned.length} / ${u.capacity} assigned</small></button>`;
   }).join('');
-  return controls+`<section class="panel"><div class="section-head"><div><h3>${title}</h3><p>${assigned} assigned · ${open} open seats${canSeeGuests?` · ${unassigned.length} unassigned guests`:''}</p></div>${readOnly?'':button('seating-add',ceremony?'+ Add rows':'+ Add tables','','')}</div>
-    ${plan.units.length?`${select('seating-unit','Go to a '+(ceremony?'row':'table'),[['','Choose…'],...plan.units.map(u=>[u.id,u.label])])}<div class="seating-board ${ceremony?'ceremony-board':''}">${ceremony?'<p class="altar">Altar</p>':''}${board}</div>`:`<p>${ceremony?'No reserved seating yet. Add rows if you want a ceremony plan.':'Add your first tables, then select one to name it or seat guests.'}</p>`}</section>
-    ${canSeeGuests?`<section class="panel"><h3>Unassigned guests</h3>
-      ${input('seating-search','Search unassigned guests',search,'search','placeholder="Search by household, guest name, or side of the aisle"')}
-      <div id="unassigned-guest-results" aria-live="polite">${renderUnassignedGuests(plan,unassigned,data.members||[],search,canAssign)}</div>
-    </section>`:''}`;
+  return controls+`<section class="panel"><div class="section-head"><div><h3>Ceremony rows</h3><p>${summary}</p></div>${readOnly?'':button('seating-add','+ Add rows','','')}</div>
+    ${plan.units.length?`${select('seating-unit','Go to a row',[['','Choose…'],...plan.units.map(u=>[u.id,u.label])])}<div class="seating-board ceremony-board"><p class="altar">Altar</p>${board}</div>`:'<p>No reserved seating yet. Add rows if you want a ceremony plan.</p>'}</section>`+sidebar;
 }
