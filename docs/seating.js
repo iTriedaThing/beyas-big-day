@@ -164,9 +164,11 @@ export function renderSeating(data, event, selectedId,
   const open = plan.units.reduce((n,u)=>n+u.capacity,0)-assigned;
   const summary = `${assigned} assigned · ${open} open seats${canSeeGuests?` · ${unassigned.length} unassigned guests`:''}`;
   const sidebar = canSeeGuests?`<section class="panel ${ceremony?'':'reception-sidebar'}" aria-labelledby="unassigned-title"><h3 id="unassigned-title">Unassigned guests</h3>
-    <div class="guest-filters seating-filters" role="group" aria-label="Filter unassigned guests">
-      <div>${input('seating-search','Search unassigned guests',search,'search','placeholder="Search by household, guest name, or side of the aisle"')}</div>
-      ${renderGuestFilters('seating',filters,false)}
+    <div class="seating-filters" role="group" aria-label="Filter unassigned guests">
+      <div class="guest-filters seating-filter-fields">
+        <div>${input('seating-search','Search unassigned guests',search,'search','placeholder="Name, household, or side"')}</div>
+        ${renderGuestFilters('seating',filters,false)}
+      </div>
       ${renderClearGuestFilters('seating',filters)}
     </div>
     <div id="unassigned-guest-results" aria-live="polite" ${ceremony?'':'tabindex="0" role="region" aria-label="Unassigned guest results"'}>${renderUnassignedGuests(plan,unassigned,data.members||[],{search,canAssign,selectedGuest,filters})}</div>
