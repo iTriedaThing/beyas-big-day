@@ -91,6 +91,10 @@ Open **Relationship** or **Reply** in the **Guest list** or **Unassigned guests*
 
 Named assignments require Seating Edit and Guest list View. Members with Seating View can review the plan. Without Guest list View, they see aggregate occupancy.
 
+After the [shared reception floor plan migration](supabase/migrations/20261203042342_shared_reception_floor_plan.sql), switch between **Grid** and **Floor plan** in Reception. Drag **Move table** to reposition a table, or activate that button and enter a position measured from the top-left of the room. Use the zoom controls, drag the floor background, or use the arrow keys with the room focused. **Fit room** shows the whole layout.
+
+Members with Seating View share the same table positions across devices. Seating Edit allows table movement. Grid and Floor plan use the same numbered chairs, guest filters, and roster. Switching views keeps your zoom and pan. If a partner saves a newer layout while you are moving a table, refresh the plan and try the move again.
+
 The ceremony can stay empty, include only reserved family rows, or cover the full guest list. Each row has its own capacity and can have a name and reserved designation. Each event has separate assignments. Declining or archiving a guest releases their places. Removing a row or table releases its occupants and keeps their invitations. The reception assignment also supplies the guest-list table filter and the caterer’s table label.
 
 The [seating migration](supabase/migrations/20261123234251_visual_seating.sql) converts active guests’ existing caterer labels into named circular reception tables, initially sized to the number already assigned. Review shape and actual venue capacity after rollout. Each seating command checks membership and plan revision. A failed move preserves the prior assignments, and retrying a confirmed request cannot duplicate a batch. Supabase recorded the approved migration as version `20261123234251` on November 23, 2026. Both partner roles can load the seating snapshot, and the published seating assets match PR #12. The wedding had no existing table assignments to import.

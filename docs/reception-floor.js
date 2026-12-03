@@ -1,0 +1,155 @@
+// Room coordinates are whole logical units. Zoom and scroll offsets are local to a view.
+const gap = 28;
+const tableWidth = 256;
+const tableHeight = 340;
+const columns = 5;
+const coordinateLimit = 1_000_000;
+const maximumZoom = 2;
+const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
+
+export function validFloorPosition(point) {
+  return !!point && [point.x,point.y].every(value=>Number.isInteger(value) && value>=0 && value<=coordinateLimit);
+}
+
+export function receptionFloor(units, saved) {
+  const positions = new Map(units.filter(unit=>Object.hasOwn(saved,unit.id) && validFloorPosition(saved[unit.id]))
+    .map(unit=>[unit.id,saved[unit.id]]));
+  const placed = [...positions.values()];
+  let slot = 0;
+  for (const unit of units) {
+    if (positions.has(unit.id)) continue;
+    let point;
+    do {
+      point={x:gap+(slot%columns)*(tableWidth+gap),y:gap+Math.floor(slot/columns)*(tableHeight+gap)};
+      slot++;
+    } while (placed.some(other=>Math.abs(other.x-point.x)<tableWidth && Math.abs(other.y-point.y)<tableHeight));
+    positions.set(unit.id,point);
+  }
+  let right = columns*(tableWidth+gap), bottom = 760;
+  for (const {x,y} of positions.values()) {
+    right=Math.max(right,x+tableWidth);
+    bottom=Math.max(bottom,y+tableHeight);
+  }
+  return {positions,width:right+gap,height:bottom+gap,tableWidth,tableHeight};
+}
+
+export function moveFloorPosition(origin,dx,dy,zoom,room) {
+  return {
+    x:clamp(Math.round(origin.x+dx/zoom),0,Math.min(coordinateLimit,room.width-tableWidth)),
+    y:clamp(Math.round(origin.y+dy/zoom),0,Math.min(coordinateLimit,room.height-tableHeight))
+  };
+}
+
+export function zoomFloorCamera(camera,zoom,width,height,room) {
+  const centerX=width/2, centerY=height/2;
+  return {zoom,
+    x:clamp((camera.x+centerX)*zoom/camera.zoom-centerX,0,Math.max(0,room.width*zoom-width)),
+    y:clamp((camera.y+centerY)*zoom/camera.zoom-centerY,0,Math.max(0,room.height*zoom-height))
+  };
+}
+
+export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove}) {
+  const spacer=viewport.firstElementChild, surface=spacer.firstElementChild;
+  const room={width:Number(surface.dataset.width),height:Number(surface.dataset.height)};
+  const revision=Number(surface.dataset.revision), zoomLabel=viewport.parentElement.querySelector('output');
+  const fit=()=>Math.min(1,viewport.clientWidth/room.width,viewport.clientHeight/room.height);
+  const setTablePosition=(table,point)=>{
+    table.style.left=point.x+'px';
+    table.style.top=point.y+'px';
+  };
+  let zoom, gesture, blockClick=false;
+  function showCamera(camera) {
+    zoom=camera.zoom;
+    spacer.style.width=Math.ceil(room.width*zoom)+'px';
+    spacer.style.height=Math.ceil(room.height*zoom)+'px';
+    surface.style.transform=`scale(${zoom})`;
+    surface.style.setProperty('--floor-zoom',zoom);
+    viewport.scrollLeft=camera.x;
+    viewport.scrollTop=camera.y;
+    zoomLabel.value=Math.round(zoom*100)+'%';
+  }
+  const camera=()=>({zoom,x:viewport.scrollLeft,y:viewport.scrollTop});
+  surface.style.width=room.width+'px';
+  surface.style.height=room.height+'px';
+  surface.style.setProperty('--floor-table-width',tableWidth+'px');
+  surface.style.setProperty('--floor-table-height',tableHeight+'px');
+  for (const table of surface.children) {
+    setTablePosition(table,{x:Number(table.dataset.floorX),y:Number(table.dataset.floorY)});
+  }
+  showCamera(previous || {zoom:Math.max(fit(),Math.min(1,viewport.clientWidth/770)),x:0,y:0});
+
+  viewport.addEventListener('pointerdown',event=>{
+    if (!event.isPrimary || event.button!==0) return;
+    blockClick=false;
+    const handle=event.target.closest('[data-action="reception-floor-move"]');
+    const table=event.target.closest('[data-floor-table]');
+    if (handle) {
+      if (!canStartMove()) { event.preventDefault(); return; }
+      handle.focus({preventScroll:true});
+    } else if (table || event.pointerType==='touch' || !surface.contains(event.target)
+      || (viewport.scrollWidth<=viewport.clientWidth && viewport.scrollHeight<=viewport.clientHeight)) return;
+    const source=handle || viewport;
+    source.setPointerCapture(event.pointerId);
+    gesture={source,pointerId:event.pointerId,table,x:event.clientX,y:event.clientY,view:camera(),
+      origin:table?{x:Number(table.dataset.floorX),y:Number(table.dataset.floorY)}:null};
+    event.preventDefault();
+  });
+  viewport.addEventListener('pointermove',event=>{
+    if (gesture?.pointerId!==event.pointerId) return;
+    const dx=event.clientX-gesture.x, dy=event.clientY-gesture.y;
+    if (!gesture.moved && Math.hypot(dx,dy)<4) return;
+    gesture.moved=true;
+    if (gesture.table) {
+      gesture.point=moveFloorPosition(gesture.origin,
+        dx+viewport.scrollLeft-gesture.view.x,dy+viewport.scrollTop-gesture.view.y,zoom,room);
+      gesture.table.classList.add('moving');
+      setTablePosition(gesture.table,gesture.point);
+    } else {
+      viewport.classList.add('panning');
+      viewport.scrollLeft=gesture.view.x-dx;
+      viewport.scrollTop=gesture.view.y-dy;
+    }
+  });
+  function finish(event) {
+    if (gesture?.pointerId!==event.pointerId) return;
+    const {table,point,origin,moved}=gesture;
+    gesture=null;
+    viewport.classList.remove('panning');
+    if (!table) return;
+    table.classList.remove('moving');
+    blockClick=!!moved;
+    if (!moved) return;
+    if (event.type!=='pointerup' || (point.x===origin.x && point.y===origin.y)) {
+      setTablePosition(table,origin);
+      return;
+    }
+    saveMove(table.dataset.floorTable,point,revision).catch(()=>{
+      if (table.isConnected) setTablePosition(table,origin);
+    });
+  }
+  for (const event of ['pointerup','pointercancel','lostpointercapture']) viewport.addEventListener(event,finish);
+  viewport.addEventListener('keydown',event=>{
+    if (event.key!=='Escape' || !gesture) return;
+    const {source,pointerId}=gesture;
+    finish({type:'pointercancel',pointerId});
+    if (source.hasPointerCapture(pointerId)) source.releasePointerCapture(pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  viewport.addEventListener('click',event=>{
+    if (!blockClick || !event.target.closest('[data-action="reception-floor-move"]') || event.detail===0) return;
+    blockClick=false;
+    event.preventDefault();
+    event.stopPropagation();
+  },true);
+
+  return {camera,zoom(action) {
+    if (gesture) return;
+    const fitted=fit();
+    if (action==='fit') showCamera({zoom:fitted,x:0,y:0});
+    else {
+      const next=clamp(action==='in'?zoom*1.25:zoom/1.25,fitted,maximumZoom);
+      showCamera(zoomFloorCamera(camera(),next,viewport.clientWidth,viewport.clientHeight,room));
+    }
+  }};
+}

@@ -73,6 +73,21 @@ test('an exact chair save and retry require Seating Edit and Guest list View',()
   assert.equal(canRetryScopedSave(pending,{...snapshot,permissions:{seating:'view',guests:'view'}}),false);
 });
 
+test('moving a table is independent of Guest list access and requires Seating Edit',()=>{
+  const snapshot={wedding:{id:'w'},shared:true,permissions:{seating:'edit'}};
+  const path='rpc/change_reception_layout', body={w:'w'};
+  const requiredGrants=scopedSaveRequirements(path,body,snapshot);
+  const pending={path,requiredGrants,options:{body}};
+  assert.deepEqual(requiredGrants,{seating:'edit'});
+  assert.equal(canRunPlannerAction(snapshot,'reception-floor-move'),true);
+  assert.equal(canRetryScopedSave(pending,snapshot),true);
+  const viewer={...snapshot,permissions:{seating:'view'}};
+  assert.equal(canRunPlannerAction(viewer,'reception-floor-view'),true);
+  assert.equal(canRunPlannerAction(viewer,'reception-floor-zoom'),true);
+  assert.equal(canRunPlannerAction(viewer,'reception-floor-move'),false);
+  assert.equal(canRetryScopedSave(pending,viewer),false);
+});
+
 test('Archive retries use current entry capability and retain the original grants if the token is consumed',()=>{
   const path='rpc/manage_archive';
   const body={w:'w',action:'purge',entry_token:'token',

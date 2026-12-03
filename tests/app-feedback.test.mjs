@@ -33,7 +33,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   const el=id=>{if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);};
   const storage=new Map(), rootClasses=new Set(), scrollRestores=[];
   Object.assign(globalThis,{
-    document:{hidden:false,body:{style:el('body').style,classList:{toggle(){}}},documentElement:{classList:{add:name=>rootClasses.add(name),remove:name=>rootClasses.delete(name)}},querySelector:s=>s.startsWith('#')?el(s.slice(1)):null,querySelectorAll:()=>[],addEventListener:(name,handler)=>listeners.set(name,handler)},
+    document:{hidden:false,body:{style:el('body').style,classList:{toggle(){}}},documentElement:{classList:{add:name=>rootClasses.add(name),remove:name=>rootClasses.delete(name)}},querySelector:s=>s.startsWith('#')&&s!=='#reception-floor-viewport'?el(s.slice(1)):null,querySelectorAll:()=>[],addEventListener:(name,handler)=>listeners.set(name,handler)},
     window:{location:new URL('http://localhost/'),history:{replaceState(){}},scrollY:420,scrollTo:options=>scrollRestores.push(options),addEventListener:(name,handler)=>windowListeners.set(name,handler)},
     sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     FormData:class extends Map{constructor(form){super(Object.entries(form.values||{}));}},
@@ -42,8 +42,9 @@ test('feedback flows render and save through the app; Forecast survives polling 
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline, rejectSeat;
-  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[];
+  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[];
   globalThis.fetch=async(url,options)=>{
+    if (String(url).endsWith('/rpc/change_reception_layout')) layoutRequests.push(JSON.parse(options.body));
     if (String(url).endsWith('/rpc/change_seating')) {
       seatingRequests.push(JSON.parse(options.body));
       if (rejectSeat) return Response.json({message:'The seating plan changed. Refresh and reopen it before saving.'},{status:400});
@@ -132,6 +133,31 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('main').innerHTML,/<option value="forecast" selected>/);
   await click('tab-seating');assert.match(el('main').innerHTML,/<h2>Seating chart<\/h2>/);
   assert.match(el('main').innerHTML,/data-action="tab-seating"[^>]*aria-pressed="true"/);
+  await t.test('move a reception table through the position editor and recover a stale draft',async()=>{
+    await click('reception-floor-view','floor');
+    assert.match(el('main').innerHTML,/data-floor-table="head" data-floor-x="28" data-floor-y="28"/);
+    await click('reception-floor-move','head');
+    assert.match(el('fields').innerHTML,/From the left/);
+    await submit({x:'230',y:'64'});
+    assert.match(el('main').innerHTML,/data-floor-table="head" data-floor-x="230" data-floor-y="64"/);
+    const {request_id,...request}=layoutRequests[0];
+    assert.match(request_id,/^[\da-f-]{36}$/);
+    assert.deepEqual(request,{w:'10000000-0000-0000-0000-000000000001',expected:0,unit_id:'head',x:230,y:64});
+    assert.equal(seatingRequests.length,0);
+    await click('reception-floor-move','head');
+    await mockFetch('https://fixture.supabase.co/rest/v1/rpc/change_reception_layout',{method:'POST',
+      body:JSON.stringify({...request,expected:1,request_id:crypto.randomUUID(),x:490,y:70})});
+    await click('refresh');
+    await submit({x:'243',y:'64'},/floor plan changed.*Refresh/);
+    assert.equal(layoutRequests.length,1);
+    assert.match(el('main').innerHTML,/data-floor-table="head" data-floor-x="490" data-floor-y="70"/);
+    el('editor').close();
+    await click('reception-floor-view','grid');
+    assert.match(el('main').innerHTML,/class="reception-tables-grid"/);
+    await click('reception-floor-view','floor');
+    assert.match(el('main').innerHTML,/data-floor-table="head" data-floor-x="490" data-floor-y="70"/);
+    await click('reception-floor-view','grid');
+  });
   const searchField=el('f-seating-search');
   listeners.get('input')({target:{id:searchField.id,value:'sAm'}});
   assert.match(el('unassigned-guest-results').innerHTML,/Sam Rivera/);

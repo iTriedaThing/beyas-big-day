@@ -1,6 +1,7 @@
 import {escapeHTML as esc, button, input, select} from './ui.js';
 import {attributionOptions} from './features.js';
 import {guestFilterDefaults,hasGuestSelections,matchesGuestSelections,renderGuestFilters,renderClearGuestFilters} from './guest-filters.js';
+import {receptionFloor} from './reception-floor.js';
 
 export const shapes = [['round','Circular'], ['rectangle','Rectangular'], ['square','Square']];
 export const guestLabel = guest => guest.name || 'Unnamed companion';
@@ -75,7 +76,7 @@ function diagram(unit, placements, detail, interactive=detail, showChairs=true) 
   return `<svg class="seating-diagram" viewBox="0 ${row?48:0} 300 ${row?52:212}" ${interactive&&showSeats?'role="group" aria-label="Choose a numbered seat"':'aria-hidden="true"'}><g class="surface">${surfaces[unit.shape]}</g>${seats}</svg>`;
 }
 
-function receptionTable(plan, unit, people, {canSeeGuests,canAssign}) {
+function receptionTable(plan, unit, people, {canSeeGuests,canAssign,point,canMove}) {
   const placements = plan.byUnit.get(unit.id);
   const full = placements.length >= unit.capacity;
   const compact = unit.capacity <= 12;
@@ -98,18 +99,42 @@ function receptionTable(plan, unit, people, {canSeeGuests,canAssign}) {
   }).join('') : '';
   const shape = shapes.find(([key])=>key===unit.shape)[1];
   const any = placements.filter(p=>p.seat===null).length;
-  const preview = canSeeGuests ? placements.filter(p=>people.has(p.guest_id)).slice(0,3).map(p=>
+  const preview = canSeeGuests && !point ? placements.filter(p=>people.has(p.guest_id)).slice(0,3).map(p=>
     `<li>${p.seat?'Chair '+p.seat:'Any seat'} · ${esc(guestLabel(people.get(p.guest_id)))}</li>`).join('') : '';
   const unitLabel = esc(unit.label);
-  return `<article class="reception-table" aria-labelledby="reception-table-${esc(unit.id)}">
-    <div class="reception-table-heading"><h4 id="reception-table-${esc(unit.id)}">${unitLabel}</h4><p>${shape} · ${placements.length} / ${unit.capacity} assigned${full?' · Full':''}${canSeeGuests && any?` · ${any} any seat`:''}</p></div>
+  const id = esc(unit.id);
+  return `<article class="reception-table" aria-labelledby="reception-table-${id}" ${point?`data-floor-table="${id}" data-floor-x="${point.x}" data-floor-y="${point.y}"`:''}>
+    <div class="reception-table-heading"><h4 id="reception-table-${id}" ${point?`title="${unitLabel}"`:''}>${unitLabel}</h4><p>${shape} · ${placements.length} / ${unit.capacity} assigned${full?' · Full':''}${canSeeGuests && any?` · ${any} any seat`:''}</p></div>
     <svg class="seating-diagram ${compact&&chairs?'':'reception-shape'}" viewBox="0 0 300 212" ${compact&&chairs?`role="group" aria-label="${unitLabel} numbered chairs"`:'aria-hidden="true"'}><g class="surface">${surfaces[unit.shape]}</g>${compact?chairs:''}</svg>
     ${!compact&&chairs?`<div class="reception-chair-grid" role="group" aria-label="${unitLabel} numbered chairs">${chairs}</div>`:''}
     ${canAssign&&!full&&unit.capacity>32?'<p class="reception-number-hint">Select a guest and choose a chair by number.</p>':''}
     ${preview?`<ul class="reception-roster-preview">${preview}</ul>`:''}
-    <button type="button" class="text-button" id="reception-details-${esc(unit.id)}" data-action="seating-open" data-id="${esc(unit.id)}" aria-label="${unitLabel} details`+
+    <div class="reception-table-actions"><button type="button" class="text-button" id="reception-details-${id}" data-action="seating-open" data-id="${id}" aria-label="${unitLabel} details`+
     `${canSeeGuests?' and roster':''}">${canSeeGuests?'Details &amp; roster':'Table details'}</button>
+    ${point&&canMove?`<button type="button" class="secondary reception-table-move" id="reception-floor-move-${id}" data-action="reception-floor-move" data-id="${id}" aria-label="Move ${unitLabel}">Move table</button>`:''}</div>
   </article>`;
+}
+
+function receptionBoard(plan, people, {layout,view,canSeeGuests,canAssign,readOnly}) {
+  const floor = layout && view==='floor';
+  const options = {canSeeGuests,canAssign,canMove:!readOnly};
+  const switcher = layout?`<div class="actions reception-view-switch" role="group" aria-label="Reception view">
+    ${['grid','floor'].map(mode=>`<button type="button" class="secondary" id="reception-floor-view-${mode}" data-action="reception-floor-view" data-id="${mode}" aria-pressed="${floor?mode==='floor':mode==='grid'}">${mode==='floor'?'Floor plan':'Grid'}</button>`).join('')}
+  </div>`:'';
+  if (!floor) return switcher+`<div id="reception-table-scroll" class="reception-table-scroll" tabindex="0" role="region" aria-label="Reception table board"><div class="reception-tables-grid">${plan.units.map(unit=>receptionTable(plan,unit,people,options)).join('')}</div></div>`;
+  const room = receptionFloor(plan.units,layout.positions);
+  return switcher+`<div class="reception-floor">
+    <div class="reception-floor-toolbar"><div class="actions" role="group" aria-label="Floor plan zoom">
+      <button type="button" class="secondary" id="reception-floor-zoom-out" data-action="reception-floor-zoom" data-id="out" aria-label="Zoom out">−</button>
+      <output aria-label="Floor plan zoom level"></output>
+      <button type="button" class="secondary" id="reception-floor-zoom-in" data-action="reception-floor-zoom" data-id="in" aria-label="Zoom in">+</button>
+      <button type="button" class="secondary" id="reception-floor-zoom-fit" data-action="reception-floor-zoom" data-id="fit">Fit room</button>
+    </div></div>
+    <p class="reception-floor-hint" id="reception-floor-instructions">Drag the room background or use the arrow keys to pan.${readOnly?'':' Drag Move table or activate it to enter a position.'}</p>
+    <div id="reception-floor-viewport" class="reception-floor-viewport" tabindex="0" role="region" aria-label="Reception floor plan" aria-describedby="reception-floor-instructions">
+      <div class="reception-floor-spacer"><div class="reception-floor-surface" data-width="${room.width}" data-height="${room.height}" data-revision="${layout.revision}">${plan.units.map(unit=>receptionTable(plan,unit,people,{...options,point:room.positions.get(unit.id)})).join('')}</div></div>
+    </div>
+  </div>`;
 }
 
 function detailPanel(plan, unit, {readOnly,canDelete,canSeeGuests,canAssign}) {
@@ -153,7 +178,7 @@ export function unassignedGuests(plan) {
 }
 
 export function renderSeating(data, event, selectedId,
-  {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests,search='',selectedGuest='',filters=guestFilterDefaults()}={}) {
+  {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests,search='',selectedGuest='',filters=guestFilterDefaults(),view='grid'}={}) {
   if (!data.seating_ready) return '<section class="panel"><h2>Seating chart</h2><p>Shared seating will be available once the seating database update is applied.</p></section>';
   const plan = seatingPlan(data,event), ceremony = event === 'ceremony';
   const selected = plan.units.find(u=>u.id===selectedId);
@@ -190,7 +215,7 @@ export function renderSeating(data, event, selectedId,
       <section class="panel reception-tables" aria-labelledby="reception-tables-title">
         <div class="section-head"><div><h3 id="reception-tables-title">Reception tables</h3><p>${summary}</p></div>${readOnly?'':button('seating-add','+ Add tables','','')}</div>
         ${plan.units.length?`${select('seating-unit','Go to a table',[['','Choose…'],...plan.units.map(u=>[u.id,u.label])])}
-          <div id="reception-table-scroll" class="reception-table-scroll" tabindex="0" role="region" aria-label="Reception table board"><div class="reception-tables-grid">${plan.units.map(unit=>receptionTable(plan,unit,people,{canSeeGuests,canAssign})).join('')}</div></div>`
+          ${receptionBoard(plan,people,{layout:data.reception_layout,view,canSeeGuests,canAssign,readOnly})}`
           :`<p>No reception tables yet.${readOnly?'':' Add a table to start seating guests.'}</p>`}
       </section>
     </div>`;

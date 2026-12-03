@@ -9,6 +9,7 @@ import {prepareGuestImport,maxFileBytes} from './guest-import.js';
 import {aisleReady,aisleStartsOpen,renderAisle} from './aisle.js';
 import {guestLabel, receptionAssignment, renderSeating, renderUnassignedGuests, seatingPlan, unassignedGuests} from './seating.js';
 import {seatingForm} from './seating-editor.js';
+import {mountReceptionFloor, receptionFloor, validFloorPosition} from './reception-floor.js';
 import { config } from './config.js';
 import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest} from './enrollment.js';
 import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
@@ -37,6 +38,7 @@ let guestFilters, seatingFilters, menuFilters;
 let taskFilter = 'all', comparison = 'paid', scheduleFilter = 'upcoming', itineraryTrack='';
 let seatingEvent='reception', seatingUnit='', seatingSearch='';
 let receptionSelection=null, receptionDrag=null, receptionSaving=false, receptionMessage='';
+let receptionView='grid', floorCamera=null, floorControls=null;
 let aisleOpen=null;
 const budgetActions = () => btn('expense-new','+ Add expense','','') + btn('payment-new','Record payment');
 const plannerSections = {
@@ -118,6 +120,7 @@ function resetPrivateUI() {
   menuFilters={group:'course',vendor:'',search:''};
   seatingEvent='reception'; seatingUnit=''; seatingSearch='';
   receptionSelection=null; receptionDrag=null; receptionSaving=false; receptionMessage='';
+  receptionView='grid'; floorCamera=null; floorControls=null;
   aisleOpen=null;
   $('#back-to-top').hidden=true;
   document.body.classList.toggle('printing-itinerary',false);
@@ -458,6 +461,9 @@ function renderSharedWedding() {
   updateBackToTop();
 }
 function render() {
+  if (floorControls) floorCamera=floorControls.camera();
+  floorControls=null;
+  if (tab==='seating' && seatingUnit && data.seating_ready && !data.seating_units.some(unit=>unit.id===seatingUnit)) seatingUnit='';
   if (tab==='guests' && guestFilters.table
       && (!data.seating_ready || !data.seating_units.some(unit=>unit.event==='reception' && unit.id===guestFilters.table))) {
     guestFilters.table='';
@@ -470,7 +476,7 @@ function render() {
   const scrollIds = ['unassigned-guest-results','reception-table-scroll'];
   const restoreReception = isReceptionOverview();
   const offsets = restoreReception && scrollIds.map(id=>$('#'+id)?.scrollTop);
-  const focusId = restoreReception && /^reception-(guest-|chair-|details-|choose-chair$|table-scroll$)/.test(field?.id)
+  const focusId = restoreReception && /^reception-(guest-|chair-|details-|floor-|choose-chair$|table-scroll$)/.test(field?.id)
     ? field.id : '';
   if (receptionSelection && restoreReception && canAssignGuests(data) &&
       (data.seating_revisions.reception || 0)!==receptionSelection.revision) {
@@ -478,6 +484,12 @@ function render() {
   }
   if (data.shared) renderSharedWedding();
   else renderFullWedding();
+  if (isReceptionOverview() && data.reception_layout && receptionView==='floor') {
+    const viewport = $('#reception-floor-viewport');
+    if (viewport) floorControls=mountReceptionFloor(viewport,floorCamera,{
+      canStartMove:()=>canEditFeature(data,'seating'), saveMove:dragReceptionTable
+    });
+  }
   if (offsets && tab==='seating') {
     scrollIds.forEach((id,index)=>{
       const region = $('#'+id);
@@ -541,11 +553,65 @@ function renderSeatingChart() {
   return renderSeating(data,seatingEvent,seatingUnit,{
     readOnly:!canEditFeature(data,'seating'),canDelete:canDeleteFeature(data,'seating'),
     canSeeGuests:canViewFeature(data,'guests'),canAssign:canAssignGuests(data),search:seatingSearch,
-    selectedGuest:receptionSelection?.guestId,filters:seatingFilters
+    selectedGuest:receptionSelection?.guestId,filters:seatingFilters,view:receptionView
   });
 }
 function isReceptionOverview() {
   return tab==='seating' && seatingEvent==='reception' && !seatingUnit && data?.seating_ready;
+}
+function changeReceptionView(view) {
+  if (!isReceptionOverview() || !data.reception_layout || !['grid','floor'].includes(view)) return;
+  if (view===receptionView) return;
+  receptionView=view;
+  render();
+  $('#reception-floor-view-'+view)?.focus({preventScroll:true});
+}
+function editableReceptionLayout() {
+  if (!isReceptionOverview() || receptionView!=='floor' || !data.reception_layout || !canEditFeature(data,'seating')) {
+    throw new Error('You need Seating Edit to move reception tables.');
+  }
+  if (api.pending) throw new Error('Use Retry pending save before moving a table.');
+  return data.reception_layout;
+}
+function saveReceptionPosition(id,point,expected) {
+  const layout = editableReceptionLayout();
+  if (layout.revision!==expected) throw new Error('The floor plan changed. Refresh and move the table again.');
+  const units = seatingPlan(data,'reception').units;
+  if (!units.some(unit=>unit.id===id)) throw new Error('This reception table is unavailable. Refresh and try again.');
+  const room = receptionFloor(units,layout.positions);
+  if (!validFloorPosition(point) || point.x>room.width-room.tableWidth || point.y>room.height-room.tableHeight) {
+    throw new Error('Choose a position within the reception room.');
+  }
+  return operation('rpc/change_reception_layout',{w:weddingId,expected,request_id:crypto.randomUUID(),unit_id:id,...point});
+}
+function editReceptionPosition(id) {
+  const layout = editableReceptionLayout();
+  const units = seatingPlan(data,'reception').units, unit = units.find(unit=>unit.id===id);
+  if (!unit) throw new Error('This reception table is unavailable. Refresh and try again.');
+  const room = receptionFloor(units,layout.positions), point = room.positions.get(id);
+  const field = (axis,label,max)=>input(axis,label,point[axis],'number',`required min="0" step="1" max="${max}"`);
+  openForm('Move '+unit.label,
+    '<p>Positions are measured from the top-left corner of the room.</p>'+
+    field('x','From the left',room.width-room.tableWidth)+field('y','From the top',room.height-room.tableHeight),
+    fields=>saveReceptionPosition(id,{x:Number(fields.x),y:Number(fields.y)},layout.revision),'Save position');
+}
+async function dragReceptionTable(id,point,expected) {
+  const epoch=sessionEpoch, grants=grantsRevision;
+  const current=()=>sessionEpoch===epoch && grantsRevision===grants;
+  try {
+    const save=saveReceptionPosition(id,point,expected);
+    notify('Saving table position…');
+    await save;
+    if (!current()) return;
+    notify('Table position saved.');
+    await reload();
+  } catch(error) {
+    if (current()) {
+      notify(errorMessage(error),true);
+      if (api.pending) render();
+    }
+    throw error;
+  }
 }
 function activeReceptionPlan() {
   if (isReceptionOverview() && canAssignGuests(data)) return seatingPlan(data,'reception');
@@ -1394,6 +1460,9 @@ const actions = {
   }])),
   'seating-event':event=>{seatingEvent=event;showSeatingUnit('');},
   'seating-open':showSeatingUnit,'seating-overview':()=>showSeatingUnit(''),
+  'reception-floor-view':changeReceptionView,
+  'reception-floor-zoom':action=>floorControls?.zoom(action),
+  'reception-floor-move':editReceptionPosition,
   'reception-guest':id=>{
     if (receptionSelection?.guestId===id) cancelReceptionSelection();
     else if (selectReceptionGuest(id)) {
