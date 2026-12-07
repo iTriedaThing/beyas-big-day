@@ -174,8 +174,13 @@ button.seating-unit:hover { background: #f0f2ed; border-color: var(--green); }
 .reception-table-actions { margin-top: auto; display: flex; gap: 6px; align-items: center; justify-content: space-between; width: 100%; }
 .reception-view-switch { margin-block: 12px; }
 .reception-view-switch [aria-pressed="true"] { background: var(--green); color: var(--white); }
+.reception-floor-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .reception-floor-toolbar .actions { gap: 6px; }
 .reception-floor-toolbar button { min-width: 42px; }
+.reception-floor-size { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.reception-floor-size > span { font-size: 13px; font-weight: 700; }
+.reception-floor-size-buttons { display: grid; grid-template-columns: repeat(4,auto); gap: 6px; }
+.reception-floor-size-buttons button { min-height: 44px; }
 .reception-floor-toolbar output { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
 .reception-floor-hint { margin-block: 6px 10px; font-size: 12px; }
 .reception-floor-viewport {
@@ -230,7 +235,11 @@ button.seating-unit:hover { background: #f0f2ed; border-color: var(--green); }
   .reception-table-scroll { max-height: none; overflow: visible; scrollbar-gutter: auto; }
   .reception-chair-grid .reception-chair { min-height: 42px; }
 }
+@media(max-width:1000px) {
+  .reception-floor-size-buttons { grid-template-columns: repeat(2,1fr); }
+}
 @media(max-width:650px) {
+  .reception-floor-size { flex-direction: column; align-items: start; }
   .seating-board { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .ceremony-board, .seating-closeup { grid-template-columns: minmax(0,1fr); }
   .seating-drawing svg { max-width: 280px; }

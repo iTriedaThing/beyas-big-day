@@ -110,5 +110,120 @@ where p->>'kind'='seating_units' and p->>'label'='Reception table' \gset
 select public.manage_archive(:'wedding',:'archived_table','restore');
 select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'positions'->:'table_id'
   ='{"x":300,"y":220}','restoring an archived table recovers its room position');
+
+-- Preserve the footprint of a layout that was already larger than the default.
+select public.change_reception_layout(:'wedding',2,gen_random_uuid(),:'table_id',1600,800);
+reset role;
+insert into public.weddings(name) values('Empty floor plan') returning id as empty \gset
+insert into public.wedding_members(wedding_id,user_id,display_name,is_owner) values(:'empty',:'owner','Owner',true);
+\ir ../supabase/migrations/20261207231129_reception_room_expansion.sql
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub',:'owner',true);
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'room' = '{"width":1884,"height":1168}',
+  'existing room bounds survive the migration');
+select public.change_reception_layout(:'wedding',3,gen_random_uuid(),:'table_id',1628,828);
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'room' = '{"width":1884,"height":1168}',
+  'moving a table to the room edge does not grow the room');
+select public.change_reception_layout(:'wedding',4,gen_random_uuid(),:'table_id',30,30);
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'room' = '{"width":1884,"height":1168}',
+  'moving away from both edges does not shrink the room');
+select pg_temp.assert(public.budget_snapshot(:'empty')->'reception_layout'->'room' = '{"width":1448,"height":788}',
+  'a wedding with no tables starts with the default floor plan');
+select public.resize_reception_room(:'empty',0,gen_random_uuid(),'deeper');
+select pg_temp.assert(public.budget_snapshot(:'empty')->'reception_layout'->'room' = '{"width":1448,"height":1524}'
+  and public.budget_snapshot(:'empty')->'reception_layout'->'positions' = '{}','an empty floor plan can grow without adding tables');
+select public.resize_reception_room(:'empty',1,gen_random_uuid(),'shallower');
+select public.resize_reception_room(:'empty',2,gen_random_uuid(),'shallower');
+select pg_temp.assert(public.budget_snapshot(:'empty')->'reception_layout'->'room' = '{"width":1448,"height":396}',
+  'an empty room can be trimmed below its starting size down to a safe minimum');
+
+select gen_random_uuid() as expansion \gset
+select public.resize_reception_room(:'wedding',5,:'expansion','wider');
+select public.resize_reception_room(:'wedding',5,:'expansion','wider');
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout' @> '{"revision":6,"room":{"width":2452,"height":1168}}',
+  'an expansion adds a wide strip once even when retried');
+select pg_temp.reject(format('select public.resize_reception_room(%L,5,gen_random_uuid(),%L)',:'wedding','deeper'),
+  'floor plan changed');
+select pg_temp.reject(format('select public.resize_reception_room(%L,6,gen_random_uuid(),%L)',:'wedding','left'),
+  'Choose how to resize');
+
+select set_config('request.jwt.claim.sub',:'editor',true);
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding')->'reception_layout' @> '{"revision":6,"room":{"width":2452,"height":1168}}',
+  'a partner reads the expanded room from their own snapshot');
+select public.resize_reception_room(:'wedding',6,gen_random_uuid(),'deeper');
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding')->'reception_layout'->'positions'->:'table_id' = '{"x":30,"y":30}',
+  'expansion preserves table coordinates');
+
+select set_config('request.jwt.claim.sub',:'viewer',true);
+select pg_temp.assert(public.shared_planner_snapshot(:'wedding')->'reception_layout' @> '{"revision":7,"room":{"width":2452,"height":1904}}',
+  'a view-only member sees the expanded room');
+select pg_temp.reject(format('select public.resize_reception_room(%L,7,gen_random_uuid(),%L)',:'wedding','narrower'),
+  'Feature access required');
+select pg_temp.reject('select * from private.reception_room_sizes','permission denied');
+select pg_temp.assert(exists(select from public.reception_layout_changes where wedding_id=:'wedding' and revision=7),
+  'a viewer can receive the expansion event');
+
+select set_config('request.jwt.claim.sub',:'outsider',true);
+select pg_temp.assert((public.shared_planner_snapshot(:'wedding')->'reception_layout') is null,
+  'a different wedding cannot see the dimensions');
+select pg_temp.reject(format('select public.resize_reception_room(%L,7,gen_random_uuid(),%L)',:'wedding','wider'),
+  'Feature access required');
+select pg_temp.assert(not has_function_privilege('anon','public.resize_reception_room(uuid,bigint,uuid,text)','execute'),
+  'signed out resize requests are denied');
+
+select set_config('request.jwt.claim.sub',:'owner',true);
+select public.change_reception_layout(:'wedding',7,gen_random_uuid(),:'table_id',1950,1300);
+select public.resize_reception_room(:'wedding',8,gen_random_uuid(),'narrower');
+select public.resize_reception_room(:'wedding',9,gen_random_uuid(),'shallower');
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'room' = '{"width":2206,"height":1640}',
+  'both axes stop at the outermost table even when a full step would clip it');
+select pg_temp.reject(format('select public.resize_reception_room(%L,10,gen_random_uuid(),%L)',:'wedding','narrower'),
+  'reached its limit');
+select public.change_reception_layout(:'wedding',10,gen_random_uuid(),:'table_id',30,30);
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'room' = '{"width":2206,"height":1640}',
+  'moving a table away from a trimmed edge leaves the room size fixed');
+select public.change_reception_layout(:'wedding',11,gen_random_uuid(),:'table_id',1000000,1000000);
+select public.resize_reception_room(:'wedding',12,gen_random_uuid(),'wider');
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'room' = '{"width":1000284,"height":1000340}',
+  'an expansion stops at the supported coordinate limit');
+select pg_temp.reject(format('select public.resize_reception_room(%L,13,gen_random_uuid(),%L)',:'wedding','wider'),
+  'reached its limit');
+select public.change_seating(:'empty','reception',0,gen_random_uuid(),
+  '{"action":"add","quantity":25,"shape":"round","capacity":8}');
+select pg_temp.assert(public.budget_snapshot(:'empty')->'reception_layout'->'room' = '{"width":1448,"height":1868}',
+  'new tables can grow the canvas through the last occupied grid slot');
+
+select id as last_table from public.seating_units where wedding_id=:'empty' and label='Table 25' \gset
+select public.change_reception_layout(:'empty',3,gen_random_uuid(),:'last_table',2000,1500);
+select public.change_seating(:'empty','reception',1,gen_random_uuid(),jsonb_build_object('action','delete','unit_id',:'last_table'));
+select pg_temp.assert(public.budget_snapshot(:'empty')->'reception_layout'->'room' = '{"width":2256,"height":1868}',
+  'archiving an outlying table leaves the room size fixed');
+select public.resize_reception_room(:'empty',4,gen_random_uuid(),'narrower');
+select public.resize_reception_room(:'empty',5,gen_random_uuid(),'narrower');
+select pg_temp.assert(public.budget_snapshot(:'empty')->'reception_layout'->'room' = '{"width":1420,"height":1868}',
+  'an explicit trim can remove space formerly occupied by an archived table');
+select p->>'token' as last_table_token from jsonb_array_elements(public.budget_snapshot(:'empty')->'archive_entries') p
+where p->>'kind'='seating_units' and p->>'label'='Table 25' \gset
+select public.manage_archive(:'empty',:'last_table_token','restore');
+select pg_temp.assert(public.budget_snapshot(:'empty')->'reception_layout'->'positions'->:'last_table' = '{"x":2000,"y":1500}'
+  and public.budget_snapshot(:'empty')->'reception_layout'->'room' = '{"width":2256,"height":1868}',
+  'restoring a table after resizing recovers its coordinates and makes room for it');
+
+select (public.budget_snapshot(:'wedding')->'seating_revisions'->>'reception')::bigint as seat_revision \gset
+select public.change_seating(:'wedding','reception',:seat_revision,gen_random_uuid(),
+  '{"action":"add","quantity":1,"shape":"square","capacity":0}');
+select id as display_table from public.seating_units where wedding_id=:'wedding' and event='reception' and capacity=0 \gset
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'positions' ? :'display_table',
+  'zero-seat reception tables get ordinary floor positions');
+select pg_temp.reject(format('select public.change_seating(%L,%L,%s,gen_random_uuid(),%L)',
+  :'wedding','reception',:seat_revision+1,jsonb_build_object('action','assign','household_id',:'household',
+  'guest_id',:'guest','split',true,'unit_id',:'display_table')),'needs more open seats');
+select pg_temp.reject(format('select public.change_seating(%L,%L,%s,gen_random_uuid(),%L)',
+  :'wedding','reception',:seat_revision+1,jsonb_build_object('action','edit','unit_id',:'table_id','position',1,
+  'label','Reception table','shape','round','capacity',0)),'Move guests or clear higher seat numbers');
+select (public.budget_snapshot(:'wedding')->'seating_revisions'->>'ceremony')::bigint as ceremony_revision \gset
+select pg_temp.reject(format('select public.change_seating(%L,%L,%s,gen_random_uuid(),%L)',
+  :'wedding','ceremony',:ceremony_revision,'{"action":"add","quantity":1,"shape":"row","capacity":0}'),'seating_units_capacity_check');
 reset role;
 rollback;

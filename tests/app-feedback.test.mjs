@@ -42,9 +42,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline, rejectSeat;
-  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[];
+  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[], resizeRequests=[];
   globalThis.fetch=async(url,options)=>{
     if (String(url).endsWith('/rpc/change_reception_layout')) layoutRequests.push(JSON.parse(options.body));
+    if (String(url).endsWith('/rpc/resize_reception_room')) resizeRequests.push(JSON.parse(options.body));
     if (String(url).endsWith('/rpc/change_seating')) {
       seatingRequests.push(JSON.parse(options.body));
       if (rejectSeat) return Response.json({message:'The seating plan changed. Refresh and reopen it before saving.'},{status:400});
@@ -156,6 +157,30 @@ test('feedback flows render and save through the app; Forecast survives polling 
     assert.match(el('main').innerHTML,/class="reception-tables-grid"/);
     await click('reception-floor-view','floor');
     assert.match(el('main').innerHTML,/data-floor-table="head" data-floor-x="490" data-floor-y="70"/);
+    await click('reception-floor-view','grid');
+  });
+  await t.test('resize the shared floor plan and move tables without changing its saved size',async()=>{
+    await click('reception-floor-view','floor');
+    await click('reception-floor-resize','wider');
+    await click('reception-floor-resize','deeper');
+    assert.match(el('main').innerHTML,/data-width="2016" data-height="1524"/);
+    assert.match(el('main').innerHTML,/data-floor-table="head" data-floor-x="490" data-floor-y="70"/);
+    await click('reception-floor-move','head');
+    await submit({x:'1759',y:'1183'});
+    await click('reception-floor-resize','narrower');
+    await click('reception-floor-resize','shallower');
+    assert.match(el('main').innerHTML,/data-width="2015" data-height="1523"/);
+    await click('reception-floor-resize','narrower');
+    assert.deepEqual(resizeRequests.map(({size_change,expected})=>[size_change,expected]),[
+      ['wider',2],['deeper',3],['narrower',5],['shallower',6]
+    ]);
+    assert.equal(seatingRequests.length,0);
+    await click('reception-floor-move','head');
+    await submit({x:'490',y:'70'});
+    await click('reception-floor-view','grid');
+    await click('reception-floor-view','floor');
+    await click('refresh');
+    assert.match(el('main').innerHTML,/data-width="2015" data-height="1523"/);
     await click('reception-floor-view','grid');
   });
   const searchField=el('f-seating-search');
