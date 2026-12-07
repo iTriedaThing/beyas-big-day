@@ -116,7 +116,7 @@ select public.change_reception_layout(:'wedding',2,gen_random_uuid(),:'table_id'
 reset role;
 insert into public.weddings(name) values('Empty floor plan') returning id as empty \gset
 insert into public.wedding_members(wedding_id,user_id,display_name,is_owner) values(:'empty',:'owner','Owner',true);
-\ir ../supabase/migrations/20261207224921_reception_room_expansion.sql
+\ir ../supabase/migrations/20261207231129_reception_room_expansion.sql
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub',:'owner',true);
