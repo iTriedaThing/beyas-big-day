@@ -2,7 +2,7 @@ import {escapeHTML as esc, input, select} from './ui.js';
 import {seatingPlan, shapes, guestLabel} from './seating.js';
 
 const check = (name,label,checked=false) => `<label class="check-label"><input type="checkbox" id="f-${name}" name="${name}" ${checked?'checked':''}> ${label}</label>`;
-const quantity = (name,label,value,max=2147483647) => input(name,label,value,'number',`required min="1" max="${max}" step="1"`);
+const quantity = (name,label,value,{min=1,max=2147483647}={}) => input(name,label,value,'number',`required min="${min}" max="${max}" step="1"`);
 
 // Capture the plan revision when the dialog opens. Polling must not silently rebase an edit.
 export function seatingForm(action, id, {data,event,selectedId,openForm,save}) {
@@ -18,13 +18,15 @@ export function seatingForm(action, id, {data,event,selectedId,openForm,save}) {
   const submit = command => save(event,plan.revision,command);
   if (action === 'add' || action === 'edit') {
     const edit = action === 'edit';
+    const allowsUnseated = !ceremony && data.reception_layout?.minimum_table_capacity===0;
     if (edit && !unit) throw new Error('This part of the plan has been removed.');
     const fields = edit
-      ? input('label','Name',unit.label,'text','required maxlength="100"') + quantity('position','Position in the plan',unit.position,plan.units.length)
-      : quantity('quantity',ceremony?'Number of rows':'Number of tables',1,200);
+      ? input('label','Name',unit.label,'text','required maxlength="100"') + quantity('position','Position in the plan',unit.position,{max:plan.units.length})
+      : quantity('quantity',ceremony?'Number of rows':'Number of tables',1,{max:200});
     openForm(edit?'Edit '+kind:ceremony?'Add ceremony rows':'Add reception tables',fields
       +(ceremony?'':select('shape','Table shape',shapes,unit?.shape || 'round'))
-      +quantity('capacity','Seats per '+kind,unit?.capacity ?? (ceremony?10:8))
+      +quantity('capacity','Seats per '+kind,unit?.capacity ?? (ceremony?10:8),{min:allowsUnseated?0:1})
+      +(allowsUnseated?'<p class="muted">Use 0 seats for a cake, gift, or remembrance table.</p>':'')
       +(ceremony?check('reserved','Reserve for family or other guests',unit?.reserved):''),
       f => submit({action,unit_id:unit?.id,quantity:edit?undefined:Number(f.quantity),position:edit?Number(f.position):undefined,
         label:f.label?.trim(),shape:ceremony?'row':f.shape,capacity:Number(f.capacity),reserved:f.reserved==='on'}));
@@ -60,7 +62,8 @@ export function seatingForm(action, id, {data,event,selectedId,openForm,save}) {
   if (!groups.size) throw new Error('Add an active guest with an attending or pending reply in Guest list first.');
   const placement = plan.byGuest.get(id);
   const defaultDestination = unit?.id || placement?.unit_id || selectedId || 'choose';
-  const options = [['choose','Choose a destination…'],['','Unassign from this plan'],...plan.units.map(u=>[u.id,`${u.label} · ${u.capacity-plan.byUnit.get(u.id).length} open`])];
+  const options = [['choose','Choose a destination…'],['','Unassign from this plan'],...plan.units.filter(u=>u.capacity>0)
+    .map(u=>[u.id,`${u.label} · ${u.capacity-plan.byUnit.get(u.id).length} open`])];
   openForm(chair?'Assign seat '+chair:'Assign or move guests',
     select('household_id','Household',[...groups].map(([key,members])=>[key,`${plan.households.get(key).household_name} (${members.length})`]),guest?.invitation_id)
     +check('split','Split household and move one guest')+'<div id="seating-members"></div>'

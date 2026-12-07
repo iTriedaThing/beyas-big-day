@@ -55,7 +55,8 @@ export function installMock(menuEstimate) {
   ];
   fixture.seating_placements=[{event:'reception',unit_id:'head',guest_id:'morgan-guest',seat:1}];
   fixture.seating_revisions={};
-  fixture.reception_layout={revision:0,positions:{head:{x:28,y:28},garden:{x:312,y:28}}};
+  fixture.reception_layout={revision:0,room:{width:1448,height:788},minimum_table_capacity:0,
+    positions:{head:{x:28,y:28},garden:{x:312,y:28}}};
   const seatingReceipts=new Set();
   const layoutReceipts=new Set();
   fixture.tasks=[
@@ -120,18 +121,35 @@ export function installMock(menuEstimate) {
       return Response.json(snapshot);
     }
     if(path.startsWith('record_history?'))return Response.json(fixture.record_history.filter(h=>h.record_id===new URLSearchParams(path.split('?')[1]).get('record_id')?.slice(3)));
-    if(path==='rpc/change_reception_layout'){
+    if(path==='rpc/change_reception_layout' || path==='rpc/resize_reception_room'){
       const {expected,request_id,unit_id,x,y}=body;
       const layout=fixture.reception_layout;
       if(layoutReceipts.has(request_id))return Response.json(null);
-      if(expected!==layout.revision)return Response.json({message:'The floor plan changed. Refresh and move the table again.'},{status:400});
-      if(body.w!==w || !fixture.seating_units.some(unit=>unit.id===unit_id && unit.event==='reception')){
-        return Response.json({message:'This reception table is unavailable. Refresh and try again.'},{status:400});
+      const reject=message=>Response.json({message},{status:400});
+      if(expected!==layout.revision)return reject('The floor plan changed. Refresh and try again.');
+      if(body.w!==w)return reject('Feature access required');
+      if(path==='rpc/resize_reception_room'){
+        const active=fixture.seating_units.filter(unit=>unit.event==='reception').map(unit=>layout.positions[unit.id]).filter(Boolean);
+        const {width,height}=layout.room;
+        switch(body.size_change){
+          case 'wider': layout.room.width=Math.min(width+568,1000284); break;
+          case 'deeper': layout.room.height=Math.min(height+736,1000368); break;
+          case 'narrower': layout.room.width=Math.max(width-568,312,...active.map(point=>point.x+256)); break;
+          case 'shallower': layout.room.height=Math.max(height-736,396,...active.map(point=>point.y+340)); break;
+          default: return reject('Choose how to resize the floor plan');
+        }
+        if (layout.room.width===width && layout.room.height===height) return reject('The floor plan has reached its limit for this change');
+      }else{
+        if(!fixture.seating_units.some(unit=>unit.id===unit_id && unit.event==='reception')){
+          return reject('This reception table is unavailable. Refresh and try again.');
+        }
+        if(![x,y].every(value=>Number.isInteger(value) && value>=0 && value<=1000000)){
+          return reject('Choose a position within the reception room');
+        }
+        layout.positions[unit_id]={x,y};
+        layout.room.width=Math.max(layout.room.width,x+256);
+        layout.room.height=Math.max(layout.room.height,y+340);
       }
-      if(![x,y].every(value=>Number.isInteger(value) && value>=0 && value<=1000000)){
-        return Response.json({message:'Choose a position within the reception room'},{status:400});
-      }
-      layout.positions[unit_id]={x,y};
       layout.revision++;
       layoutReceipts.add(request_id);
       return Response.json(null);
@@ -142,6 +160,9 @@ export function installMock(menuEstimate) {
       if(seatingReceipts.has(request_id))return Response.json(null);
       if(expected!==(fixture.seating_revisions[event]||0))return reject('Refresh and reopen the plan.');
       const units=fixture.seating_units.filter(u=>u.event===event).sort((a,b)=>a.position-b.position);
+      if (['add','edit'].includes(c.action) && (!Number.isInteger(c.capacity) || c.capacity<(event==='reception'?0:1))) {
+        return reject('Choose a valid seat count.');
+      }
       const unit=units.find(u=>u.id===c.unit_id);
       const placements=fixture.seating_placements;
       const atUnit=placements.filter(p=>p.unit_id===c.unit_id);

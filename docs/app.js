@@ -9,7 +9,7 @@ import {prepareGuestImport,maxFileBytes} from './guest-import.js';
 import {aisleReady,aisleStartsOpen,renderAisle} from './aisle.js';
 import {guestLabel, receptionAssignment, renderSeating, renderUnassignedGuests, seatingPlan, unassignedGuests} from './seating.js';
 import {seatingForm} from './seating-editor.js';
-import {mountReceptionFloor, receptionFloor, validFloorPosition} from './reception-floor.js';
+import {canResizeReceptionFloor, floorPositionLimits, mountReceptionFloor, receptionFloor, validFloorPosition} from './reception-floor.js';
 import { config } from './config.js';
 import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest} from './enrollment.js';
 import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
@@ -487,7 +487,7 @@ function render() {
   if (isReceptionOverview() && data.reception_layout && receptionView==='floor') {
     const viewport = $('#reception-floor-viewport');
     if (viewport) floorControls=mountReceptionFloor(viewport,floorCamera,{
-      canStartMove:()=>canEditFeature(data,'seating'), saveMove:dragReceptionTable
+      canStartMove:()=>canEditFeature(data,'seating') && !api.pending, saveMove:dragReceptionTable
     });
   }
   if (offsets && tab==='seating') {
@@ -540,7 +540,7 @@ function showSeatingUnit(id) {
   heading?.focus();
 }
 function editSeating(action,id,event) {
-  if(action==='person' && data.seating_ready && !data.seating_units.some(u=>u.event===event)){
+  if(action==='person' && data.seating_ready && !data.seating_units.some(u=>u.event===event && u.capacity>0)){
     tab='seating'; seatingEvent=event; showSeatingUnit(''); return;
   }
   return seatingForm(action,id,{data,event,selectedId:tab==='seating'?seatingUnit:'',openForm,
@@ -568,18 +568,36 @@ function changeReceptionView(view) {
 }
 function editableReceptionLayout() {
   if (!isReceptionOverview() || receptionView!=='floor' || !data.reception_layout || !canEditFeature(data,'seating')) {
-    throw new Error('You need Seating Edit to move reception tables.');
+    throw new Error('You need Seating Edit to change the floor plan.');
   }
-  if (api.pending) throw new Error('Use Retry pending save before moving a table.');
+  if (api.pending) throw new Error('Use Retry pending save before changing the floor plan.');
   return data.reception_layout;
+}
+async function resizeReceptionRoom(change) {
+  const layout = editableReceptionLayout();
+  if (!layout.room) return;
+  const room = receptionFloor(seatingPlan(data,'reception').units,layout.positions,layout.room);
+  if (!canResizeReceptionFloor(room,change)) return;
+  const epoch = sessionEpoch, grants = grantsRevision;
+  notify('Resizing the floor plan…');
+  await operation('rpc/resize_reception_room',{
+    w:weddingId,expected:layout.revision,request_id:crypto.randomUUID(),size_change:change
+  });
+  if (epoch!==sessionEpoch || grants!==grantsRevision) return;
+  notify('Floor plan is now '+change+'.');
+  await reload();
+  if (epoch===sessionEpoch && isReceptionOverview() && document.activeElement===document.body) {
+    const button = $('#reception-floor-resize-'+change);
+    (button?.disabled ? $('#reception-floor-zoom-fit') : button)?.focus({preventScroll:true});
+  }
 }
 function saveReceptionPosition(id,point,expected) {
   const layout = editableReceptionLayout();
   if (layout.revision!==expected) throw new Error('The floor plan changed. Refresh and move the table again.');
   const units = seatingPlan(data,'reception').units;
   if (!units.some(unit=>unit.id===id)) throw new Error('This reception table is unavailable. Refresh and try again.');
-  const room = receptionFloor(units,layout.positions);
-  if (!validFloorPosition(point) || point.x>room.width-room.tableWidth || point.y>room.height-room.tableHeight) {
+  const limit = floorPositionLimits(receptionFloor(units,layout.positions,layout.room));
+  if (!validFloorPosition(point) || point.x>limit.x || point.y>limit.y) {
     throw new Error('Choose a position within the reception room.');
   }
   return operation('rpc/change_reception_layout',{w:weddingId,expected,request_id:crypto.randomUUID(),unit_id:id,...point});
@@ -588,11 +606,12 @@ function editReceptionPosition(id) {
   const layout = editableReceptionLayout();
   const units = seatingPlan(data,'reception').units, unit = units.find(unit=>unit.id===id);
   if (!unit) throw new Error('This reception table is unavailable. Refresh and try again.');
-  const room = receptionFloor(units,layout.positions), point = room.positions.get(id);
+  const room = receptionFloor(units,layout.positions,layout.room), point = room.positions.get(id);
+  const limit = floorPositionLimits(room);
   const field = (axis,label,max)=>input(axis,label,point[axis],'number',`required min="0" step="1" max="${max}"`);
   openForm('Move '+unit.label,
     '<p>Positions are measured from the top-left corner of the room.</p>'+
-    field('x','From the left',room.width-room.tableWidth)+field('y','From the top',room.height-room.tableHeight),
+    field('x','From the left',limit.x)+field('y','From the top',limit.y),
     fields=>saveReceptionPosition(id,{x:Number(fields.x),y:Number(fields.y)},layout.revision),'Save position');
 }
 async function dragReceptionTable(id,point,expected) {
@@ -1462,6 +1481,7 @@ const actions = {
   'seating-open':showSeatingUnit,'seating-overview':()=>showSeatingUnit(''),
   'reception-floor-view':changeReceptionView,
   'reception-floor-zoom':action=>floorControls?.zoom(action),
+  'reception-floor-resize':resizeReceptionRoom,
   'reception-floor-move':editReceptionPosition,
   'reception-guest':id=>{
     if (receptionSelection?.guestId===id) cancelReceptionSelection();

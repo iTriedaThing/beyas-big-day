@@ -3,6 +3,8 @@ const gap = 28;
 const tableWidth = 256;
 const tableHeight = 340;
 const columns = 5;
+const defaultWidth = columns*(tableWidth+gap)+gap;
+const defaultHeight = 788;
 const coordinateLimit = 1_000_000;
 const maximumZoom = 2;
 const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
@@ -11,7 +13,7 @@ export function validFloorPosition(point) {
   return !!point && [point.x,point.y].every(value=>Number.isInteger(value) && value>=0 && value<=coordinateLimit);
 }
 
-export function receptionFloor(units, saved) {
+export function receptionFloor(units, saved, size) {
   const positions = new Map(units.filter(unit=>Object.hasOwn(saved,unit.id) && validFloorPosition(saved[unit.id]))
     .map(unit=>[unit.id,saved[unit.id]]));
   const placed = [...positions.values()];
@@ -25,18 +27,37 @@ export function receptionFloor(units, saved) {
     } while (placed.some(other=>Math.abs(other.x-point.x)<tableWidth && Math.abs(other.y-point.y)<tableHeight));
     positions.set(unit.id,point);
   }
-  let right = columns*(tableWidth+gap), bottom = 760;
+  let right = 0, bottom = 0;
   for (const {x,y} of positions.values()) {
     right=Math.max(right,x+tableWidth);
     bottom=Math.max(bottom,y+tableHeight);
   }
-  return {positions,width:right+gap,height:bottom+gap,tableWidth,tableHeight};
+  const minimumWidth = Math.max(tableWidth+2*gap,right), minimumHeight = Math.max(tableHeight+2*gap,bottom);
+  // Older snapshots infer room size from the tables and include a trailing gap.
+  const width = size ? Math.max(size.width,minimumWidth) : Math.max(defaultWidth,right+gap);
+  const height = size ? Math.max(size.height,minimumHeight) : Math.max(defaultHeight,bottom+gap);
+  return {positions,width,height,minimumWidth,minimumHeight};
+}
+
+export function canResizeReceptionFloor(room,change) {
+  switch (change) {
+    case 'wider': return room.width<coordinateLimit+tableWidth+gap;
+    case 'deeper': return room.height<coordinateLimit+tableHeight+gap;
+    case 'narrower': return room.width>room.minimumWidth;
+    case 'shallower': return room.height>room.minimumHeight;
+    default: return false;
+  }
+}
+
+export function floorPositionLimits(room) {
+  return {x:Math.min(coordinateLimit,room.width-tableWidth),y:Math.min(coordinateLimit,room.height-tableHeight)};
 }
 
 export function moveFloorPosition(origin,dx,dy,zoom,room) {
+  const limit = floorPositionLimits(room);
   return {
-    x:clamp(Math.round(origin.x+dx/zoom),0,Math.min(coordinateLimit,room.width-tableWidth)),
-    y:clamp(Math.round(origin.y+dy/zoom),0,Math.min(coordinateLimit,room.height-tableHeight))
+    x:clamp(Math.round(origin.x+dx/zoom),0,limit.x),
+    y:clamp(Math.round(origin.y+dy/zoom),0,limit.y)
   };
 }
 
@@ -57,8 +78,9 @@ export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove})
     table.style.left=point.x+'px';
     table.style.top=point.y+'px';
   };
-  let zoom, gesture, blockClick=false;
+  let zoom, fitted, gesture, blockClick=false;
   function showCamera(camera) {
+    fitted=!!camera.fitted;
     zoom=camera.zoom;
     spacer.style.width=Math.ceil(room.width*zoom)+'px';
     spacer.style.height=Math.ceil(room.height*zoom)+'px';
@@ -68,7 +90,8 @@ export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove})
     viewport.scrollTop=camera.y;
     zoomLabel.value=Math.round(zoom*100)+'%';
   }
-  const camera=()=>({zoom,x:viewport.scrollLeft,y:viewport.scrollTop});
+  const camera=()=>({zoom,x:viewport.scrollLeft,y:viewport.scrollTop,fitted});
+  const fitCamera=()=>({zoom:fit(),x:0,y:0,fitted:true});
   surface.style.width=room.width+'px';
   surface.style.height=room.height+'px';
   surface.style.setProperty('--floor-table-width',tableWidth+'px');
@@ -76,7 +99,8 @@ export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove})
   for (const table of surface.children) {
     setTablePosition(table,{x:Number(table.dataset.floorX),y:Number(table.dataset.floorY)});
   }
-  showCamera(previous || {zoom:Math.max(fit(),Math.min(1,viewport.clientWidth/770)),x:0,y:0});
+  showCamera(previous && (previous.fitted || previous.zoom<fit()) ? fitCamera()
+    : previous || {zoom:Math.max(fit(),Math.min(1,viewport.clientWidth/770)),x:0,y:0});
 
   viewport.addEventListener('pointerdown',event=>{
     if (!event.isPrimary || event.button!==0) return;
@@ -147,10 +171,9 @@ export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove})
 
   return {camera,zoom(action) {
     if (gesture) return;
-    const fitted=fit();
-    if (action==='fit') showCamera({zoom:fitted,x:0,y:0});
+    if (action==='fit') showCamera(fitCamera());
     else {
-      const next=clamp(action==='in'?zoom*1.25:zoom/1.25,fitted,maximumZoom);
+      const next=clamp(action==='in'?zoom*1.25:zoom/1.25,fit(),maximumZoom);
       showCamera(zoomFloorCamera(camera(),next,viewport.clientWidth,viewport.clientHeight,room));
     }
   }};
