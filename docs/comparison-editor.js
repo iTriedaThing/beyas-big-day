@@ -1,6 +1,7 @@
 import {input, select, textarea, escapeHTML as esc} from './ui.js';
 import {comparisonModel, offerLabels, starterCriteria} from './vendor-comparison.js';
 import {listPicker, comparisonView, comparisonAccess} from './comparison-view.js';
+import {criterionCatalogForm} from './criterion-catalog.js';
 
 export function setupComparison({getData,openForm,insert,update,operation,show,reload,openExpense,deleteChecklist,deleteCriterion}) {
   let state;
@@ -78,12 +79,16 @@ export function setupComparison({getData,openForm,insert,update,operation,show,r
     const cell = row?.cells.find(c => c.column.id===optionId);
     if (!cell) throw new Error('This comparison changed. Refresh and review.');
     const {own,column,answer} = cell;
-    const offers = Object.entries(offerLabels).filter(([value]) => value!=='inherit' || column.quote_id);
+    const offers = Object.entries(offerLabels).filter(([value]) => {
+      if (value==='package') return Boolean(cell.packageAnswer || own?.offer==='package');
+      return value!=='inherit' || column.quote_id;
+    });
     openForm('Edit comparison answer',`<p><strong>${esc(row.criterion.label)}</strong> · ${esc(column.name)}</p>`+
       (cell.inherited ? `<p class="preline">Vendor answer: ${offerLabels[answer.offer]} ${esc(answer.notes)}</p>` : '')+
-      select('offer','What does this option offer?',offers,own?.offer || (cell.inherited ? 'inherit' : 'unknown'))+
+      (cell.packageAnswer ? `<p class="preline">Package answer · ${offerLabels[cell.packageAnswer.offer]} ${esc(cell.packageAnswer.notes)}</p>` : '')+
+      select('offer','What does this option offer?',offers,own?.offer || (cell.fromPackage ? 'package' : cell.inherited ? 'inherit' : 'unknown'))+
       select('fit','Does it meet your requirement?',[['auto','Use offer status'],['yes','Yes, works for us'],['no','No, doesn’t meet our needs']],own?.fit || 'auto')+
-      textarea('notes','Terms, extra costs or questions',own?.notes || ''),f => {
+      textarea('notes',cell.packageAnswer ? 'Notes for this comparison' : 'Terms, extra costs or questions',own?.notes || ''),f => {
         const fields = {offer:f.offer,fit:['unknown','unavailable','inherit'].includes(f.offer) ? 'auto' : f.fit,
           notes:f.offer==='inherit' ? '' : f.notes.trim()};
         return own ? update('comparison_answers',own,fields) : insert('comparison_answers',{
@@ -123,6 +128,7 @@ export function setupComparison({getData,openForm,insert,update,operation,show,r
         show();
       },
       'compare-add':pickOption,'compare-criterion':criterionForm,'compare-answer':answerForm,
+      'compare-criteria':() => criterionCatalogForm({data:getData(),openForm,operation,listId:list().id}),
       'compare-filter':filter,'compare-questions':id => filter('ask',id),'compare-decisions':id => filter('decide',id),
       'compare-criterion-delete':deleteCriterion,
       'compare-remove':async id => {

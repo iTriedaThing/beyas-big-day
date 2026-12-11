@@ -1,5 +1,5 @@
 // Used by the mock preview and app wiring tests. Each installation starts a fresh wedding.
-export function installMock(menuEstimate) {
+export function installMock(menuEstimate, {sharedPreview=false,starterCriteria}={}) {
   const w = '10000000-0000-0000-0000-000000000001', a = '00000000-0000-0000-0000-000000000001', b = '00000000-0000-0000-0000-000000000002';
   const fixture = {
     wedding:{id:w,name:'Beya’s big day',currency:'USD',cap_cents:1000000,wedding_date:'2027-06-19',planning_headcount:90,time_zone:'America/New_York',version:1,aisle_step:null,aisle_paused:false},
@@ -14,6 +14,12 @@ export function installMock(menuEstimate) {
   fixture.planner_ready=true;fixture.feedback_ready=true;fixture.itinerary_ready=true;
   fixture.guest_import_ready=true;
   fixture.comparison_ready=true;
+  fixture.vendor_packages_ready=true;
+  if (starterCriteria) {
+    fixture.vendor_criteria_ready=true;
+    fixture.criterion_catalog=[...starterCriteria('Venues'),...starterCriteria('Caterers'),{label:'Linens',section:'Reception'}]
+      .map((entry,index)=>({...entry,id:'standard-'+index}));
+  }
   for (const table of ['comparison_lists','comparison_options','comparison_criteria','comparison_answers']) fixture[table]=[];
   const guestImports=new Set();
   fixture.menu_ready=true;fixture.menu_courses=[
@@ -78,14 +84,19 @@ export function installMock(menuEstimate) {
     }
     const body=options.body ? JSON.parse(options.body):null;
     if(String(url).includes('/auth/')){
-      if(new URL(url).pathname==='/auth/v1/user')return Response.json({id:a,email:'preview@example.invalid'});
+      const viewer=sharedPreview && (body?.email==='partner@example.invalid' || options.headers?.Authorization==='Bearer fixture-partner');
+      const user=viewer ? {id:b,email:'partner@example.invalid'} : {id:a,email:'preview@example.invalid'};
+      if(new URL(url).pathname==='/auth/v1/user')return Response.json(user);
       if(new URL(url).pathname==='/auth/v1/recover')return Response.json({});
-      return Response.json({user:{id:a,email:'preview@example.invalid'},access_token:'fixture',refresh_token:'fixture',expires_in:3600});
+      return Response.json({user,access_token:viewer?'fixture-partner':'fixture',refresh_token:viewer?'fixture-partner':'fixture',expires_in:3600});
     }
     const path=String(url).split('/rest/v1/')[1];
+    const viewer=sharedPreview && options.headers?.Authorization==='Bearer fixture-partner';
     if(path==='rpc/planner_access')return Response.json({
-      operator:true,weddings:[{id:w,name:fixture.wedding.name}],incoming:[],outgoing:[...pendingLinks.values()],accepted_wedding:null
+      operator:!viewer,weddings:[{id:w,name:fixture.wedding.name,...(sharedPreview?{is_owner:!viewer}:{})}],
+      ...(sharedPreview?{feature_permissions_ready:true}:{}),incoming:[],outgoing:[...pendingLinks.values()],accepted_wedding:null
     });
+    if(viewer && path!=='rpc/shared_planner_snapshot') return Response.json({message:'Feature access required'},{status:403});
     if(path==='rpc/issue_planner_invite'){
       const email=body.recipient.trim().toLowerCase();
       const existing=[...pendingLinks.values()].find(i=>i.email===email && i.target===body.w);
@@ -96,7 +107,7 @@ export function installMock(menuEstimate) {
     }
     if(path==='rpc/revoke_planner_invite'){pendingLinks.delete(body.invitation);return Response.json(null);}
     if(path.startsWith('weddings?')&&(!options.method||options.method==='GET'))return Response.json([fixture.wedding]);
-    if(path==='rpc/budget_snapshot'){
+    if(path==='rpc/budget_snapshot' || sharedPreview && path==='rpc/shared_planner_snapshot'){
       fixture.seating_placements=fixture.seating_placements.filter(p=>{
         const g=fixture.guests.find(g=>g.id===p.guest_id), h=fixture.invitations.find(h=>h.id===g?.invitation_id);
         return g && h && !g.deleted && !h.deleted && !g.archived && !h.archived && g.rsvp!=='no';
@@ -117,6 +128,14 @@ export function installMock(menuEstimate) {
       }
       snapshot.menu_estimate=menuEstimate(snapshot);
       snapshot.expenses=snapshot.expenses.map(e=>e.id===snapshot.wedding.menu_expense_id?{...e,menu_linked:true,menu_estimate_cents:snapshot.menu_estimate.cents}:e);
+      if(viewer){
+        const {id,name,currency,time_zone}=snapshot.wedding;
+        const {vendors,vendor_photos,quotes,comparison_lists,comparison_criteria,comparison_options,comparison_answers,criterion_catalog}=snapshot;
+        return Response.json({wedding:{id,name,currency,time_zone},members:snapshot.members,permissions:{vendors:'view'},
+          vendor_packages_ready:true,vendor_criteria_ready:true,comparison_ready:true,
+          vendors,vendor_photos,quotes:quotes.map(({expense_id,...quote})=>quote),
+          comparison_lists,comparison_criteria,comparison_options,comparison_answers,criterion_catalog});
+      }
       snapshot.installments=snapshot.installments.filter(i=>snapshot.expenses.some(e=>e.id===i.expense_id&&e.agreed_cents!==null));
       return Response.json(snapshot);
     }
@@ -238,10 +257,53 @@ export function installMock(menuEstimate) {
       }
       guestImports.add(body.request_id);return Response.json(null);
     }
+    if(path==='rpc/save_vendor_package'){
+      const existing=fixture.quotes.find(q=>q.id===body.package);
+      if(existing){
+        if(existing.version!==body.expected) return Response.json({message:'The package changed. Refresh and review.'},{status:409});
+        Object.assign(existing,body.changes,{version:existing.version+1});
+      } else {
+        fixture.quotes.push({id:body.package,wedding_id:w,expense_id:null,version:1,...body.changes});
+      }
+      return Response.json(null);
+    }
+    if(path==='rpc/apply_vendor_criteria' && fixture.vendor_criteria_ready){
+      const {list_id,package_ids,criterion_ids,custom_label,custom_section}=body.request;
+      const selected=new Set(criterion_ids);
+      const key=label=>label.trim().toLowerCase();
+      if(custom_label){
+        let criterion=fixture.criterion_catalog.find(item=>key(item.label)===key(custom_label));
+        if(!criterion){
+          criterion={id:crypto.randomUUID(),label:custom_label,section:custom_section};
+          fixture.criterion_catalog.push(criterion);
+        }
+        selected.add(criterion.id);
+      }
+      for(const criterion of fixture.criterion_catalog.filter(item=>selected.has(item.id))){
+        if(list_id){
+          const rows=fixture.comparison_criteria.filter(row=>row.list_id===list_id && !row.removed);
+          if(rows.some(row=>row.catalog_id===criterion.id))continue;
+          const match=rows.find(row=>!row.catalog_id && key(row.label)===key(criterion.label));
+          if(match)match.catalog_id=criterion.id;
+          else fixture.comparison_criteria.push({id:crypto.randomUUID(),catalog_id:criterion.id,list_id,
+            label:criterion.label,section:criterion.section,position:(rows.length+1)*10,version:1,must_have:false});
+        }
+        for(const quote of fixture.quotes.filter(item=>package_ids?.includes(item.id))){
+          quote.package_items ||= [];
+          if(quote.package_items.some(item=>item.criterion_id===criterion.id))continue;
+          const match=quote.package_items.find(item=>!item.criterion_id && key(item.label)===key(criterion.label));
+          if(match)match.criterion_id=criterion.id;
+          else quote.package_items.push({criterion_id:criterion.id,label:criterion.label,offer:'unknown',notes:''});
+          quote.version++;
+        }
+      }
+      return Response.json(null);
+    }
     if(path==='rpc/create_comparison'){
       if(!fixture.comparison_lists.some(l=>l.id===body.list)){
         fixture.comparison_lists.push({id:body.list,wedding_id:w,name:body.title,version:1});
         body.starters.forEach((c,index)=>fixture.comparison_criteria.push({...c,id:crypto.randomUUID(),wedding_id:w,list_id:body.list,
+          catalog_id:fixture.criterion_catalog?.find(item=>item.label===c.label)?.id ?? null,
           position:(index+1)*10,must_have:false,version:1}));
         if(body.vendor)fixture.comparison_options.push({id:crypto.randomUUID(),wedding_id:w,list_id:body.list,
           vendor_id:body.vendor,quote_id:body.quote,selected:true,version:1});
@@ -280,5 +342,9 @@ export function installMock(menuEstimate) {
     }
     return Response.json({message:'Fixture route missing'},{status:400});
   };
+  installMockSocket();
+}
+
+export function installMockSocket() {
   globalThis.WebSocket=class {static OPEN=1;readyState=1;constructor(){queueMicrotask(()=>this.onopen?.());}send(raw){const message=JSON.parse(raw);if(message.event==='phx_join')queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({event:'phx_reply',ref:message.ref,payload:{status:'ok'}})}));}close(){this.readyState=3;this.onclose?.();}};
 }

@@ -275,6 +275,11 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('tab-planning');assert.match(el('main').innerHTML,/<h2>Your road to/);
   await click('tab-vendors');assert.match(el('main').innerHTML,/<a href="https:\/\/example.invalid\//);
   assert.ok(el('main').innerHTML.includes('<p class="preline">Seasonal menu.\nIncludes service.\n\nAsk about &lt;rain&gt; &amp; wind.</p>'));
+  await click('vendor-note','vendor');
+  assert.doesNotMatch(el('fields').innerHTML,/Contact person|Website/);
+  await submit({note:' \n '},/Enter a note/);
+  await submit({note:'Tour with Sam\n\nAsk about <candles> & power.'});
+  assert.ok(el('main').innerHTML.includes('Ask about &lt;rain&gt; &amp; wind.\n\nTour with Sam\n\nAsk about &lt;candles&gt; &amp; power.'));
   await click('compare-vendor','vendor');
   await click('compare-create','Caterers');
   await submit({name:'Catering shortlist'});
