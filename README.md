@@ -233,4 +233,4 @@ After the planner migration is applied, add `--planner` to check all twelve tabl
 
 ## Planner invitation email
 
-Email delivery is opt-in. The default **Create invitation link** flow works without a mail provider. See the [email rollout and test instructions](BETA-ENROLLMENT-RUNBOOK.md#planner-invitation-email) before enabling **Send invitation**.
+**Send invitation** emails the private link. Use **Pending invitations → Show link → Copy link** to share it manually. See the [email rollout and test instructions](BETA-ENROLLMENT-RUNBOOK.md#planner-invitation-email) for provider setup and manual-only mode.

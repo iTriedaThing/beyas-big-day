@@ -31,7 +31,7 @@ update public.wedding_members set is_owner = true where user_id = :'owner' and w
 do $$begin
   if not exists(select from pg_roles where rolname='service_role') then create role service_role nologin; end if;
 end $$;
-\ir ../supabase/migrations/20261212195212_planner_invitation_email.sql
+\ir ../supabase/migrations/20261212214414_planner_invitation_email.sql
 
 select pg_temp.assert((select count(*) = 3 from public.wedding_members where is_owner),
   'backfill promotes every existing wedding membership');

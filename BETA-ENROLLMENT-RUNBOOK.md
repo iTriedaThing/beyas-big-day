@@ -76,12 +76,12 @@ The local PostgreSQL suite covers the signup hook, invitation lifecycle, members
 
 ## Planner invitation email
 
-The default setting in `docs/config.js` keeps manual links available during setup. The email feature uses the existing invitation IDs and signup hook. A new recipient still needs the separate Supabase Auth confirmation email. Verify the custom SMTP settings in step 2 above.
+Production enables email invitations in `docs/config.js`. Set `invitationEmail` to false during setup in a new environment. The email feature uses the existing invitation IDs and signup hook. A new recipient still needs the separate Supabase Auth confirmation email. Verify the custom SMTP settings in step 2 above.
 
 ### Rollout after approval
 
 1. Verify a sending domain in Resend using the DNS records it provides. Disable click tracking for invitation links. Create a sending-only key restricted to the domain.
-2. Apply `20261212195212_planner_invitation_email.sql` after the feature permissions migration. The migration adds private send history and two service-only RPCs. Existing invitations stay active.
+2. Apply `20261212214414_planner_invitation_email.sql` after the feature permissions migration. The migration adds private send history and two service-only RPCs. Existing invitations stay active.
 3. In Supabase Edge Function secrets, set `RESEND_API_KEY` and `INVITATION_FROM` (a display name and verified sender address). The function also requires the hosted `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Keep credentials out of browser config and Git.
 4. Deploy `send-invitation` with JWT verification enabled. Confirm the planner URL in `supabase/functions/send-invitation/mail.js` matches the production Pages URL. It controls the allowed browser origin, logo and invitation link.
 5. Set `invitationEmail` to true in `docs/config.js` and publish the frontend. Set it back to false to restore manual mode. To stop server-side sends, remove the provider key from the function secrets.
