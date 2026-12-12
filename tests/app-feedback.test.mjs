@@ -774,4 +774,12 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('logout');
   assert.equal(document.title,'Our Big Day');
   assert.doesNotMatch(el('main').innerHTML,/Second wedding|Second-only guest/);
+  window.location.search='?invitation=160da7f3-cdc5-4869-9401-4bf647eb85a7';
+  await import('../docs/app.js?invited');
+  await settle();
+  assert.match(el('main').innerHTML,/Create your account.*Already have an account/);
+  await click('back-to-login');
+  assert.match(el('main').innerHTML,/id="login".*Create invited account/);
+  await click('register-invited');
+  assert.match(el('main').innerHTML,/id="register-invited"/);
 });

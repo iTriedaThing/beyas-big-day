@@ -27,8 +27,8 @@ The Aisle frontend and migration went live on the hosted planner on November 24,
 
 ### Invite yourself as a new user
 
-1. In your regular browser, sign in with your operator account. Open **Weddings & invitations → Invite someone**, choose **New beta wedding**, and enter an email address you control that has never registered for Our Big Day. Use a different address from your operator login. Click **Create invitation link** and copy the link.
-2. Paste the link into a different browser profile or open it on your phone while signed out of the planner. Click **Create invited account**. First try a different, unused email address you control. Expect an invitation error and no account confirmation. Retry with the exact invited address and a password. The app should ask you to check your email.
+1. In your regular browser, sign in with your operator account. Open **Weddings & invitations → Invite someone**, choose **New beta wedding**, and enter an email address you control that has never registered for Our Big Day. Use a different address from your operator login. Click **Send invitation**.
+2. Open **Start planning your Big Day.** in a different browser profile or on your phone while signed out. The link opens **Create your account**. First try a different, unused email address you control. Expect an invitation error and no account confirmation. Retry with the exact invited address and a password. The app should ask you to check your email.
 3. Open the confirmation link in the test browser or phone. If your email app normally opens your regular browser, copy the link and paste it into the test browser. After confirmation, the planner should show **Create your private wedding**. Enter a display name, name the wedding **Aisle rehearsal**, choose a time zone, and click **Create wedding**. Expect Aisle to open at **Set wedding details**. Beya’s Big Day should be absent from the test account’s wedding list.
 4. Reopen the original planner invitation while signed in as the test account. It should open the same wedding. Check **Weddings & invitations** if you want to confirm there is a single rehearsal wedding.
 
@@ -76,6 +76,8 @@ The local PostgreSQL suite covers the signup hook, invitation lifecycle, members
 
 ## Planner invitation email
 
+Edit the baseline wording in `supabase/functions/send-invitation/copy.js`. For a copy experiment, pass a variant as the third argument to `message(invite, id, variant)` in `mail.js`. The variant can override one field with `context => ({...invitationCopy(context), action: 'Get started'})`. Both formats use the same action and invitation URL.
+
 Production enables email invitations in `docs/config.js`. Set `invitationEmail` to false during setup in a new environment. The email feature uses the existing invitation IDs and signup hook. A new recipient still needs the separate Supabase Auth confirmation email. Verify the custom SMTP settings in step 2 above.
 
 ### Rollout after approval
@@ -88,7 +90,7 @@ Production enables email invitations in `docs/config.js`. Set `invitationEmail` 
 
 ### Verification
 
-Use approved test addresses for a new wedding and a collaborator. Select **Send invitation**, check the message and access summary, and open **Review invitation** in a fresh browser. Check new account confirmation and existing account sign-in. Verify the same pending status in a fresh session and as a second owner. Confirm a restricted member cannot send. Check that revocation invalidates the link.
+Use approved test addresses for a new wedding and a collaborator. Select **Send invitation**. Check that the email body omits permissions and the recipient address. The collaborator button uses the sender’s display name, for example **Join Alex’s Big Day**. Open it in a fresh browser and verify **Create your account** appears first. Check new account confirmation and the **Sign in** option for existing accounts. Confirm the access summary appears in the planner before joining. Verify the same pending status in a fresh session and as a second owner. Confirm a restricted member cannot send. Check that revocation invalidates the link.
 
 **Last sent** records provider acceptance. Check Resend for delivery or bounces. Each invitation has a one-minute cooldown and each sender has ten attempts per rolling hour. Submitting the same active invitation again reuses its link. Use **Resend email** for an intentional repeat. If status is unknown, refresh after a minute and check the provider before retrying. **Show link → Copy link** remains available after a failure.
 
