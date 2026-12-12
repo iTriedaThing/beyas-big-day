@@ -230,7 +230,10 @@ async function start(options={}) {
       renderAccount();
       if (api.pending) {
         $('#main').innerHTML=`<section class="panel"><h1>Finish your pending save</h1><p>Confirm the original save before choosing a wedding.</p>${btn('access-retry','Retry original save')}</section>`;
-      } else showAccess(options);
+      } else {
+        showAccess(options);
+        if (options.mailNotice) notify(options.mailNotice, Boolean(options.issued));
+      }
       return;
     }
     clearInviteLink();
@@ -253,7 +256,7 @@ function clearInviteLink() {
 }
 function showAccess(options={}) {
   hubOptions=options;
-  $('#main').innerHTML=renderAccess(access,{...options,linkId:inviteLink,origin:window.location.href});
+  $('#main').innerHTML=renderAccess(access,{...options,linkId:inviteLink,origin:window.location.href,emailEnabled:config.invitationEmail});
   const accept=$('#accept-planner-invite'), issue=$('#issue-planner-invite');
   if (accept) accept.onsubmit=e=>submitAccess(e,'accept_planner_invite',f=>({invitation:accept.dataset.id,member_name:f.member_name,wedding_name:f.wedding_name||null,zone:f.zone||null}));
   if (issue) {
@@ -303,6 +306,21 @@ async function showFeatureManagement(id, selectedMember) {
     };
   }
 }
+async function emailInvitation(id, target, resend) {
+  const epoch=sessionEpoch;
+  notify('Sending invitation…',true);
+  const status=await api.sendInvitation(id,resend).catch(()=>'unknown');
+  if (epoch!==sessionEpoch) return;
+  const messages={
+    sent:'Invitation accepted by the email service.',
+    existing:'Invitation already requested. Check its status under Pending invitations.',
+    limited:'Sending is limited to once per invitation per minute and 10 emails per hour. Try again later.',
+    failed:'Email service rejected the invitation. Copy the link or try again later.',
+    unknown:'Email status unknown. Check with the recipient before resending or share the link privately.',
+  };
+  const success=status==='sent' || status==='existing';
+  await start({hub:true,target,issued:success ? null : id,mailNotice:messages[status] || messages.unknown});
+}
 async function submitAccess(event,command,body) {
   event.preventDefault();
   const form=event.currentTarget, submit=form.querySelector('button'), epoch=sessionEpoch;
@@ -312,6 +330,7 @@ async function submitAccess(event,command,body) {
     const id=await api.request('rpc/'+command,{method:'POST',body:args});
     if (epoch!==sessionEpoch || !form.isConnected) return;
     if (command==='accept_planner_invite') await start({wedding:id});
+    else if (config.invitationEmail) await emailInvitation(id,args.w||'new',false);
     else await start({hub:true,issued:id,target:args.w||'new'});
   } catch(error) {
     if (epoch===sessionEpoch && form.isConnected) {
@@ -1466,6 +1485,18 @@ const actions = {
   'open-wedding':id=>start({wedding:id}),
   'choose-planner-invite':id=>showAccess({...hubOptions,selected:id,issued:null}),
   'show-invite-link':id=>showAccess({...hubOptions,issued:id}),
+  'email-invite':id=>emailInvitation(id,hubOptions?.target,true),
+  'copy-invite':async()=>{
+    const field=$('#f-share-link');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      notify('Invitation link copied.');
+    } catch {
+      field.focus();
+      field.select();
+      notify('Copy the selected link manually.');
+    }
+  },
   'revoke-planner-invite':async id=>{
     const epoch=sessionEpoch;
     await api.request('rpc/revoke_planner_invite',{method:'POST',body:{invitation:id}});

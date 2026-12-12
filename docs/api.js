@@ -145,6 +145,13 @@ export class Api {
     }
     return result;
   }
+  async sendInvitation(id, resend = false) {
+    const response = await this.#authenticatedFetch('/functions/v1/send-invitation', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id,resend}),
+    }, {retry:true, timeoutMs:30000});
+    if (!response.ok) return 'unknown';
+    return (await response.json()).status;
+  }
   get pendingKey() { return this.prefix + 'pending:' + this.session?.user.id; }
   get pending() { return JSON.parse(this.storage.getItem(this.pendingKey) || 'null'); }
   discardPending() {

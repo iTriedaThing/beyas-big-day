@@ -230,3 +230,7 @@ The [snapshot regression](tests/snapshot-access.sql) compares the full planner r
 Run `node scripts/check-public-access.mjs` to verify that the configured hosted project's nine tables and budget-snapshot RPC deny signed-out Data API requests. This uses only the publishable key, writes no records, and does not replace the member/outsider checks in `VERIFICATION.md`.
 
 After the planner migration is applied, add `--planner` to check all twelve tables and the snapshot RPC (13 signed-out access checks).
+
+## Planner invitation email
+
+Email delivery is opt-in. The default **Create invitation link** flow works without a mail provider. See the [email rollout and test instructions](BETA-ENROLLMENT-RUNBOOK.md#planner-invitation-email) before enabling **Send invitation**.

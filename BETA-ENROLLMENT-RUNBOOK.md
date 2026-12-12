@@ -73,3 +73,23 @@ The migration promotes existing memberships to owners in their own weddings and 
 Use separate test weddings and accounts. From an account in a different wedding, confirm you cannot read or edit the rehearsal wedding or access its exports or private photos. With an account that belongs to both test weddings, switch weddings while a refresh is pending and confirm that records and exports only reflect the selected wedding. Sign out and confirm the planner clears. Use two hosted browser sessions to verify synchronization. [Hosted verification guide](VERIFICATION.md)
 
 The local PostgreSQL suite covers the signup hook, invitation lifecycle, membership, and data boundaries. Run it on a fresh disposable database with `psql -X -v ON_ERROR_STOP=1 -d <test-db> -f tests/all.sql`. Test real Auth email delivery and Realtime against the configured hosted services.
+
+## Planner invitation email
+
+The default setting in `docs/config.js` keeps manual links available during setup. The email feature uses the existing invitation IDs and signup hook. A new recipient still needs the separate Supabase Auth confirmation email. Verify the custom SMTP settings in step 2 above.
+
+### Rollout after approval
+
+1. Verify a sending domain in Resend using the DNS records it provides. Disable click tracking for invitation links. Create a sending-only key restricted to the domain.
+2. Apply `20261212195212_planner_invitation_email.sql` after the feature permissions migration. The migration adds private send history and two service-only RPCs. Existing invitations stay active.
+3. In Supabase Edge Function secrets, set `RESEND_API_KEY` and `INVITATION_FROM` (a display name and verified sender address). The function also requires the hosted `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Keep credentials out of browser config and Git.
+4. Deploy `send-invitation` with JWT verification enabled. Confirm the planner URL in `supabase/functions/send-invitation/mail.js` matches the production Pages URL. It controls the allowed browser origin, logo and invitation link.
+5. Set `invitationEmail` to true in `docs/config.js` and publish the frontend. Set it back to false to restore manual mode. To stop server-side sends, remove the provider key from the function secrets.
+
+### Verification
+
+Use approved test addresses for a new wedding and a collaborator. Select **Send invitation**, check the message and access summary, and open **Review invitation** in a fresh browser. Check new account confirmation and existing account sign-in. Verify the same pending status in a fresh session and as a second owner. Confirm a restricted member cannot send. Check that revocation invalidates the link.
+
+**Last sent** records provider acceptance. Check Resend for delivery or bounces. Each invitation has a one-minute cooldown and each sender has ten attempts per rolling hour. Submitting the same active invitation again reuses its link. Use **Resend email** for an intentional repeat. If status is unknown, refresh after a minute and check the provider before retrying. **Show link → Copy link** remains available after a failure.
+
+Run `node --test tests/invitation-mail.test.mjs` for simulated delivery. The disposable PostgreSQL suite in `tests/all.sql` checks authorization, shared status, duplicate prevention and cooldown.

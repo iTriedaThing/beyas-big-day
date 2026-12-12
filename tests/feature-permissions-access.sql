@@ -28,6 +28,10 @@ insert into public.wedding_members values
 \ir ../supabase/migrations/20261128154300_fix_vendor_photo_upload.sql
 update public.wedding_members set is_owner = true where user_id = :'owner' and wedding_id = :'wedding';
 \ir ../supabase/migrations/20261201133014_wedding_feature_permissions.sql
+do $$begin
+  if not exists(select from pg_roles where rolname='service_role') then create role service_role nologin; end if;
+end $$;
+\ir ../supabase/migrations/20261212195212_planner_invitation_email.sql
 
 select pg_temp.assert((select count(*) = 3 from public.wedding_members where is_owner),
   'backfill promotes every existing wedding membership');
@@ -109,6 +113,19 @@ select public.issue_scoped_planner_invite(:'wedding','scope-smoke@example.invali
 select pg_temp.assert(public.issue_scoped_planner_invite(:'wedding','scope-smoke@example.invalid',
   '{"moodboard":"view","guests":"view"}') = :'scoped_invite', 'same grants reuse the pending link');
 select public.issue_scoped_planner_invite(:'wedding','other-pending@example.invalid','{}') as other_invite \gset
+select pg_temp.assert_denied(format('select public.claim_invitation_mail(%L,%L,false)', :'owner', :'scoped_invite'));
+set local role service_role;
+select pg_temp.assert(public.claim_invitation_mail(:'manager',:'scoped_invite',false) is null,'manager cannot email');
+select pg_temp.assert(public.claim_invitation_mail(:'owner',:'stale_invite',false) is null,'revoked invite cannot send');
+select pg_temp.assert(public.claim_invitation_mail(:'owner',:'founder_invite',false)->>'email'='founder@example.invalid','operator can email');
+select public.claim_invitation_mail(:'owner',:'scoped_invite',false)->>'attempt' as attempt \gset
+select public.finish_invitation_mail(:'attempt','sent');
+select pg_temp.assert(public.claim_invitation_mail(:'owner',:'scoped_invite',false)->>'status'='existing','duplicate blocked');
+select pg_temp.assert(public.claim_invitation_mail(:'owner',:'scoped_invite',true)->>'status'='limited','cooldown enforced');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', :'co_owner', true);
+select pg_temp.assert(exists(select from jsonb_array_elements(public.planner_access(null)->'outgoing') i
+  where i->>'id'=:'scoped_invite' and i->>'mail_status'='sent' and i->>'sent_at' is not null),'shared send status');
 
 select set_config('request.jwt.claim.sub', :'founder', true);
 select public.accept_planner_invite(:'founder_invite','Founder','Founded wedding','UTC') as founded \gset
