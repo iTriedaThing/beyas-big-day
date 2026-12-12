@@ -67,7 +67,9 @@ export async function handleInvitation(request, env, send = fetch) {
   const key = env('SUPABASE_SERVICE_ROLE_KEY');
   const provider = env('RESEND_API_KEY');
   const from = env('INVITATION_FROM');
-  if (!url || !key || !provider || !from) return reply('unavailable',503);
+  if (!url?.trim() || !key?.trim()) return reply('missing_backend',503);
+  if (!provider?.trim()) return reply('missing_provider_key',503);
+  if (!from?.trim()) return reply('missing_sender',503);
 
   async function rpc(name, args) {
     const result = await send(url+'/rest/v1/rpc/'+name, {
@@ -78,34 +80,43 @@ export async function handleInvitation(request, env, send = fetch) {
     return result;
   }
 
+  let invite;
+  let stage = 'auth_unavailable';
   try {
     const auth = await send(url+'/auth/v1/user', {
       headers:{apikey:key, Authorization:token}, signal:AbortSignal.timeout(5000),
     });
-    if (!auth.ok) return reply('unauthorized',401);
+    if (auth.status === 401 || auth.status === 403) return reply('unauthorized',401);
+    if (!auth.ok) return reply(stage,503);
     const user = await auth.json();
+    stage = 'claim_failed';
     const claim = await rpc('claim_invitation_mail', {
       actor:user.id, invitation_id:body.id, resend:body.resend,
     });
-    const invite = await claim.json();
+    invite = await claim.json();
     if (!invite) return reply('unavailable',403);
     if (invite.status) return reply(invite.status);
-    let outcome = 'unknown';
-    try {
-      const response = await send('https://api.resend.com/emails', {
-        method:'POST', signal:AbortSignal.timeout(10000),
-        headers:{Authorization:'Bearer '+provider, 'Content-Type':'application/json',
-          'Idempotency-Key':'planner/'+invite.attempt},
-        body:JSON.stringify({from, to:[invite.email], ...message(invite, body.id)}),
-      });
-      if (response.ok && (await response.json()).id) outcome = 'sent';
-      else if (response.status >= 400 && response.status < 500) outcome = 'failed';
-    } catch {
-      // A timeout can occur after the provider accepted the message.
-    }
-    await rpc('finish_invitation_mail',{attempt_id:invite.attempt, outcome});
-    return reply(outcome);
   } catch {
-    return reply('unknown',503);
+    return reply(stage,503);
   }
+
+  let outcome = 'unknown';
+  try {
+    const response = await send('https://api.resend.com/emails', {
+      method:'POST', signal:AbortSignal.timeout(10000),
+      headers:{Authorization:'Bearer '+provider, 'Content-Type':'application/json',
+        'Idempotency-Key':'planner/'+invite.attempt},
+      body:JSON.stringify({from, to:[invite.email], ...message(invite, body.id)}),
+    });
+    if (response.ok && (await response.json()).id) outcome = 'sent';
+    else if (response.status >= 400 && response.status < 500) outcome = 'failed';
+  } catch {
+    // A timeout can occur after the provider accepted the message.
+  }
+  try {
+    await rpc('finish_invitation_mail',{attempt_id:invite.attempt, outcome});
+  } catch {
+    if (outcome === 'sent') return reply('sent_unrecorded');
+  }
+  return reply(outcome);
 }

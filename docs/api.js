@@ -149,8 +149,18 @@ export class Api {
     const response = await this.#authenticatedFetch('/functions/v1/send-invitation', {
       method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id,resend}),
     }, {retry:true, timeoutMs:30000});
-    if (!response.ok) return 'unknown';
-    return (await response.json()).status;
+    const result = await response.json().catch(() => null);
+    if (response.ok) return result?.status || 'unknown';
+    if (response.status === 401) return 'unauthorized';
+    if (response.status === 403) return 'unavailable';
+    if (response.status === 400 && result?.status === 'invalid') return 'invalid';
+    if (response.status === 503) {
+      // Older deployments returned "unavailable" for every missing setting.
+      if (result?.status === 'unavailable') return 'missing_config';
+      const failures = ['missing_backend','missing_provider_key','missing_sender','auth_unavailable','claim_failed'];
+      if (failures.includes(result?.status)) return result.status;
+    }
+    return 'unknown';
   }
   get pendingKey() { return this.prefix + 'pending:' + this.session?.user.id; }
   get pending() { return JSON.parse(this.storage.getItem(this.pendingKey) || 'null'); }

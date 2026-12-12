@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handleInvitation,message} from '../supabase/functions/send-invitation/mail.js';
-import {renderAccess} from '../docs/enrollment.js';
+import {invitationNotice,renderAccess} from '../docs/enrollment.js';
 import {Api} from '../docs/api.js';
 
 const id='160da7f3-cdc5-4869-9401-4bf647eb85a7';
@@ -80,14 +80,64 @@ test('provider rejection and ambiguous timeouts are recorded distinctly',async()
   }
 });
 
+function browserApi(fetcher){
+  const api=new Api({supabaseUrl:origin,publishableKey:'public'},{getItem:()=>null},fetcher);
+  api.session={user:{id:'member'},access_token:'fixture',expires_at:Date.now()/1000+3600};
+  return api;
+}
+
+test('missing sender setting survives the function and browser error path',async()=>{
+  let calls=0;
+  const settings={SUPABASE_URL:origin,SUPABASE_SERVICE_ROLE_KEY:'fixture',RESEND_API_KEY:'fixture',INVITATION_FORM:'typo'};
+  const api=browserApi((url,options)=>handleInvitation(new Request(url,options),name=>settings[name],async()=>{calls++;}));
+  const status=await api.sendInvitation(id);
+  assert.equal(status,'missing_sender');
+  assert.match(invitationNotice(status),/wasn’t sent.*INVITATION_FROM/);
+  settings.INVITATION_FROM='   ';
+  assert.equal(await api.sendInvitation(id,true),'missing_sender');
+  delete settings.RESEND_API_KEY;
+  assert.match(invitationNotice(await api.sendInvitation(id)),/RESEND_API_KEY/);
+  assert.equal(calls,0);
+});
+
+test('browser distinguishes configuration failures from denied and ambiguous responses',async()=>{
+  for(const [code,status,expected] of [
+    [503,'unavailable','missing_config'],[403,'unavailable','unavailable'],
+    [503,'unknown','unknown'],[503,'sent','unknown'],[502,'private detail','unknown'],
+  ]){
+    const api=browserApi(async()=>Response.json({status},{status:code}));
+    assert.equal(await api.sendInvitation(id),expected);
+  }
+  const api=browserApi(async()=>new Response('unavailable',{status:503}));
+  assert.equal(await api.sendInvitation(id),'unknown');
+  assert.doesNotMatch(invitationNotice('private detail'),/private detail/);
+});
+
+test('a database failure before sending differs from one after acceptance',async()=>{
+  for(const failAt of ['auth','claim','finish']){
+    let sends=0;
+    const api=browserApi((url,options)=>handleInvitation(new Request(url,options),env,async path=>{
+      if(path.endsWith('/user') && failAt!=='auth') return Response.json({id:'verified'});
+      if(path.endsWith('claim_invitation_mail') && failAt!=='claim') return Response.json(invite);
+      if(path.endsWith('/emails')){
+        sends++;
+        return Response.json({id:'accepted'});
+      }
+      throw new Error('private detail');
+    }));
+    const expected={auth:'auth_unavailable',claim:'claim_failed',finish:'sent_unrecorded'};
+    assert.equal(await api.sendInvitation(id),expected[failAt]);
+    assert.equal(sends,failAt==='finish'?1:0);
+  }
+});
+
 test('browser sends only the invitation ID and explicit resend intent',async()=>{
-  const api=new Api({supabaseUrl:origin,publishableKey:'public'},{getItem:()=>null},async(url,options)=>{
+  const api=browserApi(async(url,options)=>{
     assert.equal(url,origin+'functions/v1/send-invitation');
     assert.equal(options.headers.Authorization,'Bearer fixture');
     assert.deepEqual(JSON.parse(options.body),{id,resend:true});
     return Response.json({status:'sent'});
   });
-  api.session={user:{id:'member'},access_token:'fixture',expires_at:Date.now()/1000+3600};
   assert.equal(await api.sendInvitation(id,true),'sent');
 });
 

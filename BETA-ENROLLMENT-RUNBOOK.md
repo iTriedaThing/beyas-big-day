@@ -92,4 +92,6 @@ Use approved test addresses for a new wedding and a collaborator. Select **Send 
 
 **Last sent** records provider acceptance. Check Resend for delivery or bounces. Each invitation has a one-minute cooldown and each sender has ten attempts per rolling hour. Submitting the same active invitation again reuses its link. Use **Resend email** for an intentional repeat. If status is unknown, refresh after a minute and check the provider before retrying. **Show link → Copy link** remains available after a failure.
 
+If the planner reports a missing sender or provider key, check the exact names `INVITATION_FROM` and `RESEND_API_KEY` in Edge Function secrets. After correcting the setting, use **Send email** on the pending invitation. If the provider accepted an email but the planner failed to record its status, check Resend before retrying.
+
 Run `node --test tests/invitation-mail.test.mjs` for simulated delivery. The disposable PostgreSQL suite in `tests/all.sql` checks authorization, shared status, duplicate prevention and cooldown.

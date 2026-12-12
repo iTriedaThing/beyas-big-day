@@ -11,7 +11,7 @@ import {guestLabel, receptionAssignment, renderSeating, renderUnassignedGuests, 
 import {seatingForm} from './seating-editor.js';
 import {canResizeReceptionFloor, floorPositionLimits, mountReceptionFloor, receptionFloor, validFloorPosition} from './reception-floor.js';
 import { config } from './config.js';
-import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest} from './enrollment.js';
+import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest,invitationNotice} from './enrollment.js';
 import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
 import { cents, money, quoteTotal, quotePriceBasis, summarize, installmentBalance, csv, localDate } from './budget.js';
 import {escapeHTML as esc,button as btn,input,textarea as area,select} from './ui.js';
@@ -312,15 +312,8 @@ async function emailInvitation(id, target, resend) {
   notify('Sending invitation…',true);
   const status=await api.sendInvitation(id,resend).catch(()=>'unknown');
   if (epoch!==sessionEpoch) return;
-  const messages={
-    sent:'Invitation accepted by the email service.',
-    existing:'Invitation already requested. Check its status under Pending invitations.',
-    limited:'Sending is limited to once per invitation per minute and 10 emails per hour. Try again later.',
-    failed:'Email service rejected the invitation. Copy the link or try again later.',
-    unknown:'Email status unknown. Check with the recipient before resending or share the link privately.',
-  };
-  const success=status==='sent' || status==='existing';
-  await start({hub:true,target,issued:success ? null : id,mailNotice:messages[status] || messages.unknown});
+  const success=status==='sent' || status==='existing' || status==='sent_unrecorded';
+  await start({hub:true,target,issued:success ? null : id,mailNotice:invitationNotice(status)});
 }
 async function submitAccess(event,command,body) {
   event.preventDefault();
