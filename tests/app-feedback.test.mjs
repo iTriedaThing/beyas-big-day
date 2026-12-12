@@ -16,14 +16,19 @@ test('feedback flows render and save through the app; Forecast survives polling 
     constructor(id){this.id=id;this.textContent='';this.open=false;this.isConnected=true;this.disabled=false;this.value='';this.dataset={};this.style={setProperty(){},removeProperty(){}};this.classList={toggle(){},add(){},remove(){}};this.listeners=new Map();}
     set innerHTML(html){
       this.html=html;
+      this.htmlWrites=(this.htmlWrites||0)+1;
       for(const match of html.matchAll(/(?:^|\s)id="([^"]+)"/g))elements.set(match[1],new Element(match[1]));
+      this.regions=new Map(Array.from(html.matchAll(/<div id="([^"]+)"><\/div>/g),([,id])=>[id,elements.get(id)]));
       for(const [,id,options] of html.matchAll(/<select id="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)){
         elements.get(id).value=options.match(/<option value="([^"]*)" selected>/)?.[1]??options.match(/<option value="([^"]*)"/)?.[1]??'';
       }
     }
-    get innerHTML(){return this.html||'';}
+    get innerHTML(){
+      return (this.html||'').replace(/(<div id="([^"]+)">)<\/div>/g,(_,tag,id)=>
+        `${tag}${this.regions.get(id).innerHTML}</div>`);
+    }
     replaceChildren(){this.innerHTML='';}
-    querySelector(){return new Element('button');}
+    querySelector(selector){return selector.startsWith('#') ? this.regions?.get(selector.slice(1))||null : new Element('button');}
     querySelectorAll(){return [];}
     showModal(){this.open=true;}
     close(){this.open=false;this.listeners.get('close')?.();}
@@ -363,6 +368,12 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.ok(el('main').innerHTML.includes(partnerBoard));
   el('editor').close();await click('moodboard-edit');await submit({url:'https://www.pinterest.com/example/wedding/'});
   assert.match(el('main').innerHTML,/<iframe class="moodboard-frame"/);
+  const ownerPreview=el('main').querySelector('#moodboard-preview');
+  const ownerPreviewWrites=ownerPreview.htmlWrites;
+  poll.fn();await settle();
+  windowListeners.get('focus')();await settle();
+  assert.equal(el('main').querySelector('#moodboard-preview'),ownerPreview);
+  assert.equal(ownerPreview.htmlWrites,ownerPreviewWrites,'owner sync leaves the preview DOM untouched');
   await click('tab-itinerary');assert.match(el('main').innerHTML,/Day-of itinerary/);assert.match(el('main').innerHTML,/Ben gets ready/);assert.match(el('main').innerHTML,/Maya gets ready/);
   await click('itinerary-new');await submit({title:'Shared first look',track:'Wedding party',start_time:'10:30',end_time:'11:00',day_offset:'0',location:'Courtyard',vendor_id:'',notes:'Bring flowers'});
   listeners.get('change')({target:{id:'f-itinerary-track',value:'Wedding party'}});
@@ -525,9 +536,13 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('tab-moodboard');
   assert.match(el('main').innerHTML,/class="moodboard-frame"/);
   assert.doesNotMatch(el('main').innerHTML,/moodboard-edit|moodboard-remove/);
+  const sharedPreview=el('main').querySelector('#moodboard-preview');
+  const sharedPreviewWrites=sharedPreview.htmlWrites;
   sharedSnapshot={...sharedSnapshot,permissions:{guests:'view',moodboard:'delete'}};
   poll.fn();await settle();
   assert.match(el('main').innerHTML,/moodboard-edit[\s\S]*moodboard-remove/);
+  assert.equal(el('main').querySelector('#moodboard-preview'),sharedPreview);
+  assert.equal(sharedPreview.htmlWrites,sharedPreviewWrites,'grant updates leave an authorized preview untouched');
   await click('moodboard-edit');
   assert.equal(el('editor').open,true);
   assert.match(el('fields').innerHTML,/pinterest\.com\/test\/board/);
@@ -535,6 +550,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   poll.fn();await settle();
   assert.equal(el('editor').open,false);
   assert.equal(el('fields').innerHTML,'');
+  assert.equal(el('main').querySelector('#moodboard-preview'),null);
   assert.doesNotMatch(el('main').innerHTML,/moodboard-frame|tab-moodboard|pinterest\.com/);
   assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"/);
   sharedSnapshot={
