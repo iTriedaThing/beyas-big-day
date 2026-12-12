@@ -81,6 +81,7 @@ const vendorComparison = setupComparison({
 });
 const menuPhotos = createPhotoCache(path => api.photo(path,{bucket:'menu-photos'}));
 const vendorPhotoCache = createPhotoCache(path => api.photo(path));
+const moodboardMarkup = new WeakMap();
 const fmt = value => money(value, data.wedding.currency);
 const vendorName = id => data.vendors.find(v => v.id === id)?.name || 'No vendor linked';
 const memberName = id => data.members.find(m => m.user_id === id)?.display_name || id;
@@ -444,9 +445,27 @@ function visibleMenuEstimate() {
 const guestViewOptions = () => ({readOnly:!canEditFeature(data,'guests'),canDelete:canDeleteFeature(data,'guests'),
   canEditSeating:canAssignGuests(data),canEditMenu:canChooseGuestMeals(data)});
 
+function renderPlanner(chrome,content) {
+  const main = $('#main');
+  if (tab!=='moodboard') {
+    main.innerHTML=chrome+content;
+    return;
+  }
+  if (!main.querySelector('#moodboard-preview')) {
+    main.innerHTML=`<div id="moodboard-chrome"></div><section class="panel">
+      <div id="moodboard-details"></div><div id="moodboard-preview"></div></section>`;
+  }
+  // Detaching an iframe resets its document and scroll position, even when reusing the node.
+  for (const [part,markup] of Object.entries({chrome,...content})) {
+    const region = $(`#moodboard-${part}`);
+    if (moodboardMarkup.get(region)===markup) continue;
+    region.innerHTML=markup;
+    moodboardMarkup.set(region,markup);
+  }
+}
+
 function renderSharedWedding() {
   const sections = plannerFeatures.filter(([feature])=>canViewFeature(data,feature));
-  const previousBoard = $('.moodboard-frame');
   if (!sections.some(([feature])=>feature===tab)) tab = sections[0]?.[0];
   if (taskFilter==='archived' && !canViewFeature(data,'archive')) taskFilter='all';
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
@@ -455,12 +474,12 @@ function renderSharedWedding() {
   const canDelete = canDeleteFeature(data,tab);
   renderAccount();
   document.title = data.wedding.name+' · Our Big Day';
-  $('#main').innerHTML = `<section class="intro"><h1>${esc(data.wedding.name)}</h1></section>
+  const chrome = `<section class="intro"><h1>${esc(data.wedding.name)}</h1></section>
     <div class="section-head utility-bar"><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}
       ${tab==='budget'?btn('export','Budget CSVs')+(readOnly?'':budgetActions()):''}</div></div>
     ${sections.length ? `<nav class="planner-nav" aria-label="Planner sections">${sections.map(([feature,label])=>
-      `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
-    ${tab==='budget' ? renderBudget()
+      `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}`;
+  const content = tab==='budget' ? renderBudget()
       : tab==='vendors' ? renderVendors()
       : tab==='guests' ? renderGuests(data,guestFilters,guestViewOptions())
       : tab==='planning' ? renderPlanning(data,taskFilter,today(),{readOnly,canDelete})
@@ -472,9 +491,8 @@ function renderSharedWedding() {
         canLinkBudget:canLinkCateringExpense(data),canChooseMeals:canChooseGuestMeals(data)})
       : tab==='archive' ? renderArchive(data)
       : tab==='seating' ? renderSeatingChart()
-      : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
-  const nextBoard = $('.moodboard-frame');
-  if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
+      : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>';
+  renderPlanner(chrome,content);
   if (tab==='menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
   if (tab==='vendors') void displayPhotos(data.vendor_photos,'storage_path','data-photo',vendorPhotoCache);
   updateBackToTop();
@@ -534,21 +552,18 @@ function render() {
 function renderFullWedding() {
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
   document.body.classList.toggle('printing-menu',tab==='menu');
-  const previousBoard=document.querySelector('.moodboard-frame');
   renderAccount();
   if (tab==='archive' && !Array.isArray(data.archive_entries)) tab='budget';
   const section = plannerSections[tab];
   const primary = section.primary?.() ?? '';
   const showAisle = isAisleOpen();
   document.title=data.wedding.name+' · Our Big Day';
-  $('#main').innerHTML = `<section class="intro"><div><p class="eyebrow">${data.members.map(m=>esc(m.display_name)).join(' + ')}</p><h1>${esc(data.wedding.name)}</h1><p class="intro-note">A little planning. A lot of love.</p>${countdown(data.wedding.wedding_date,today())}<p class="wedding-meta">${data.wedding.wedding_date?esc(displayDate(data.wedding.wedding_date)):'Our date is still a beautiful possibility'}<span>·</span>${esc(data.wedding.currency)}</p></div><div class="actions">${primary}</div></section>
+  const chrome = `<section class="intro"><div><p class="eyebrow">${data.members.map(m=>esc(m.display_name)).join(' + ')}</p><h1>${esc(data.wedding.name)}</h1><p class="intro-note">A little planning. A lot of love.</p>${countdown(data.wedding.wedding_date,today())}<p class="wedding-meta">${data.wedding.wedding_date?esc(displayDate(data.wedding.wedding_date)):'Our date is still a beautiful possibility'}<span>·</span>${esc(data.wedding.currency)}</p></div><div class="actions">${primary}</div></section>
     <div class="section-head utility-bar"><small id="sync" class="sync-status">${esc(syncStatus)}</small><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}${aisleReady(data.wedding)?`<button type="button" class="secondary" id="ask-aisle" data-action="aisle-toggle" aria-expanded="${showAisle}">Ask Aisle</button>`:''}${btn('settings','Wedding settings')}${btn('export','Budget CSVs')}</div></div>
     ${showAisle ? renderAisle(data,$('#f-aisle-vendor')?.value) : ''}
-    <nav class="planner-nav" id="planner-sections" aria-label="Planner sections">${plannerFeatures.filter(([id])=>id!=='archive'||Array.isArray(data.archive_entries)).map(([id,label],index)=>`<button type="button" data-action="tab-${id}" class="secondary" aria-pressed="${tab===id}"><span aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${label}</button>`).join('')}</nav>
-    ${section.render()}`;
+    <nav class="planner-nav" id="planner-sections" aria-label="Planner sections">${plannerFeatures.filter(([id])=>id!=='archive'||Array.isArray(data.archive_entries)).map(([id,label],index)=>`<button type="button" data-action="tab-${id}" class="secondary" aria-pressed="${tab===id}"><span aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${label}</button>`).join('')}</nav>`;
+  renderPlanner(chrome,section.render());
   updateBackToTop();
-  const nextBoard=document.querySelector('.moodboard-frame');
-  if(previousBoard&&nextBoard&&previousBoard.getAttribute('src')===nextBoard.getAttribute('src'))nextBoard.replaceWith(previousBoard);
   if (tab === 'vendors') void displayPhotos(data.vendor_photos,'storage_path','data-photo',vendorPhotoCache);
   if (tab === 'menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
 }
@@ -1538,7 +1553,11 @@ const actions = {
   'unbook':unbookForm,'payment-edit':id=>paymentForm('','',id),'payment-history':paymentHistory,
   'event-new':()=>eventForm(),'event-edit':eventForm,'event-vendor':id=>eventForm('',id),
   'moodboard-edit':moodboardForm,'moodboard-remove':removeSharedBoard,
-  'moodboard-refresh':()=>{const frame=document.querySelector('.moodboard-frame');if(frame)frame.src=frame.getAttribute('src');},'photo-new':photoForm,
+  'moodboard-refresh':()=>{
+    const frame=$('.moodboard-frame');
+    if (frame) frame.replaceWith(frame.cloneNode());
+  },
+  'photo-new':photoForm,
   ...Object.fromEntries([['expense','expenses'],['vendor','vendors'],['category','categories'],['household','invitations'],['guest','guests'],['task','tasks'],['quote','quotes'],['installment','installments'],['payment','payments'],['event','events'],['photo','vendor_photos'],['itinerary','itinerary_items'],['menu-course','menu_courses'],['menu-dish','menu_options']].map(([action,table])=>[`${action}-delete`,id=>deleteForm(table,id)])),
   'household-new':()=>householdForm(),'household-edit':householdForm,
   'household-archive':id=>data.archive_ready?deleteForm('invitations',id):changePlannerRecord('invitations',id,{archived:!data.invitations.find(i=>i.id===id).archived}),

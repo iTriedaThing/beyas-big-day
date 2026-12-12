@@ -44,7 +44,10 @@ export function renderSchedule(data,today,filter='upcoming',{readOnly=false,canD
 }
 export function renderMoodboard(data,{readOnly=false,canRemove=false}={}) {
   const board=data.wedding.pinterest_board_url||'';
-  return `<section class="panel"><div class="section-head"><h2>Our mood board</h2><div class="actions">${board?btn('moodboard-refresh','Refresh board'):''}${readOnly?'':btn('moodboard-edit',board?'Change board':'Link Pinterest board')}${board&&canRemove?btn('moodboard-remove','Remove board'):''}</div></div><p>${readOnly?'Pinterest may limit the preview or require cookies.':'Keep our inspiration alongside the plan. Use a public Pinterest board; secret boards cannot be embedded. Pinterest may limit the preview or require cookies.'}</p>${board?`<iframe class="moodboard-frame" src="./pinterest.html#${encodeURIComponent(board)}" title="Our live Pinterest board" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe><p>${websiteLink(board,'Open board on Pinterest if the preview is unavailable')}</p>`:'<p>No board linked yet.</p>'}</section>`;
+  return {
+    details:`<div class="section-head"><h2>Our mood board</h2><div class="actions">${board?btn('moodboard-refresh','Refresh board'):''}${readOnly?'':btn('moodboard-edit',board?'Change board':'Link Pinterest board')}${board&&canRemove?btn('moodboard-remove','Remove board'):''}</div></div><p>${readOnly?'Pinterest may limit the preview or require cookies.':'Keep our inspiration alongside the plan. Use a public Pinterest board; secret boards cannot be embedded. Pinterest may limit the preview or require cookies.'}</p>`,
+    preview:board?`<iframe class="moodboard-frame" src="./pinterest.html#${encodeURIComponent(board)}" title="Our live Pinterest board" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe><p>${websiteLink(board,'Open board on Pinterest if the preview is unavailable')}</p>`:'<p>No board linked yet.</p>'
+  };
 }
 export function validatePhoto(file) {
   if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Choose a JPEG, PNG, or WebP photo.');
