@@ -28,7 +28,7 @@ The Aisle frontend and migration went live on the hosted planner on November 24,
 ### Invite yourself as a new user
 
 1. In your regular browser, sign in with your operator account. Open **Weddings & invitations → Invite someone**, choose **New beta wedding**, and enter an email address you control that has never registered for Our Big Day. Use a different address from your operator login. Click **Send invitation**.
-2. Open **Start your Big Day** in a different browser profile or on your phone while signed out. The link opens **Create your account**. First try a different, unused email address you control. Expect an invitation error and no account confirmation. Retry with the exact invited address and a password. The app should ask you to check your email.
+2. Open **Start planning your Big Day.** in a different browser profile or on your phone while signed out. The link opens **Create your account**. First try a different, unused email address you control. Expect an invitation error and no account confirmation. Retry with the exact invited address and a password. The app should ask you to check your email.
 3. Open the confirmation link in the test browser or phone. If your email app normally opens your regular browser, copy the link and paste it into the test browser. After confirmation, the planner should show **Create your private wedding**. Enter a display name, name the wedding **Aisle rehearsal**, choose a time zone, and click **Create wedding**. Expect Aisle to open at **Set wedding details**. Beya’s Big Day should be absent from the test account’s wedding list.
 4. Reopen the original planner invitation while signed in as the test account. It should open the same wedding. Check **Weddings & invitations** if you want to confirm there is a single rehearsal wedding.
 
@@ -75,6 +75,8 @@ Use separate test weddings and accounts. From an account in a different wedding,
 The local PostgreSQL suite covers the signup hook, invitation lifecycle, membership, and data boundaries. Run it on a fresh disposable database with `psql -X -v ON_ERROR_STOP=1 -d <test-db> -f tests/all.sql`. Test real Auth email delivery and Realtime against the configured hosted services.
 
 ## Planner invitation email
+
+Edit the baseline wording in `supabase/functions/send-invitation/copy.js`. For a copy experiment, pass a variant as the third argument to `message(invite, id, variant)` in `mail.js`. The variant can override one field with `context => ({...invitationCopy(context), action: 'Get started'})`. Both formats use the same action and invitation URL.
 
 Production enables email invitations in `docs/config.js`. Set `invitationEmail` to false during setup in a new environment. The email feature uses the existing invitation IDs and signup hook. A new recipient still needs the separate Supabase Auth confirmation email. Verify the custom SMTP settings in step 2 above.
 

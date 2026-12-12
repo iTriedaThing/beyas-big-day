@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handleInvitation,message} from '../supabase/functions/send-invitation/mail.js';
+import {invitationCopy} from '../supabase/functions/send-invitation/copy.js';
 import {invitationNotice,renderAccess} from '../docs/enrollment.js';
 import {Api} from '../docs/api.js';
 
@@ -26,9 +27,18 @@ test('both email formats use the trusted planner URL and escape wedding details'
   assert.match(message({...invite,sender:null},id).text,/Join the Big Day/);
   const founder=message({...invite,wedding:null,grants:null},id);
   assert.match(founder.html,/private space/);
-  assert.match(founder.html,/>Start your Big Day<\/a>/);
-  assert.match(founder.text,/Start your Big Day/);
+  assert.match(founder.html,/>Start planning your Big Day\.<\/a>/);
+  assert.match(founder.text,/Start planning your Big Day\./);
   assert.doesNotMatch(founder.text,/Alex|Guest list/);
+});
+
+test('a copy variant changes both formats while preserving the invitation destination',()=>{
+  const variant=context=>({...invitationCopy(context),action:'Open & plan'});
+  const mail=message(invite,id,variant);
+  assert.match(mail.html,/>Open &amp; plan<\/a>/);
+  assert.match(mail.text,/Open & plan/);
+  assert.equal(mail.html.match(/href="([^"]+)"/)[1],message(invite,id).html.match(/href="([^"]+)"/)[1]);
+  assert.match(message(invite,id).text,/Join Alex’s Big Day/);
 });
 
 function request() {
