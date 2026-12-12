@@ -65,6 +65,27 @@ export function chooseWedding(access,{wedding,hub=false,linkId}={}) {
   if (linkId || access.incoming.length || access.weddings.length!==1) return null;
   return access.weddings[0].id;
 }
+export function invitationNotice(status) {
+  const messages={
+    sent:'Invitation accepted by the email service.',
+    sent_unrecorded:'The email service accepted the invitation, but the planner couldn’t save its status. Check with the recipient before resending.',
+    existing:'Invitation already requested. Check its status under Pending invitations.',
+    limited:'Sending is limited to once per invitation per minute and 10 emails per hour. Try again later.',
+    failed:'Email service rejected the invitation. Copy the link or try again later.',
+    missing_sender:'Email wasn’t sent. The sender address is missing. Ask the administrator to set INVITATION_FROM in Supabase Edge Function secrets.',
+    missing_provider_key:'Email wasn’t sent. Ask the administrator to set RESEND_API_KEY in Supabase Edge Function secrets.',
+    missing_backend:'Email wasn’t sent. The administrator needs to check the Supabase URL and service role key.',
+    missing_config:'Email wasn’t sent. Ask the administrator to check the invitation email settings in Supabase.',
+    unauthorized:'Email wasn’t sent. Sign in again and retry from Pending invitations.',
+    unavailable:'This invitation is unavailable or you no longer have permission to send it. Refresh your invitations.',
+    invalid:'Email wasn’t sent. The invitation request was invalid. Refresh your invitations and try again.',
+    auth_unavailable:'Email wasn’t sent. The planner couldn’t verify your session. Try again later.',
+    claim_failed:'Email wasn’t sent. The planner couldn’t start the send request in the database. Try again later.',
+  };
+  return Object.hasOwn(messages,status) ? messages[status]
+    : 'Email status unknown. Check with the recipient before resending or share the link privately.';
+}
+
 function pendingInvitation(invite,emailEnabled) {
   const statuses={
     sent:'Email accepted by provider', sending:'Sending email…',
