@@ -4,11 +4,6 @@ const headers = {
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
-const labels = {
-  guests:'Guest list', moodboard:'Mood board', budget:'Budget', vendors:'Vendors & quotes',
-  planning:'Our checklist', schedule:'Schedule', itinerary:'Day-of itinerary',
-  menu:'Our menu', archive:'Archive', seating:'Seating chart',
-};
 
 function escape(value) {
   return value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -19,31 +14,28 @@ export function message(invite, id) {
   const expires = new Date(invite.expires).toLocaleString('en-US', {
     timeZone:'UTC', dateStyle:'long', timeStyle:'short'
   }) + ' UTC';
-  const sender = invite.sender || 'Our Big Day';
+  const name = invite.sender?.trim();
+  const sender = name || 'Our Big Day';
   const title = invite.wedding ? 'Help plan ' + invite.wedding : 'A place to plan your wedding together';
   const intro = invite.wedding
     ? sender + ' invited you to join their private wedding planner on Our Big Day.'
     : 'You’re invited to try Our Big Day. Create a private space for your wedding and invite your partner when you’re ready.';
-  const access = Object.entries(invite.grants || {}).map(([feature, level]) =>
-    (labels[feature] || feature) + ' · ' + level);
-  const instructions = 'Sign in or create an account with ' + invite.email +
-    '. You can review the invitation before accepting.';
+  const action = invite.wedding ? (name ? 'Join ' + name + '’s Big Day' : 'Join the Big Day') : 'Start your Big Day';
   const footer = 'If you weren’t expecting this invitation, you can ignore this email.';
   const subject = invite.wedding
     ? sender + ' invited you to help plan ' + invite.wedding
     : 'Your invitation to start a wedding planner on Our Big Day';
   return {
     subject: subject.replace(/[\r\n\t]+/g,' '),
-    text: [title, intro, ...access, instructions, 'Review invitation: ' + link,
+    text: [title, intro, 'Follow the link below to get started.', action + '\n' + link,
       'This invitation expires ' + expires + '.', footer].join('\n\n'),
     html: `<!doctype html><html lang="en"><body style="background:#f5f2f6;padding:16px">
       <div style="max-width:500px;margin:auto;background:white;border-radius:14px;padding:7%;color:#342d3e;font:16px/1.6 Arial,sans-serif">
       <div style="color:#526863;font:24px Georgia,serif"><img src="${planner}brand.svg" width="40" height="40" alt="" style="vertical-align:middle"> Our Big Day</div>
       <h1 style="font:normal 31px/1.2 Georgia,serif">${escape(title)}</h1>
       <p>${escape(intro)}</p>
-      ${access.length ? '<ul>' + access.map(item=>'<li>'+escape(item)+'</li>').join('') + '</ul>' : ''}
-      <p>${escape(instructions)}</p>
-      <a href="${link}" style="display:inline-block;background:#425c54;color:white;border-radius:8px;padding:12px 22px;text-decoration:none">Review invitation</a>
+      <p>Click the button below to get started.</p>
+      <a href="${link}" style="display:inline-block;background:#425c54;color:white;border-radius:8px;padding:12px 22px;text-decoration:none;overflow-wrap:anywhere">${escape(action)}</a>
       <p style="font-size:14px">This invitation expires ${expires}.</p>
       <p style="border-top:1px solid #ded5e5;padding-top:16px;color:#655c6d;font-size:14px">${footer}</p>
       </div></body></html>`,

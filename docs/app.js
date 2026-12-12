@@ -146,7 +146,7 @@ function renderLogin(message = '') {
 }
 function renderRegistration() {
   if (!inviteLink) return renderLogin();
-  $('#main').innerHTML=`<section class="panel login"><h1>Create your account</h1><form id="register-invited">${input('email','Invited email address','','email','required autocomplete="email"')}${input('password','Choose a password','','password','required minlength="8" autocomplete="new-password"')}<p>We’ll send an email to confirm this address.</p><p id="register-error" role="alert"></p><button type="submit">Create account</button></form><p>${btn('back-to-login','Back to sign in')}</p></section>`;
+  $('#main').innerHTML=`<section class="panel login"><h1>Create your account</h1><form id="register-invited">${input('email','Invited email address','','email','required autocomplete="email"')}${input('password','Choose a password','','password','required minlength="8" autocomplete="new-password"')}<p>We’ll send an email to confirm this address.</p><p id="register-error" role="alert"></p><button type="submit">Create account</button></form><p>Already have an account? ${btn('back-to-login','Sign in')}</p></section>`;
   $('#register-invited').onsubmit=async event=>{
     event.preventDefault();
     const form=event.currentTarget, fields=new FormData(form), button=form.querySelector('button');
@@ -206,7 +206,7 @@ async function finishAuthRedirect(parameters) {
 }
 async function start(options={}) {
   resetPrivateUI();
-  if (!api.session) { renderLogin(); return; }
+  if (!api.session) return inviteLink ? renderRegistration() : renderLogin();
   if (api.session.recovery) { renderPasswordChange(); return; }
   const epoch = sessionEpoch;
   $('#main').innerHTML = '<p>Loading your planner…</p>';

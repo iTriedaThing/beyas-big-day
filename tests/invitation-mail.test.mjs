@@ -13,11 +13,21 @@ const env=name=>name==='SUPABASE_URL' ? 'https://example.invalid' : name;
 test('both email formats use the trusted planner URL and escape wedding details',()=>{
   const mail=message(invite,id);
   assert.match(mail.html,/A &amp; B &lt;test&gt;/);
-  assert.match(mail.text,/Seating chart · edit/);
-  assert.match(mail.html,/Guest list · view/);
-  for(const body of [mail.text,mail.html]) assert.ok(body.includes('https://itriedathing.github.io/beyas-big-day/?invitation='+id));
+  assert.match(mail.html,/Click the button below to get started\./);
+  assert.match(mail.html,/>Join Alex’s Big Day<\/a>/);
+  for(const body of [mail.text,mail.html]){
+    assert.ok(body.includes('https://itriedathing.github.io/beyas-big-day/?invitation='+id));
+    assert.ok(body.includes('Join Alex’s Big Day'));
+    assert.ok(!body.includes(invite.email));
+    assert.doesNotMatch(body,/Seating chart|Guest list|Review invitation|\b(view|edit)\b/i);
+  }
+  const custom=message({...invite,sender:' Pat & <Sam> '},id);
+  assert.match(custom.html,/>Join Pat &amp; &lt;Sam&gt;’s Big Day<\/a>/);
+  assert.match(message({...invite,sender:null},id).text,/Join the Big Day/);
   const founder=message({...invite,wedding:null,grants:null},id);
   assert.match(founder.html,/private space/);
+  assert.match(founder.html,/>Start your Big Day<\/a>/);
+  assert.match(founder.text,/Start your Big Day/);
   assert.doesNotMatch(founder.text,/Alex|Guest list/);
 });
 
