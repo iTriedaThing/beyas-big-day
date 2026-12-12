@@ -32,8 +32,8 @@ test('agenda merges dated tasks, events, and only outstanding installments once,
   const html=renderSchedule(data,'2026-11-16');assert.ok(!html.includes('>Call<'));assert.match(html,/&lt;Tour&gt;/);assert.match(html,/America\/New_York/);
 });
 test('mood board uses an isolated preview and retains an accessible fallback',()=>{
-  const html=renderMoodboard({wedding:{pinterest_board_url:'https://www.pinterest.com/u/b/'}});
-  assert.match(html,/<iframe/);assert.ok(!html.includes('allow-same-origin'));assert.match(html,/Open board on Pinterest/);
+  const {preview}=renderMoodboard({wedding:{pinterest_board_url:'https://www.pinterest.com/u/b/'}});
+  assert.match(preview,/<iframe/);assert.ok(!preview.includes('allow-same-origin'));assert.match(preview,/Open board on Pinterest/);
 });
 test('vendor cards include only linked upcoming tours in agenda order, including all-day tours today',()=>{
   const tour={kind:'Tour',title:'Visit',vendor_id:'venue',event_date:'2026-11-23'};

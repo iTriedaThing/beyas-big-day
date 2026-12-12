@@ -17,9 +17,11 @@ test('shared guest and mood board views expose information without edit controls
   assert.match(guests,/test@example.invalid[\s\S]*Test address[\s\S]*Guest name[\s\S]*RSVP · Attending[\s\S]*Test dietary note/);
   assert.doesNotMatch(guests,/data-action="(?:settings|household-|guest-|guests-import)/);
   assert.match(guests,/data-action="guests-export"/);
-  const board=renderMoodboard(data,{readOnly:true});
-  assert.match(board,/class="moodboard-frame"/);
-  assert.doesNotMatch(board,/moodboard-edit/);
+  const {details,preview}=renderMoodboard(data,{readOnly:true});
+  assert.match(preview,/class="moodboard-frame"/);
+  assert.match(preview,/Open board on Pinterest/);
+  assert.match(details,/moodboard-refresh/);
+  assert.doesNotMatch(details,/moodboard-edit|moodboard-remove/);
 });
 test('guest rendering escapes household, contact and guest content',()=>{
   const markup=renderGuests({planner_ready:true,wedding:{},members:[],invitations:[{id:'h',household_name:'<script>unsafe</script>',contact_email:'',phone:'',mailing_address:'',notes:'',archived:false}],guests:[{id:'g',invitation_id:'h',name:'<img src=x>',rsvp:'yes',tag:'<b>test</b>',dietary_flags:[]}]},filters);
