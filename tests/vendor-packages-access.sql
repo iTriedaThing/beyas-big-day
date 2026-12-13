@@ -4,6 +4,9 @@ begin;
 \ir ../supabase/migrations/20261128154300_fix_vendor_photo_upload.sql
 \ir ../supabase/migrations/20261201133014_wedding_feature_permissions.sql
 \ir ../supabase/migrations/20261203131541_shared_reception_floor_plan.sql
+\ir ../supabase/migrations/20261207231129_reception_room_expansion.sql
+\ir ../supabase/migrations/20261212214414_planner_invitation_email.sql
+\ir ../supabase/migrations/20261213054923_menu_service_style.sql
 
 create function pg_temp.assert(ok boolean, message text) returns void language plpgsql as $$
 begin
@@ -30,6 +33,9 @@ insert into public.wedding_members(wedding_id,user_id,display_name,is_owner) val
   (:'w',:'viewer','Vendor viewer',false),(:'other',:'outsider','Another owner',true);
 set local role authenticated;
 select set_config('request.jwt.claim.sub',:'owner',true);
+select public.save_menu_service_style(:'w','plated','buffet',0);
+select public.resize_reception_room(:'w',0,gen_random_uuid(),'wider');
+select public.budget_snapshot(:'w')->'reception_layout' as saved_layout \gset
 insert into public.vendors(wedding_id,name) values(:'w','Example catering') returning id as vendor \gset
 insert into public.categories(wedding_id,name) values(:'w','Catering') returning id as category \gset
 insert into public.expenses(wedding_id,category_id,vendor_id,title,target_cents)
@@ -41,7 +47,7 @@ values(:'w',:'agreement',:'vendor','Legacy package','fixed',50500) returning id 
 update public.expenses set booked_quote_id=:'legacy',agreed_cents=50500 where id=:'agreement';
 
 reset role;
-\ir ../supabase/migrations/20261203133524_vendor_packages.sql
+\ir ../supabase/migrations/20261213235115_vendor_packages.sql
 set local role authenticated;
 select public.update_feature_grant(:'w',:'viewer','vendors','view');
 select public.update_feature_grant(:'w',:'editor','vendors','edit');
@@ -67,6 +73,9 @@ select pg_temp.reject(format('select public.save_vendor_package(%L,%L,1,%L)',:'w
 select set_config('request.jwt.claim.sub',:'viewer',true);
 select pg_temp.assert(public.shared_planner_snapshot(:'w')->'quotes' @> jsonb_build_array(jsonb_build_object('id',:'package')),
   'separate Vendor View member sees the shared package');
+select pg_temp.assert((select not (doc ? 'reception_layout') and not (doc->'wedding' ? 'menu_service_style')
+  from (select public.shared_planner_snapshot(:'w') as doc) snapshot),
+  'Vendor View does not expose the saved menu style or reception layout');
 select pg_temp.assert(not coalesce((public.budget_snapshot(:'w')->>'vendor_packages_ready')::boolean,false),
   'the legacy owner snapshot does not expose packages to a scoped member');
 select pg_temp.reject(format('select public.save_vendor_package(%L,%L,1,%L)',:'w',:'package',
@@ -113,14 +122,25 @@ insert into public.comparison_answers(wedding_id,list_id,criterion_id,option_id,
 values(:'w',:'legacy_board',:'legacy_row',:'legacy_option','included','no','Comparison-specific decision');
 
 reset role;
-\ir ../supabase/migrations/20261203134329_reusable_vendor_criteria.sql
+\ir ../supabase/migrations/20261213235117_reusable_vendor_criteria.sql
 set local role authenticated;
 select public.shared_planner_snapshot(:'w')->'criterion_catalog' as catalog \gset
 select item->>'id' as linens from jsonb_array_elements(:'catalog'::jsonb) item where item->>'label'='Linens' \gset
 select pg_temp.assert((public.budget_snapshot(:'w')->>'vendor_criteria_ready')::boolean,'Owner snapshot also carries the catalog');
+select pg_temp.assert((select doc->'reception_layout'=:'saved_layout'::jsonb
+  and doc->'wedding' @> '{"menu_service_style":"buffet","menu_service_revision":1}'::jsonb
+  from (select public.budget_snapshot(:'w') as doc) snapshot),
+  'vendor migrations preserve the owner snapshot’s saved menu style and reception layout');
+select public.update_feature_grant(:'w',:'editor','menu','view');
+select public.update_feature_grant(:'w',:'editor','seating','view');
 insert into public.vendors(wedding_id,name) values(:'w','Another example venue') returning id as vendor_b \gset
 select gen_random_uuid() as first,gen_random_uuid() as second,gen_random_uuid() as third \gset
 select set_config('request.jwt.claim.sub',:'editor',true);
+select pg_temp.assert((select doc->'reception_layout'=:'saved_layout'::jsonb
+  and doc->'wedding' @> '{"menu_service_style":"buffet","menu_service_revision":1}'::jsonb
+  and (doc->>'vendor_criteria_ready')::boolean
+  from (select public.shared_planner_snapshot(:'w') as doc) snapshot),
+  'scoped snapshot combines vendor criteria with existing menu and seating fields when granted');
 select public.save_vendor_package(:'w',:'first',null,jsonb_build_object('vendor_id',:'vendor','package_name','Garden',
   'package_items','[{"label":"Linens","offer":"included","notes":"30 colors"}]'::jsonb));
 select public.save_vendor_package(:'w',:'second',null,jsonb_build_object('vendor_id',:'vendor','package_name','Atrium',

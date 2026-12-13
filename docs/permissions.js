@@ -57,10 +57,10 @@ const featureActions = {
   schedule:{edit:['event-new','event-edit'],delete:['event-delete']},
   moodboard:{view:['moodboard-refresh'],edit:['moodboard-edit'],delete:['moodboard-remove']},
   itinerary:{view:['itinerary-print'],edit:['itinerary-new','itinerary-edit'],delete:['itinerary-delete']},
-  menu:{edit:['menu-course-new','menu-course-edit','menu-dish-new','menu-dish-edit','menu-toggle','menu-photo'],
+  menu:{edit:['menu-service-style','menu-course-new','menu-course-edit','menu-dish-new','menu-dish-edit','menu-toggle','menu-photo'],
     delete:['menu-course-delete','menu-dish-delete']},
   seating:{view:['seating-event','seating-open','seating-overview','reception-floor-view','reception-floor-zoom'],
-    edit:['seating-add','seating-edit','reception-floor-move'],delete:['seating-delete']}
+    edit:['seating-add','seating-edit','reception-floor-move','reception-floor-resize'],delete:['seating-delete']}
 };
 const actionGrants = new Map(Object.entries(featureActions).flatMap(([feature,groups])=>
   Object.entries(groups).flatMap(([level,actions])=>actions.map(action=>[action,{feature,level}]))));
@@ -105,7 +105,9 @@ const recordFeatures = {
 };
 
 const editRoutes = {
+  'rpc/save_menu_service_style':'menu',
   'rpc/change_reception_layout':'seating',
+  'rpc/resize_reception_room':'seating',
   'rpc/create_shared_household':'guests', 'rpc/import_guest_csv':'guests',
   'rpc/seed_shared_checklist':'planning', 'rpc/create_shared_expense':'budget',
   'rpc/record_shared_payment':'budget', 'rpc/create_comparison':'vendors', 'rpc/apply_vendor_criteria':'vendors'

@@ -16,14 +16,19 @@ test('feedback flows render and save through the app; Forecast survives polling 
     constructor(id){this.id=id;this.textContent='';this.open=false;this.isConnected=true;this.disabled=false;this.value='';this.dataset={};this.style={setProperty(){},removeProperty(){}};this.classList={toggle(){},add(){},remove(){}};this.listeners=new Map();}
     set innerHTML(html){
       this.html=html;
+      this.htmlWrites=(this.htmlWrites||0)+1;
       for(const match of html.matchAll(/(?:^|\s)id="([^"]+)"/g))elements.set(match[1],new Element(match[1]));
+      this.regions=new Map(Array.from(html.matchAll(/<div id="([^"]+)"><\/div>/g),([,id])=>[id,elements.get(id)]));
       for(const [,id,options] of html.matchAll(/<select id="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)){
         elements.get(id).value=options.match(/<option value="([^"]*)" selected>/)?.[1]??options.match(/<option value="([^"]*)"/)?.[1]??'';
       }
     }
-    get innerHTML(){return this.html||'';}
+    get innerHTML(){
+      return (this.html||'').replace(/(<div id="([^"]+)">)<\/div>/g,(_,tag,id)=>
+        `${tag}${this.regions.get(id).innerHTML}</div>`);
+    }
     replaceChildren(){this.innerHTML='';}
-    querySelector(){return new Element('button');}
+    querySelector(selector){return selector.startsWith('#') ? this.regions?.get(selector.slice(1))||null : new Element('button');}
     querySelectorAll(){return [];}
     showModal(){this.open=true;}
     close(){this.open=false;this.listeners.get('close')?.();}
@@ -42,9 +47,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
   });
   installMock(menuEstimate);const mockFetch=globalThis.fetch;
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline, rejectSeat;
-  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[];
+  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[], resizeRequests=[];
   globalThis.fetch=async(url,options)=>{
     if (String(url).endsWith('/rpc/change_reception_layout')) layoutRequests.push(JSON.parse(options.body));
+    if (String(url).endsWith('/rpc/resize_reception_room')) resizeRequests.push(JSON.parse(options.body));
     if (String(url).endsWith('/rpc/change_seating')) {
       seatingRequests.push(JSON.parse(options.body));
       if (rejectSeat) return Response.json({message:'The seating plan changed. Refresh and reopen it before saving.'},{status:400});
@@ -156,6 +162,30 @@ test('feedback flows render and save through the app; Forecast survives polling 
     assert.match(el('main').innerHTML,/class="reception-tables-grid"/);
     await click('reception-floor-view','floor');
     assert.match(el('main').innerHTML,/data-floor-table="head" data-floor-x="490" data-floor-y="70"/);
+    await click('reception-floor-view','grid');
+  });
+  await t.test('resize the shared floor plan and move tables without changing its saved size',async()=>{
+    await click('reception-floor-view','floor');
+    await click('reception-floor-resize','wider');
+    await click('reception-floor-resize','deeper');
+    assert.match(el('main').innerHTML,/data-width="2016" data-height="1524"/);
+    assert.match(el('main').innerHTML,/data-floor-table="head" data-floor-x="490" data-floor-y="70"/);
+    await click('reception-floor-move','head');
+    await submit({x:'1759',y:'1183'});
+    await click('reception-floor-resize','narrower');
+    await click('reception-floor-resize','shallower');
+    assert.match(el('main').innerHTML,/data-width="2015" data-height="1523"/);
+    await click('reception-floor-resize','narrower');
+    assert.deepEqual(resizeRequests.map(({size_change,expected})=>[size_change,expected]),[
+      ['wider',2],['deeper',3],['narrower',5],['shallower',6]
+    ]);
+    assert.equal(seatingRequests.length,0);
+    await click('reception-floor-move','head');
+    await submit({x:'490',y:'70'});
+    await click('reception-floor-view','grid');
+    await click('reception-floor-view','floor');
+    await click('refresh');
+    assert.match(el('main').innerHTML,/data-width="2015" data-height="1523"/);
     await click('reception-floor-view','grid');
   });
   const searchField=el('f-seating-search');
@@ -343,6 +373,12 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.ok(el('main').innerHTML.includes(partnerBoard));
   el('editor').close();await click('moodboard-edit');await submit({url:'https://www.pinterest.com/example/wedding/'});
   assert.match(el('main').innerHTML,/<iframe class="moodboard-frame"/);
+  const ownerPreview=el('main').querySelector('#moodboard-preview');
+  const ownerPreviewWrites=ownerPreview.htmlWrites;
+  poll.fn();await settle();
+  windowListeners.get('focus')();await settle();
+  assert.equal(el('main').querySelector('#moodboard-preview'),ownerPreview);
+  assert.equal(ownerPreview.htmlWrites,ownerPreviewWrites,'owner sync leaves the preview DOM untouched');
   await click('tab-itinerary');assert.match(el('main').innerHTML,/Day-of itinerary/);assert.match(el('main').innerHTML,/Ben gets ready/);assert.match(el('main').innerHTML,/Maya gets ready/);
   await click('itinerary-new');await submit({title:'Shared first look',track:'Wedding party',start_time:'10:30',end_time:'11:00',day_offset:'0',location:'Courtyard',vendor_id:'',notes:'Bring flowers'});
   listeners.get('change')({target:{id:'f-itinerary-track',value:'Wedding party'}});
@@ -360,6 +396,23 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await submit({course_id:'main',option_id:'fish'});assert.match(el('main').innerHTML,/1 confirmed choices · ★★★★/);
   await click('menu-meal','morgan-guest');el('f-course_id').value='main';el('f-course_id').onchange();
   await submit({course_id:'main',option_id:'tart'});assert.match(el('main').innerHTML,/\$372.50/);
+  await click('menu-service-style','buffet');
+  assert.match(el('fields').innerHTML,/Sections that ask guests to choose will keep asking/);
+  assert.match(el('fields').innerHTML,/per-choice dish pricing/);
+  assert.match(el('main').innerHTML,/data-id="plated" aria-pressed="true"/);
+  await submit({});
+  assert.match(el('main').innerHTML,/data-id="buffet" aria-pressed="true"/);
+  assert.match(el('main').innerHTML,/Buffet caterer report/);
+  assert.match(el('main').innerHTML,/\$372.50/);
+  await click('menu-course-new');
+  assert.match(el('dialog-title').textContent,/Add a section/);
+  assert.match(el('fields').innerHTML,/name="choices_offered" value="on"\s*>/);
+  el('editor').close();
+  await click('menu-course-edit','main');
+  assert.match(el('fields').innerHTML,/name="choices_offered" value="on" checked/);
+  el('editor').close();
+  await click('menu-service-style','plated');await submit({});
+  assert.match(el('main').innerHTML,/data-id="plated" aria-pressed="true"/);
   await click('menu-link');await submit({expense_id:'catering'});
   await click('tab-budget');assert.match(el('main').innerHTML,/\$372.50/);assert.match(el('main').innerHTML,/\$1,000.00/);
   await click('menu-vendor-open','vendor');assert.match(el('main').innerHTML,/value="vendor" selected/);assert.match(el('main').innerHTML,/Lemon cakes/);
@@ -505,9 +558,13 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('tab-moodboard');
   assert.match(el('main').innerHTML,/class="moodboard-frame"/);
   assert.doesNotMatch(el('main').innerHTML,/moodboard-edit|moodboard-remove/);
+  const sharedPreview=el('main').querySelector('#moodboard-preview');
+  const sharedPreviewWrites=sharedPreview.htmlWrites;
   sharedSnapshot={...sharedSnapshot,permissions:{guests:'view',moodboard:'delete'}};
   poll.fn();await settle();
   assert.match(el('main').innerHTML,/moodboard-edit[\s\S]*moodboard-remove/);
+  assert.equal(el('main').querySelector('#moodboard-preview'),sharedPreview);
+  assert.equal(sharedPreview.htmlWrites,sharedPreviewWrites,'grant updates leave an authorized preview untouched');
   await click('moodboard-edit');
   assert.equal(el('editor').open,true);
   assert.match(el('fields').innerHTML,/pinterest\.com\/test\/board/);
@@ -515,6 +572,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   poll.fn();await settle();
   assert.equal(el('editor').open,false);
   assert.equal(el('fields').innerHTML,'');
+  assert.equal(el('main').querySelector('#moodboard-preview'),null);
   assert.doesNotMatch(el('main').innerHTML,/moodboard-frame|tab-moodboard|pinterest\.com/);
   assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"/);
   sharedSnapshot={
@@ -738,4 +796,12 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('logout');
   assert.equal(document.title,'Our Big Day');
   assert.doesNotMatch(el('main').innerHTML,/Second wedding|Second-only guest/);
+  window.location.search='?invitation=160da7f3-cdc5-4869-9401-4bf647eb85a7';
+  await import('../docs/app.js?invited');
+  await settle();
+  assert.match(el('main').innerHTML,/Create your account.*Already have an account/);
+  await click('back-to-login');
+  assert.match(el('main').innerHTML,/id="login".*Create invited account/);
+  await click('register-invited');
+  assert.match(el('main').innerHTML,/id="register-invited"/);
 });

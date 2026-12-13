@@ -73,18 +73,33 @@ test('an exact chair save and retry require Seating Edit and Guest list View',()
   assert.equal(canRetryScopedSave(pending,{...snapshot,permissions:{seating:'view',guests:'view'}}),false);
 });
 
-test('moving a table is independent of Guest list access and requires Seating Edit',()=>{
+test('moving tables or resizing the room requires Seating Edit independently of Guest list access',()=>{
   const snapshot={wedding:{id:'w'},shared:true,permissions:{seating:'edit'}};
-  const path='rpc/change_reception_layout', body={w:'w'};
-  const requiredGrants=scopedSaveRequirements(path,body,snapshot);
-  const pending={path,requiredGrants,options:{body}};
-  assert.deepEqual(requiredGrants,{seating:'edit'});
-  assert.equal(canRunPlannerAction(snapshot,'reception-floor-move'),true);
-  assert.equal(canRetryScopedSave(pending,snapshot),true);
   const viewer={...snapshot,permissions:{seating:'view'}};
   assert.equal(canRunPlannerAction(viewer,'reception-floor-view'),true);
   assert.equal(canRunPlannerAction(viewer,'reception-floor-zoom'),true);
-  assert.equal(canRunPlannerAction(viewer,'reception-floor-move'),false);
+  for (const [action,path] of [['reception-floor-move','rpc/change_reception_layout'],['reception-floor-resize','rpc/resize_reception_room']]) {
+    const body={w:'w'}, requiredGrants=scopedSaveRequirements(path,body,snapshot);
+    const pending={path,requiredGrants,options:{body}};
+    assert.deepEqual(requiredGrants,{seating:'edit'});
+    assert.equal(canRunPlannerAction(snapshot,action),true);
+    assert.equal(canRunPlannerAction(viewer,action),false);
+    assert.equal(canRetryScopedSave(pending,snapshot),true);
+    assert.equal(canRetryScopedSave(pending,viewer),false);
+  }
+});
+
+test('changing the service style and retrying a save require Menu Edit',()=>{
+  const snapshot={wedding:{id:'w'},shared:true,permissions:{menu:'edit'}};
+  const viewer={...snapshot,permissions:{menu:'view'}};
+  const path='rpc/save_menu_service_style';
+  const body={w:'w',previous_style:'plated',next_style:'buffet',expected_revision:0};
+  const requiredGrants=scopedSaveRequirements(path,body,snapshot);
+  const pending={path,requiredGrants,options:{body}};
+  assert.deepEqual(requiredGrants,{menu:'edit'});
+  assert.equal(canRunPlannerAction(snapshot,'menu-service-style'),true);
+  assert.equal(canRunPlannerAction(viewer,'menu-service-style'),false);
+  assert.equal(canRetryScopedSave(pending,snapshot),true);
   assert.equal(canRetryScopedSave(pending,viewer),false);
 });
 

@@ -65,7 +65,45 @@ export function chooseWedding(access,{wedding,hub=false,linkId}={}) {
   if (linkId || access.incoming.length || access.weddings.length!==1) return null;
   return access.weddings[0].id;
 }
-export function renderAccess(access,{selected,linkId,origin,target,issued}) {
+export function invitationNotice(status) {
+  const messages={
+    sent:'Invitation accepted by the email service.',
+    sent_unrecorded:'The email service accepted the invitation, but the planner couldn’t save its status. Check with the recipient before resending.',
+    existing:'Invitation already requested. Check its status under Pending invitations.',
+    limited:'Sending is limited to once per invitation per minute and 10 emails per hour. Try again later.',
+    failed:'Email service rejected the invitation. Copy the link or try again later.',
+    missing_sender:'Email wasn’t sent. The sender address is missing. Ask the administrator to set INVITATION_FROM in Supabase Edge Function secrets.',
+    missing_provider_key:'Email wasn’t sent. Ask the administrator to set RESEND_API_KEY in Supabase Edge Function secrets.',
+    missing_backend:'Email wasn’t sent. The administrator needs to check the Supabase URL and service role key.',
+    missing_config:'Email wasn’t sent. Ask the administrator to check the invitation email settings in Supabase.',
+    unauthorized:'Email wasn’t sent. Sign in again and retry from Pending invitations.',
+    unavailable:'This invitation is unavailable or you no longer have permission to send it. Refresh your invitations.',
+    invalid:'Email wasn’t sent. The invitation request was invalid. Refresh your invitations and try again.',
+    auth_unavailable:'Email wasn’t sent. The planner couldn’t verify your session. Try again later.',
+    claim_failed:'Email wasn’t sent. The planner couldn’t start the send request in the database. Try again later.',
+  };
+  return Object.hasOwn(messages,status) ? messages[status]
+    : 'Email status unknown. Check with the recipient before resending or share the link privately.';
+}
+
+function pendingInvitation(invite,emailEnabled) {
+  const statuses={
+    sent:'Email accepted by provider', sending:'Sending email…',
+    failed:'Email rejected', unknown:'Email status unknown',
+  };
+  const lastSent=invite.sent_at ? ' · Last sent '+new Date(invite.sent_at).toLocaleString() : '';
+  const status=statuses[invite.mail_status] || 'No email recorded';
+  const sendLabel=invite.sent_at || invite.mail_status==='unknown' ? 'Resend email' : 'Send email';
+  return `<li><div><strong>${esc(invite.email)}</strong>
+    <small>${esc(invite.wedding||'New beta wedding')} · Expires ${esc(new Date(invite.expires_at).toLocaleString())}</small>
+    ${emailEnabled ? '<small>'+esc(status+lastSent)+'</small>' : ''}</div>
+    <div class="actions">
+      ${emailEnabled && invite.mail_status!=='sending' ? button('email-invite',sendLabel,invite.id) : ''}
+      ${button('show-invite-link','Show link',invite.id)}
+      ${button('revoke-planner-invite','Revoke link',invite.id)}
+    </div></li>`;
+}
+export function renderAccess(access,{selected,linkId,origin,target,issued,emailEnabled=false}) {
   const received=access.incoming;
   const invite=received.find(i=>i.id===(selected||linkId)) || (!linkId && received.length===1?received[0]:null);
   const showChoices=received.length>1 || (received.length>0 && !invite);
@@ -96,9 +134,9 @@ export function renderAccess(access,{selected,linkId,origin,target,issued}) {
           ? `<div>${select('access-'+id,esc(label),grantChoices(availability[id]),'none')}</div>`
           : `<div><label for="f-access-${id}">${esc(label)}</label><select id="f-access-${id}" disabled><option>Unavailable</option></select></div>`).join('')}</div>
       </fieldset>`:''}
-      <p>The link works for the recipient’s verified email for seven days.</p><button type="submit">Create invitation link</button></form></section>`:''}
-    ${link?`<section class="panel"><h2>Share this invitation</h2>${input('share-link','Link for '+esc(link.email),invitationURL(origin,link.id),'url','readonly')}${link.feature_grants?invitationGrants(link.feature_grants):''}<p>Copy the link and send it privately to the invited person.</p></section>`:''}
-    ${access.outgoing.length?`<section class="panel"><h2>Pending invitations</h2><ul class="seat-roster">${access.outgoing.map(i=>`<li><div><strong>${esc(i.email)}</strong><small>${esc(i.wedding||'New beta wedding')} · Expires ${esc(new Date(i.expires_at).toLocaleString())}</small></div><div class="actions">${button('show-invite-link','Show link',i.id)}${button('revoke-planner-invite','Revoke link',i.id)}</div></li>`).join('')}</ul></section>`:''}
+      <p>The link works for the recipient’s verified email for seven days.</p><button type="submit">${emailEnabled?'Send invitation':'Create invitation link'}</button></form></section>`:''}
+    ${link?`<section class="panel"><h2>Share this invitation</h2>${input('share-link','Link for '+esc(link.email),invitationURL(origin,link.id),'url','readonly')}${link.feature_grants?invitationGrants(link.feature_grants):''}<p>Copy the link and send it privately to the invited person.</p>${button('copy-invite','Copy link')}</section>`:''}
+    ${access.outgoing.length?`<section class="panel"><h2>Pending invitations</h2><ul class="seat-roster">${access.outgoing.map(i=>pendingInvitation(i,emailEnabled)).join('')}</ul></section>`:''}
     ${separateSending?'</details>':''}
     ${button('access-refresh','Refresh invitations')}</div>`;
 }

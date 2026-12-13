@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {menuDiners,guestMeal,dishCount,menuEstimate,menuOptionRecord,mealManifest,menuCSV,renderMenu} from '../docs/menu.js';
+import {menuService,menuDiners,guestMeal,dishCount,menuEstimate,menuOptionRecord,mealManifest,menuCSV,renderMenu} from '../docs/menu.js';
 import {expenseTotals} from '../docs/budget.js';
 const sample=()=>({menu_ready:true,wedding:{currency:'USD',planning_headcount:80,menu_expense_id:'e'},vendors:[{id:'v',name:'Our caterer'}],expenses:[{id:'e',title:'Catering',agreed_cents:null}],
   menu_courses:[{id:'main',name:'Mains',sort_order:1,choices_offered:true},{id:'drinks',name:'Drinks',sort_order:2,choices_offered:false}],
@@ -80,4 +80,62 @@ test('menu escapes content and exports per-course preferences separately from di
   const html=renderMenu(d,{group:'vendor',vendor:'v',search:''});assert.ok(!html.includes('<img src=x'));assert.match(html,/&lt;img/);assert.match(html,/Our caterer/);assert.match(html,/choices missing/);
   const exported=menuCSV(d);assert.match(exported,/'=SUM/);assert.match(exported,/vegan; nut_allergy/);assert.match(exported,/No nuts/);assert.match(exported,/Chef confirmed/);assert.ok(!exported.includes('Declined'));
   assert.match(renderMenu({...d,menu_ready:false}),/being prepared/);
+});
+
+test('saved service controls presentation and new defaults without changing existing choices or prices',()=>{
+  const data=sample();
+  assert.equal(menuService(data).ready,false);
+  assert.equal(menuService(data).newGroupOffersChoices,true);
+  assert.doesNotMatch(renderMenu(data),/menu-service-style/);
+  const estimate=menuEstimate(data);
+  data.wedding.menu_service_style='buffet';
+  assert.equal(menuService(data).newGroupOffersChoices,false);
+  assert.equal(data.menu_courses[0].choices_offered,true);
+  assert.equal(guestMeal(data,'a','main').option.id,'veg');
+  assert.deepEqual(menuEstimate(data),estimate);
+
+  const markup=renderMenu(data);
+  assert.match(markup,/data-id="buffet" aria-pressed="true"/);
+  assert.match(markup,/Guests with dietary requests<\/span><strong>1/);
+  assert.match(markup,/Individual choices/);
+  assert.doesNotMatch(markup,/Choices still to settle|2 confirmed choices/);
+});
+
+test('buffet report and CSV list shared dishes once and keep one attending row per diner',()=>{
+  const data=sample();
+  data.wedding.menu_service_style='buffet';
+  data.menu_options[0].selected=false;
+  data.guests[0].name='=Alex';
+  data.guests[0].meal_table='Restricted table';
+  Object.assign(data,{shared:true,seating_ready:false});
+
+  const report=renderMenu(data).split('buffet-report')[1];
+  assert.equal(report.match(/Wine package/g).length,1);
+  assert.equal(report.match(/<tbody><tr>|<\/tr><tr>/g).length,2);
+  assert.match(report,/Choice needs review/);
+  assert.match(report,/Choice pending/);
+  assert.doesNotMatch(report,/Restricted table|Unassigned|Declined|Archived/);
+  const csv=menuCSV(data);
+  assert.equal(csv.match(/Wine package/g).length,1);
+  assert.match(csv,/'=Alex/);
+  assert.match(csv,/No nuts/);
+  assert.match(csv,/Chef confirmed/);
+  assert.doesNotMatch(csv,/Restricted table|Declined|Archived/);
+
+  const viewer=renderMenu(data,undefined,{readOnly:true,canChooseMeals:false,canEditGuests:false});
+  assert.match(viewer,/Service style<\/h3><p>Buffet/);
+  assert.doesNotMatch(viewer,/data-action="menu-service-style"|class="meal-actions"/);
+  const menuOnly=renderMenu(data,undefined,{readOnly:true,canSeeGuests:false,canSeeBudget:false});
+  assert.doesNotMatch(menuOnly,/Buffet caterer report|Guests with dietary requests|No nuts|Chef confirmed/);
+});
+
+test('shared-only buffet removes meal choices and reports attending diners even before adding dishes',()=>{
+  const data=sample();
+  data.wedding.menu_service_style='buffet';
+  data.menu_courses=[];
+  const report=renderMenu(data);
+  assert.match(report,/Buffet caterer report/);
+  assert.match(report,/Confirm dietary accommodations with your caterer/);
+  assert.match(report,/Unnamed companion/);
+  assert.doesNotMatch(report,/Individual choices|data-action="menu-meal"|confirmed choices/);
 });

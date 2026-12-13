@@ -19,7 +19,7 @@ Our Big Day is a private wedding planner. Beya’s Big Day is the original coupl
 - Confirmed deletion covers categories, vendors, expenses, quotes, installments, payment/refund records, households, guests, tasks, events, and picture attachments. Related deletion effects are explained before confirmation. With the archive migration, Delete hides the selected item and its dependent records. After the feature permissions rollout, Archive viewers see only entries from features they can view. Restore and permanent deletion also require permissions on the affected records.
 - Vendors/venues have overall 1–5 ratings, displayed highest first independently of offer ratings, clickable website links, and private JPEG/PNG/WebP attachments up to 5 MB each. Below the rating, each card lists its upcoming tours from Schedule with the date, wedding-local time, and location.
 - **Schedule** combines tours, tastings, appointments, open dated tasks, and outstanding booked installments in one chronological agenda. Events have a local date, optional local time, location, vendor link, notes, and completion state. Editing a task/payment uses its original record.
-- **Mood board** stores a public Pinterest board URL and displays Pinterest’s official board widget in a sandboxed frame. Pinterest shows a limited preview (up to 50 Pins), not an unrestricted Pinterest browser. Secret boards, blocked third-party content, or cookie/login requirements may prevent a preview; a direct link remains available. See [Pinterest widget documentation](https://developers.pinterest.com/docs/web-features/widgets/).
+- **Mood board** stores a public Pinterest board URL and displays Pinterest’s official board widget in a sandboxed frame. Planner sync keeps the preview in place while the board link stays the same. **Refresh board** reloads the preview on demand. Pinterest shows up to 50 Pins. Secret boards, blocked third-party content, or cookie/login requirements may prevent a preview. A direct link is available. See [Pinterest widget documentation](https://developers.pinterest.com/docs/web-features/widgets/).
 - Version-filtered edits detect simultaneous changes. Payment UUIDs and unconfirmed save payloads survive reloads in the same tab. Realtime refetches, a 20-second foreground polling fallback, and focus/online refresh keep two open screens current.
 
 ### Wedding Archive
@@ -61,7 +61,7 @@ In **Vendors & quotes**, open a vendor’s **Packages** area and choose **Add pa
 
 **Link Budget expense** connects a package to an existing expense. A package needs a price and, for per-guest pricing, a saved guest count before you can prefer or book it. Vendor Edit is enough for standalone packages; linking also needs Budget View, and choosing a preferred quote or booking it needs Budget Edit. Archiving a package or its vendor hides its comparison columns. A linked package follows the existing archive behavior of quotes when an expense is archived.
 
-Apply the [vendor packages migration](supabase/migrations/20261203133524_vendor_packages.sql) after the reception floor-plan migration. Legacy quote IDs, inclusions, saved counts, comparison answers, and Budget references do not need a backfill. The new controls appear after the snapshot advertises package support.
+Apply the [vendor packages migration](supabase/migrations/20261213235115_vendor_packages.sql) after the menu service style migration. It preserves existing quote IDs, inclusions, saved counts, comparison answers, and Budget references in place. The new controls appear after the snapshot advertises package support.
 
 In **Vendors & quotes**, choose **Compare vendors**, or choose **Compare** on a vendor or **Compare package** on a quote. Open a shared checklist or start one from the venue or caterer template. **Custom** starts a blank checklist for another vendor category. Both wedding members can edit the same criteria, display order and must-have priorities.
 
@@ -73,7 +73,7 @@ Each column summarizes its must-haves. An included item initially counts as met.
 
 The [comparison migration](supabase/migrations/20261125201731_vendor_comparison.sql) adds wedding-scoped checklists, criteria, selected columns and answers. Comparison controls appear when the database advertises `comparison_ready`. Supabase recorded this migration on the hosted Big Day project on November 25, 2026. The member snapshot, nonmember isolation, and published frontend assets were verified. Brochure import and Aisle Assist extraction are future work.
 
-Apply the [reusable vendor criteria migration](supabase/migrations/20261203134329_reusable_vendor_criteria.sql) after the vendor packages migration. It seeds the standard catalog without rewriting existing rows or answers. Compare recognizes an unambiguous legacy label match. Adding the matching criterion explicitly saves its stable link and preserves the row’s priority and answers.
+Apply the [reusable vendor criteria migration](supabase/migrations/20261213235117_reusable_vendor_criteria.sql) after the vendor packages migration. It seeds the standard catalog and preserves existing rows and answers. Compare recognizes an unambiguous legacy label match. Adding the matching criterion explicitly saves its stable link and preserves the row’s priority and answers.
 
 - `docs/vendor-comparison.js` defines starter questions, inheritance, counts and filters. `docs/comparison-view.js` renders the matrix. `docs/comparison-editor.js` connects edits to the planner’s existing forms and save path.
 - Run `node --test tests/*.test.mjs` and `node scripts/check.mjs` for the frontend. Run `psql -X -d <fresh-disposable-local-database> -f tests/all.sql` for migration, access and consistency tests. The SQL bootstrap is for local test databases only.
@@ -105,6 +105,10 @@ Named assignments require Seating Edit and Guest list View. Members with Seating
 
 After the [shared reception floor plan migration](supabase/migrations/20261203131541_shared_reception_floor_plan.sql), switch between **Grid** and **Floor plan** in Reception. Drag a table card and release it to save its position. **Move table** shows the saved **From the left** and **From the top** values and lets you enter a position directly. Use the zoom controls, drag the floor background, or use the arrow keys with the room focused. **Fit room** shows the whole layout. Supabase recorded this migration on the hosted project on December 3, 2026.
 
+The [room sizing and zero-seat tables migration](supabase/migrations/20261207231129_reception_room_expansion.sql) adds **Room size** controls to the floor plan. **More width** and **More depth** add space to the right or bottom. **Less width** and **Less depth** trim empty space from those edges. Each step is up to two table slots, and trimming stops at the outermost table or the minimum room size. The saved size is shared. Moving or removing a table keeps the current room size, and restoring a table makes room for its original position if needed. Supabase recorded the migration on `beyas-big-day` as version `20261207231129` on December 7, 2026.
+
+Set **Seats per table** to **0** when adding or editing a reception table for a cake, gifts, or remembrance. It appears in both reception views and can be positioned like any other table. Move its guests to another table or unassign them before reducing an occupied table to zero. Ceremony rows still require at least one seat.
+
 Members with Seating View share the same table positions across devices. Seating Edit allows table movement. Grid and Floor plan use the same numbered chairs, guest filters, and roster. Switching views keeps your zoom and pan. If a partner saves a newer layout while you are moving a table, refresh the plan and try the move again.
 
 The ceremony can stay empty, include only reserved family rows, or cover the full guest list. Each row has its own capacity and can have a name and reserved designation. Each event has separate assignments. Declining or archiving a guest releases their places. Removing a row or table releases its occupants and keeps their invitations. The reception assignment also supplies the guest-list table filter and the caterer’s table label.
@@ -120,6 +124,10 @@ The `--planner-columns` property in `docs/styles.css` controls how many sections
 **08 · Our menu** adds courses, selectable dish/photo cards, vendor links/grouping, ratings, and fixed, shared per-person, confirmed-choice, or planned-quantity pricing. Active attending guests can receive a meal per course from the guest list or menu. The table-sorted caterer manifest keeps meal choices, dietary requests and caterer confirmation separate, with dish counts, missing-choice review, CSV export and print styles. One linked expense supplies the budget forecast without duplicating catering; booked agreements and payments remain unchanged. See [pricing rules, verification and rollout](MENU-VALIDATION.md).
 
 The additive `20261117141256_interactive_menu_planning.sql` migration adds three membership-protected tables, the private `menu-photos` bucket, optional guest table labels and one catering expense link. It was **applied with explicit approval to `beyas-big-day` on November 17, 2026**, recorded as version `20261117141256`. The SQL filename matches hosted history. The menu frontend was merged in PR #9. See the [menu acceptance record](MENU-VALIDATION.md) for the hosted checks and outstanding two-account, photo, and print scenarios.
+
+The [menu service style migration](supabase/migrations/20261213054923_menu_service_style.sql) was applied to beyas-big-day on December 13, 2026. Choose **Plated dinner** or **Buffet** at the top of **Our menu**. The choice is shared across the wedding and requires Menu Edit to change. Buffet presents courses as sections and defaults new sections to shared dishes. Existing sections keep their guest-choice settings, and individual choices remain available for sections that need them. Review saved choices and any per-choice dish pricing before turning off individual choices. Switching style preserves menu prices, estimates and linked agreements.
+
+The buffet caterer report lists shared dishes once, with one row per attending guest for dietary requests, caterer confirmation and any individual choices. Use **Download caterer CSV** or **Print caterer report** in Our menu. The report requires Guest list View, and reception table names require Seating View.
 
 ### Day-of itinerary — deployed November 14, 2026
 
@@ -238,3 +246,7 @@ The [snapshot regression](tests/snapshot-access.sql) compares the full planner r
 Run `node scripts/check-public-access.mjs` to verify that the configured hosted project's nine tables and budget-snapshot RPC deny signed-out Data API requests. This uses only the publishable key, writes no records, and does not replace the member/outsider checks in `VERIFICATION.md`.
 
 After the planner migration is applied, add `--planner` to check all twelve tables and the snapshot RPC (13 signed-out access checks).
+
+## Planner invitation email
+
+**Send invitation** emails the private link. Use **Pending invitations → Show link → Copy link** to share it manually. See the [email rollout and test instructions](BETA-ENROLLMENT-RUNBOOK.md#planner-invitation-email) for provider setup and manual-only mode.

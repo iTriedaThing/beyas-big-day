@@ -9,9 +9,9 @@ import {prepareGuestImport,maxFileBytes} from './guest-import.js';
 import {aisleReady,aisleStartsOpen,renderAisle} from './aisle.js';
 import {guestLabel, receptionAssignment, renderSeating, renderUnassignedGuests, seatingPlan, unassignedGuests} from './seating.js';
 import {seatingForm} from './seating-editor.js';
-import {mountReceptionFloor, receptionFloor, validFloorPosition} from './reception-floor.js';
+import {canResizeReceptionFloor, floorPositionLimits, mountReceptionFloor, receptionFloor, validFloorPosition} from './reception-floor.js';
 import { config } from './config.js';
-import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest} from './enrollment.js';
+import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest,invitationNotice} from './enrollment.js';
 import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
 import { cents, money, quoteTotal, quotePriceBasis, summarize, installmentBalance, csv, localDate } from './budget.js';
 import {escapeHTML as esc,button as btn,input,textarea as area,select} from './ui.js';
@@ -26,7 +26,7 @@ import {renderGuests,renderGuestHouseholds,renderPlanning,plannerOverview,displa
 import {guestFilterDefaults,hasClearableGuestFilters,selectionSummary} from './guest-filters.js';
 import {websiteLink,timeZones,countdown,attributionOptions,renderSchedule,upcomingVendorTours,renderMoodboard,pinterestBoard,validatePhoto} from './features.js';
 import {renderItinerary,itineraryTracks,itineraryRecord} from './itinerary.js';
-import {renderMenu,menuCourses,menuDiners,guestMeal,menuOptionRecord,menuEstimate,menuCSV,PRICE_BASES} from './menu.js';
+import {renderMenu,menuService,menuCourses,menuChoiceCourses,activeDishes,menuDiners,guestMeal,menuOptionRecord,menuEstimate,menuCSV,PRICE_BASES,MENU_SERVICE_STYLES} from './menu.js';
 
 const $ = s => document.querySelector(s);
 const initialAuthRedirect = takeAuthRedirect(window.location, window.history);
@@ -83,6 +83,7 @@ const vendorComparison = setupComparison({
 });
 const menuPhotos = createPhotoCache(path => api.photo(path,{bucket:'menu-photos'}));
 const vendorPhotoCache = createPhotoCache(path => api.photo(path));
+const moodboardMarkup = new WeakMap();
 const fmt = value => money(value, data.wedding.currency);
 const vendorName = id => data.vendors.find(v => v.id === id)?.name || 'No vendor linked';
 const memberName = id => data.members.find(m => m.user_id === id)?.display_name || id;
@@ -147,7 +148,7 @@ function renderLogin(message = '') {
 }
 function renderRegistration() {
   if (!inviteLink) return renderLogin();
-  $('#main').innerHTML=`<section class="panel login"><h1>Create your account</h1><form id="register-invited">${input('email','Invited email address','','email','required autocomplete="email"')}${input('password','Choose a password','','password','required minlength="8" autocomplete="new-password"')}<p>We’ll send an email to confirm this address.</p><p id="register-error" role="alert"></p><button type="submit">Create account</button></form><p>${btn('back-to-login','Back to sign in')}</p></section>`;
+  $('#main').innerHTML=`<section class="panel login"><h1>Create your account</h1><form id="register-invited">${input('email','Invited email address','','email','required autocomplete="email"')}${input('password','Choose a password','','password','required minlength="8" autocomplete="new-password"')}<p>We’ll send an email to confirm this address.</p><p id="register-error" role="alert"></p><button type="submit">Create account</button></form><p>Already have an account? ${btn('back-to-login','Sign in')}</p></section>`;
   $('#register-invited').onsubmit=async event=>{
     event.preventDefault();
     const form=event.currentTarget, fields=new FormData(form), button=form.querySelector('button');
@@ -207,7 +208,7 @@ async function finishAuthRedirect(parameters) {
 }
 async function start(options={}) {
   resetPrivateUI();
-  if (!api.session) { renderLogin(); return; }
+  if (!api.session) return inviteLink ? renderRegistration() : renderLogin();
   if (api.session.recovery) { renderPasswordChange(); return; }
   const epoch = sessionEpoch;
   $('#main').innerHTML = '<p>Loading your planner…</p>';
@@ -232,7 +233,10 @@ async function start(options={}) {
       renderAccount();
       if (api.pending) {
         $('#main').innerHTML=`<section class="panel"><h1>Finish your pending save</h1><p>Confirm the original save before choosing a wedding.</p>${btn('access-retry','Retry original save')}</section>`;
-      } else showAccess(options);
+      } else {
+        showAccess(options);
+        if (options.mailNotice) notify(options.mailNotice, Boolean(options.issued));
+      }
       return;
     }
     clearInviteLink();
@@ -255,7 +259,7 @@ function clearInviteLink() {
 }
 function showAccess(options={}) {
   hubOptions=options;
-  $('#main').innerHTML=renderAccess(access,{...options,linkId:inviteLink,origin:window.location.href});
+  $('#main').innerHTML=renderAccess(access,{...options,linkId:inviteLink,origin:window.location.href,emailEnabled:config.invitationEmail});
   const accept=$('#accept-planner-invite'), issue=$('#issue-planner-invite');
   if (accept) accept.onsubmit=e=>submitAccess(e,'accept_planner_invite',f=>({invitation:accept.dataset.id,member_name:f.member_name,wedding_name:f.wedding_name||null,zone:f.zone||null}));
   if (issue) {
@@ -305,6 +309,14 @@ async function showFeatureManagement(id, selectedMember) {
     };
   }
 }
+async function emailInvitation(id, target, resend) {
+  const epoch=sessionEpoch;
+  notify('Sending invitation…',true);
+  const status=await api.sendInvitation(id,resend).catch(()=>'unknown');
+  if (epoch!==sessionEpoch) return;
+  const success=status==='sent' || status==='existing' || status==='sent_unrecorded';
+  await start({hub:true,target,issued:success ? null : id,mailNotice:invitationNotice(status)});
+}
 async function submitAccess(event,command,body) {
   event.preventDefault();
   const form=event.currentTarget, submit=form.querySelector('button'), epoch=sessionEpoch;
@@ -314,6 +326,7 @@ async function submitAccess(event,command,body) {
     const id=await api.request('rpc/'+command,{method:'POST',body:args});
     if (epoch!==sessionEpoch || !form.isConnected) return;
     if (command==='accept_planner_invite') await start({wedding:id});
+    else if (config.invitationEmail) await emailInvitation(id,args.w||'new',false);
     else await start({hub:true,issued:id,target:args.w||'new'});
   } catch(error) {
     if (epoch===sessionEpoch && form.isConnected) {
@@ -427,9 +440,27 @@ function visibleMenuEstimate() {
 const guestViewOptions = () => ({readOnly:!canEditFeature(data,'guests'),canDelete:canDeleteFeature(data,'guests'),
   canEditSeating:canAssignGuests(data),canEditMenu:canChooseGuestMeals(data)});
 
+function renderPlanner(chrome,content) {
+  const main = $('#main');
+  if (tab!=='moodboard') {
+    main.innerHTML=chrome+content;
+    return;
+  }
+  if (!main.querySelector('#moodboard-preview')) {
+    main.innerHTML=`<div id="moodboard-chrome"></div><section class="panel">
+      <div id="moodboard-details"></div><div id="moodboard-preview"></div></section>`;
+  }
+  // Detaching an iframe resets its document and scroll position, even when reusing the node.
+  for (const [part,markup] of Object.entries({chrome,...content})) {
+    const region = $(`#moodboard-${part}`);
+    if (moodboardMarkup.get(region)===markup) continue;
+    region.innerHTML=markup;
+    moodboardMarkup.set(region,markup);
+  }
+}
+
 function renderSharedWedding() {
   const sections = plannerFeatures.filter(([feature])=>canViewFeature(data,feature));
-  const previousBoard = $('.moodboard-frame');
   if (!sections.some(([feature])=>feature===tab)) tab = sections[0]?.[0];
   if (taskFilter==='archived' && !canViewFeature(data,'archive')) taskFilter='all';
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
@@ -438,12 +469,12 @@ function renderSharedWedding() {
   const canDelete = canDeleteFeature(data,tab);
   renderAccount();
   document.title = data.wedding.name+' · Our Big Day';
-  $('#main').innerHTML = `<section class="intro"><h1>${esc(data.wedding.name)}</h1></section>
+  const chrome = `<section class="intro"><h1>${esc(data.wedding.name)}</h1></section>
     <div class="section-head utility-bar"><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}
       ${tab==='budget'?btn('export','Budget CSVs')+(readOnly?'':budgetActions()):''}</div></div>
     ${sections.length ? `<nav class="planner-nav" aria-label="Planner sections">${sections.map(([feature,label])=>
-      `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}
-    ${tab==='budget' ? renderBudget()
+      `<button type="button" class="secondary" data-action="tab-${feature}" aria-pressed="${tab===feature}">${label}</button>`).join('')}</nav>` : ''}`;
+  const content = tab==='budget' ? renderBudget()
       : tab==='vendors' ? renderVendors()
       : tab==='guests' ? renderGuests(data,guestFilters,guestViewOptions())
       : tab==='planning' ? renderPlanning(data,taskFilter,today(),{readOnly,canDelete})
@@ -455,9 +486,8 @@ function renderSharedWedding() {
         canLinkBudget:canLinkCateringExpense(data),canChooseMeals:canChooseGuestMeals(data)})
       : tab==='archive' ? renderArchive(data)
       : tab==='seating' ? renderSeatingChart()
-      : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>'}`;
-  const nextBoard = $('.moodboard-frame');
-  if (previousBoard && nextBoard && previousBoard.getAttribute('src')===nextBoard.getAttribute('src')) nextBoard.replaceWith(previousBoard);
+      : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>';
+  renderPlanner(chrome,content);
   if (tab==='menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
   if (tab==='vendors') void displayPhotos(data.vendor_photos,'storage_path','data-photo',vendorPhotoCache);
   updateBackToTop();
@@ -489,7 +519,7 @@ function render() {
   if (isReceptionOverview() && data.reception_layout && receptionView==='floor') {
     const viewport = $('#reception-floor-viewport');
     if (viewport) floorControls=mountReceptionFloor(viewport,floorCamera,{
-      canStartMove:()=>canEditFeature(data,'seating'), saveMove:dragReceptionTable
+      canStartMove:()=>canEditFeature(data,'seating') && !api.pending, saveMove:dragReceptionTable
     });
   }
   if (offsets && tab==='seating') {
@@ -517,21 +547,18 @@ function render() {
 function renderFullWedding() {
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
   document.body.classList.toggle('printing-menu',tab==='menu');
-  const previousBoard=document.querySelector('.moodboard-frame');
   renderAccount();
   if (tab==='archive' && !Array.isArray(data.archive_entries)) tab='budget';
   const section = plannerSections[tab];
   const primary = section.primary?.() ?? '';
   const showAisle = isAisleOpen();
   document.title=data.wedding.name+' · Our Big Day';
-  $('#main').innerHTML = `<section class="intro"><div><p class="eyebrow">${data.members.map(m=>esc(m.display_name)).join(' + ')}</p><h1>${esc(data.wedding.name)}</h1><p class="intro-note">A little planning. A lot of love.</p>${countdown(data.wedding.wedding_date,today())}<p class="wedding-meta">${data.wedding.wedding_date?esc(displayDate(data.wedding.wedding_date)):'Our date is still a beautiful possibility'}<span>·</span>${esc(data.wedding.currency)}</p></div><div class="actions">${primary}</div></section>
+  const chrome = `<section class="intro"><div><p class="eyebrow">${data.members.map(m=>esc(m.display_name)).join(' + ')}</p><h1>${esc(data.wedding.name)}</h1><p class="intro-note">A little planning. A lot of love.</p>${countdown(data.wedding.wedding_date,today())}<p class="wedding-meta">${data.wedding.wedding_date?esc(displayDate(data.wedding.wedding_date)):'Our date is still a beautiful possibility'}<span>·</span>${esc(data.wedding.currency)}</p></div><div class="actions">${primary}</div></section>
     <div class="section-head utility-bar"><small id="sync" class="sync-status">${esc(syncStatus)}</small><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}${aisleReady(data.wedding)?`<button type="button" class="secondary" id="ask-aisle" data-action="aisle-toggle" aria-expanded="${showAisle}">Ask Aisle</button>`:''}${btn('settings','Wedding settings')}${btn('export','Budget CSVs')}</div></div>
     ${showAisle ? renderAisle(data,$('#f-aisle-vendor')?.value) : ''}
-    <nav class="planner-nav" id="planner-sections" aria-label="Planner sections">${plannerFeatures.filter(([id])=>id!=='archive'||Array.isArray(data.archive_entries)).map(([id,label],index)=>`<button type="button" data-action="tab-${id}" class="secondary" aria-pressed="${tab===id}"><span aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${label}</button>`).join('')}</nav>
-    ${section.render()}`;
+    <nav class="planner-nav" id="planner-sections" aria-label="Planner sections">${plannerFeatures.filter(([id])=>id!=='archive'||Array.isArray(data.archive_entries)).map(([id,label],index)=>`<button type="button" data-action="tab-${id}" class="secondary" aria-pressed="${tab===id}"><span aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${label}</button>`).join('')}</nav>`;
+  renderPlanner(chrome,section.render());
   updateBackToTop();
-  const nextBoard=document.querySelector('.moodboard-frame');
-  if(previousBoard&&nextBoard&&previousBoard.getAttribute('src')===nextBoard.getAttribute('src'))nextBoard.replaceWith(previousBoard);
   if (tab === 'vendors') void displayPhotos(data.vendor_photos,'storage_path','data-photo',vendorPhotoCache);
   if (tab === 'menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
 }
@@ -542,7 +569,7 @@ function showSeatingUnit(id) {
   heading?.focus();
 }
 function editSeating(action,id,event) {
-  if(action==='person' && data.seating_ready && !data.seating_units.some(u=>u.event===event)){
+  if(action==='person' && data.seating_ready && !data.seating_units.some(u=>u.event===event && u.capacity>0)){
     tab='seating'; seatingEvent=event; showSeatingUnit(''); return;
   }
   return seatingForm(action,id,{data,event,selectedId:tab==='seating'?seatingUnit:'',openForm,
@@ -570,18 +597,36 @@ function changeReceptionView(view) {
 }
 function editableReceptionLayout() {
   if (!isReceptionOverview() || receptionView!=='floor' || !data.reception_layout || !canEditFeature(data,'seating')) {
-    throw new Error('You need Seating Edit to move reception tables.');
+    throw new Error('You need Seating Edit to change the floor plan.');
   }
-  if (api.pending) throw new Error('Use Retry pending save before moving a table.');
+  if (api.pending) throw new Error('Use Retry pending save before changing the floor plan.');
   return data.reception_layout;
+}
+async function resizeReceptionRoom(change) {
+  const layout = editableReceptionLayout();
+  if (!layout.room) return;
+  const room = receptionFloor(seatingPlan(data,'reception').units,layout.positions,layout.room);
+  if (!canResizeReceptionFloor(room,change)) return;
+  const epoch = sessionEpoch, grants = grantsRevision;
+  notify('Resizing the floor plan…');
+  await operation('rpc/resize_reception_room',{
+    w:weddingId,expected:layout.revision,request_id:crypto.randomUUID(),size_change:change
+  });
+  if (epoch!==sessionEpoch || grants!==grantsRevision) return;
+  notify('Floor plan is now '+change+'.');
+  await reload();
+  if (epoch===sessionEpoch && isReceptionOverview() && document.activeElement===document.body) {
+    const button = $('#reception-floor-resize-'+change);
+    (button?.disabled ? $('#reception-floor-zoom-fit') : button)?.focus({preventScroll:true});
+  }
 }
 function saveReceptionPosition(id,point,expected) {
   const layout = editableReceptionLayout();
   if (layout.revision!==expected) throw new Error('The floor plan changed. Refresh and move the table again.');
   const units = seatingPlan(data,'reception').units;
   if (!units.some(unit=>unit.id===id)) throw new Error('This reception table is unavailable. Refresh and try again.');
-  const room = receptionFloor(units,layout.positions);
-  if (!validFloorPosition(point) || point.x>room.width-room.tableWidth || point.y>room.height-room.tableHeight) {
+  const limit = floorPositionLimits(receptionFloor(units,layout.positions,layout.room));
+  if (!validFloorPosition(point) || point.x>limit.x || point.y>limit.y) {
     throw new Error('Choose a position within the reception room.');
   }
   return operation('rpc/change_reception_layout',{w:weddingId,expected,request_id:crypto.randomUUID(),unit_id:id,...point});
@@ -590,11 +635,12 @@ function editReceptionPosition(id) {
   const layout = editableReceptionLayout();
   const units = seatingPlan(data,'reception').units, unit = units.find(unit=>unit.id===id);
   if (!unit) throw new Error('This reception table is unavailable. Refresh and try again.');
-  const room = receptionFloor(units,layout.positions), point = room.positions.get(id);
+  const room = receptionFloor(units,layout.positions,layout.room), point = room.positions.get(id);
+  const limit = floorPositionLimits(room);
   const field = (axis,label,max)=>input(axis,label,point[axis],'number',`required min="0" step="1" max="${max}"`);
   openForm('Move '+unit.label,
     '<p>Positions are measured from the top-left corner of the room.</p>'+
-    field('x','From the left',room.width-room.tableWidth)+field('y','From the top',room.height-room.tableHeight),
+    field('x','From the left',limit.x)+field('y','From the top',limit.y),
     fields=>saveReceptionPosition(id,{x:Number(fields.x),y:Number(fields.y)},layout.revision),'Save position');
 }
 async function dragReceptionTable(id,point,expected) {
@@ -1310,15 +1356,41 @@ function eventForm(id,vendorId='') {
 function requireMenu() {
   if(!data.menu_ready)throw new Error('Menu planning needs its reviewed database migration before it can be used.');
 }
+async function changeMenuService(nextStyle) {
+  requireMenu();
+  const {ready,style} = menuService(data);
+  const next = MENU_SERVICE_STYLES.find(([id]) => id === nextStyle);
+  if (!ready || !next || style === nextStyle) return;
+  if (api.pending) throw new Error('Resolve the pending save before changing menu service.');
+  const {id:w,menu_service_revision:expected_revision} = data.wedding;
+  const save = () => operation('rpc/save_menu_service_style',{w,previous_style:style,next_style:nextStyle,expected_revision});
+  if (menuCourses(data).length) {
+    const buffet = nextStyle === 'buffet';
+    const note = buffet ? 'New sections will default to shared service.' : 'New courses will default to offering one choice per guest.';
+    const choices = menuChoiceCourses(data).length > 0;
+    const perChoice = activeDishes(data).some(dish => dish.pricing_basis === 'per_choice');
+    const review = choices && buffet ? `<p>Sections that ask guests to choose will keep asking, and saved choices stay in place. Before making a section shared, review ${perChoice ? 'its per-choice dish pricing and ' : ''}the saved guest choices.</p>`
+      : '<p>Existing courses, dishes and any guest choices stay as saved.</p>';
+    openForm(`Switch to ${next[1].toLowerCase()}?`,`<p>${note}</p>${review}<p>Prices, catering estimates and agreements stay as saved.</p>`,save,`Switch to ${next[1].toLowerCase()}`);
+    return;
+  }
+  const epoch = sessionEpoch;
+  await save();
+  if (epoch !== sessionEpoch) return;
+  notify('Menu service style saved.');
+  await reload();
+  if (epoch === sessionEpoch && tab === 'menu') $(`[data-action="menu-service-style"][data-id="${nextStyle}"]`)?.focus({preventScroll:true});
+}
 function menuCourseForm(id) {
   requireMenu();const course=data.menu_courses.find(c=>c.id===id);
-  openForm(course?'Edit course':'Add a course',input('name','Course name',course?.name||'','text','required maxlength="100" list="course-names"')
-    +'<datalist id="course-names"><option value="Starters"><option value="Mains"><option value="Desserts"><option value="Drinks"></datalist>'
+  const service = menuService(data);
+  openForm(course?`Edit ${service.group}`:`Add a ${service.group}`,input('name',`${service.groupLabel} name`,course?.name||'','text','required maxlength="100" list="course-names"')
+    +`<datalist id="course-names"><option value="Starters"><option value="Mains">${service.style === 'buffet' ? '<option value="Sides">' : ''}<option value="Desserts"><option value="Drinks"></datalist>`
     +input('sort_order','Display order',course?.sort_order??menuCourses(data).length*10,'number','required min="0" max="1000" step="1"')
-    +checkbox('choices_offered','Ask each attending guest for one choice in this course',course?.choices_offered??true)
-    +'<p class="muted">Turn this off for shared service such as a buffet or drinks. Several selected dishes may be offered in either case.</p>',f=>{
+    +checkbox('choices_offered',`Ask each attending guest for one choice in this ${service.group}`,course?.choices_offered??service.newGroupOffersChoices)
+    +`<p class="muted">${service.style === 'buffet' ? 'Turn this on for dishes guests choose individually, such as a plated main.' : 'Turn this off for shared service such as a buffet or drinks. Several selected dishes may be offered in either case.'}</p>`,f=>{
       const name=f.name.trim(),sort_order=Number(f.sort_order);
-      if(!name||!Number.isInteger(sort_order)||sort_order<0||sort_order>1000)throw new Error('Enter a course name and whole-number display order from 0 to 1,000.');
+      if(!name||!Number.isInteger(sort_order)||sort_order<0||sort_order>1000)throw new Error(`Enter a ${service.group} name and whole-number display order from 0 to 1,000.`);
       const record={name,sort_order,choices_offered:f.choices_offered==='on'};
       return savePlanningRecord('menu_courses',course,record);
     });
@@ -1326,9 +1398,10 @@ function menuCourseForm(id) {
 function menuDishForm(id) {
   requireMenu();const dish=data.menu_options.find(o=>o.id===id),courses=menuCourses(data);
   if(!courses.length){menuCourseForm();return;}
+  const {group,groupLabel} = menuService(data);
   const canLinkVendor = canViewFeature(data,'vendors');
   openForm(dish?'Edit a dish':'A delicious possibility',input('name','Dish / package name',dish?.name||'','text','required maxlength="160"')
-    +select('course_id','Course',opts(courses),dish?.course_id||courses[0].id)
+    +select('course_id',groupLabel,opts(courses),dish?.course_id||courses[0].id)
     +(canLinkVendor?select('vendor_id','Prepared by',[['','Vendor to be decided'],...opts(data.vendors)],dish?.vendor_id||''):'')
     +checkbox('selected','Include on our menu',dish?.selected)
     +select('rating','Our rating',[['','Not rated'],...['1','2','3','4','5'].map(n=>[n,`${n} / 5`])],String(dish?.rating||''))
@@ -1339,18 +1412,19 @@ function menuDishForm(id) {
     +'<p class="muted">Shared per-person dishes each use the planning headcount. For alternative plated dishes, use per-confirmed-choice pricing or planned quantities. Selecting a dish never books a vendor or records a payment.</p>'
     +area('notes','Ingredients, inclusions & tasting notes',dish?.notes||''),f=>{
       const record=menuOptionRecord(f);
-      if(record.pricing_basis==='per_choice'&&!courses.find(c=>c.id===record.course_id)?.choices_offered)throw new Error('Enable guest choices on this course to use per-choice pricing.');
+      if(record.pricing_basis==='per_choice'&&!courses.find(c=>c.id===record.course_id)?.choices_offered)throw new Error(`Enable guest choices on this ${group} to use per-choice pricing.`);
       if (!canLinkVendor) delete record.vendor_id;
       return savePlanningRecord('menu_options',dish,record);
     });
 }
 function menuMealForm(guestId) {
-  requireMenu();const guest=menuDiners(data).find(g=>g.id===guestId),courses=menuCourses(data).filter(c=>c.choices_offered);
+  requireMenu();const guest=menuDiners(data).find(g=>g.id===guestId),courses=menuChoiceCourses(data);
+  const {group,groupLabel} = menuService(data);
   if(!guest)throw new Error('Set this guest’s RSVP to Attending and restore their household before choosing meals.');
-  if(!courses.length)throw new Error('Add a course with guest choices first.');
+  if(!courses.length)throw new Error(`Add a ${group} with guest choices first.`);
   let currentMeal;
-  openForm(`Meals for ${guest.name||'Unnamed companion'}`,select('course_id','Course',opts(courses),courses[0].id)
-    +'<div id="meal-choice"></div><p>Choose one of our selected dishes, or explicitly leave this course pending. Save, then reopen for another course.</p>'
+  openForm(`Meals for ${guest.name||'Unnamed companion'}`,select('course_id',groupLabel,opts(courses),courses[0].id)
+    +`<div id="meal-choice"></div><p>Choose a selected dish or leave this ${group} pending.</p>`
     +`<p>Guest request: ${esc([...(guest.dietary_flags||[]),guest.dietary_notes].filter(Boolean).join(' · ')||'None recorded')}</p><p>Caterer confirmation: ${esc(guest.caterer_confirmation||'Not yet confirmed')}</p>`,f=>{
       const record={guest_id:guest.id,course_id:f.course_id,option_id:f.option_id||null};
       return savePlanningRecord('guest_meals',currentMeal,record);
@@ -1388,8 +1462,9 @@ function menuPhotoForm(id) {
 }
 function downloadMenu() {
   const url=URL.createObjectURL(new Blob([menuCSV(data)],{type:'text/csv;charset=utf-8'}));
-  const a=document.createElement('a');a.href=url;a.download='wedding-caterer-meals.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  notify('Exported the attending guest meal list. Keep dietary and contact information private.');
+  const buffet = menuService(data).style === 'buffet';
+  const a=document.createElement('a');a.href=url;a.download=buffet?'wedding-caterer-buffet.csv':'wedding-caterer-meals.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  notify(`Exported the ${buffet ? 'buffet caterer report' : 'attending guest meal list'}. Keep dietary and contact information private.`);
 }
 function itineraryForm(id) {
   if(!data.itinerary_ready)throw new Error('The day-of itinerary is being prepared. Your existing planner is ready to use.');
@@ -1499,6 +1574,18 @@ const actions = {
   'open-wedding':id=>start({wedding:id}),
   'choose-planner-invite':id=>showAccess({...hubOptions,selected:id,issued:null}),
   'show-invite-link':id=>showAccess({...hubOptions,issued:id}),
+  'email-invite':id=>emailInvitation(id,hubOptions?.target,true),
+  'copy-invite':async()=>{
+    const field=$('#f-share-link');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      notify('Invitation link copied.');
+    } catch {
+      field.focus();
+      field.select();
+      notify('Copy the selected link manually.');
+    }
+  },
   'revoke-planner-invite':async id=>{
     const epoch=sessionEpoch;
     await api.request('rpc/revoke_planner_invite',{method:'POST',body:{invitation:id}});
@@ -1514,6 +1601,7 @@ const actions = {
   'seating-open':showSeatingUnit,'seating-overview':()=>showSeatingUnit(''),
   'reception-floor-view':changeReceptionView,
   'reception-floor-zoom':action=>floorControls?.zoom(action),
+  'reception-floor-resize':resizeReceptionRoom,
   'reception-floor-move':editReceptionPosition,
   'reception-guest':id=>{
     if (receptionSelection?.guestId===id) cancelReceptionSelection();
@@ -1527,7 +1615,7 @@ const actions = {
   'reception-chair':(id,seat)=>placeReceptionGuest(id,Number(seat)),
   'guest-seating':id=>editSeating('person',id,'reception'),
   ...Object.fromEntries(['add','edit','delete','number','assign','person','chair'].map(action=>['seating-'+action,id=>editSeating(action,id,seatingEvent)])),
-  'menu-course-new':()=>menuCourseForm(),'menu-course-edit':menuCourseForm,
+  'menu-service-style':changeMenuService,'menu-course-new':()=>menuCourseForm(),'menu-course-edit':menuCourseForm,
   'menu-dish-new':()=>menuDishForm(),'menu-dish-edit':menuDishForm,
   'menu-toggle':id=>changePlannerRecord('menu_options',id,{selected:!data.menu_options.find(o=>o.id===id).selected}),
   'menu-meal':menuMealForm,'menu-link':menuLinkForm,'menu-photo':menuPhotoForm,
@@ -1539,7 +1627,11 @@ const actions = {
   'unbook':unbookForm,'payment-edit':id=>paymentForm('','',id),'payment-history':paymentHistory,
   'event-new':()=>eventForm(),'event-edit':eventForm,'event-vendor':id=>eventForm('',id),
   'moodboard-edit':moodboardForm,'moodboard-remove':removeSharedBoard,
-  'moodboard-refresh':()=>{const frame=document.querySelector('.moodboard-frame');if(frame)frame.src=frame.getAttribute('src');},'photo-new':photoForm,
+  'moodboard-refresh':()=>{
+    const frame=$('.moodboard-frame');
+    if (frame) frame.replaceWith(frame.cloneNode());
+  },
+  'photo-new':photoForm,
   ...Object.fromEntries([['expense','expenses'],['vendor','vendors'],['category','categories'],['household','invitations'],['guest','guests'],['task','tasks'],['quote','quotes'],['installment','installments'],['payment','payments'],['event','events'],['photo','vendor_photos'],['itinerary','itinerary_items'],['menu-course','menu_courses'],['menu-dish','menu_options']].map(([action,table])=>[`${action}-delete`,id=>deleteForm(table,id)])),
   'household-new':()=>householdForm(),'household-edit':householdForm,
   'household-archive':id=>data.archive_ready?deleteForm('invitations',id):changePlannerRecord('invitations',id,{archived:!data.invitations.find(i=>i.id===id).archived}),

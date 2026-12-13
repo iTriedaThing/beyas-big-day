@@ -17,9 +17,11 @@ test('shared guest and mood board views expose information without edit controls
   assert.match(guests,/test@example.invalid[\s\S]*Test address[\s\S]*Guest name[\s\S]*RSVP · Attending[\s\S]*Test dietary note/);
   assert.doesNotMatch(guests,/data-action="(?:settings|household-|guest-|guests-import)/);
   assert.match(guests,/data-action="guests-export"/);
-  const board=renderMoodboard(data,{readOnly:true});
-  assert.match(board,/class="moodboard-frame"/);
-  assert.doesNotMatch(board,/moodboard-edit/);
+  const {details,preview}=renderMoodboard(data,{readOnly:true});
+  assert.match(preview,/class="moodboard-frame"/);
+  assert.match(preview,/Open board on Pinterest/);
+  assert.match(details,/moodboard-refresh/);
+  assert.doesNotMatch(details,/moodboard-edit|moodboard-remove/);
 });
 test('guest rendering escapes household, contact and guest content',()=>{
   const markup=renderGuests({planner_ready:true,wedding:{},members:[],invitations:[{id:'h',household_name:'<script>unsafe</script>',contact_email:'',phone:'',mailing_address:'',notes:'',archived:false}],guests:[{id:'g',invitation_id:'h',name:'<img src=x>',rsvp:'yes',tag:'<b>test</b>',dietary_flags:[]}]},filters);
@@ -47,6 +49,18 @@ test('each household guest renders their name, actions, tags and RSVP controls i
   }
   assert.ok(rows[0].includes('data-action="menu-meal"'));
   assert.ok(!rows[1].includes('data-action="menu-meal"'));
+});
+test('Guest list shows Choose meals only for individually chosen sections in a buffet',()=>{
+  const data={
+    planner_ready:true,menu_ready:true,wedding:{menu_service_style:'buffet'},
+    invitations:[{id:'h',household_name:'Household',contact_email:'',phone:''}],
+    guests:[{id:'g',invitation_id:'h',name:'Attending guest',rsvp:'yes'}],
+    menu_courses:[{id:'sides',name:'Sides',sort_order:1,choices_offered:false}],
+  };
+  assert.doesNotMatch(renderGuests(data,filters),/data-action="menu-meal"/);
+  data.menu_courses.push({id:'main',name:'Mains',sort_order:2,choices_offered:true});
+  assert.match(renderGuests(data,filters),/data-action="menu-meal"/);
+  assert.doesNotMatch(renderGuests(data,filters,{canEditMenu:false}),/data-action="menu-meal"/);
 });
 test('guest filters include untagged guests by default and intersect choices with search and table',()=>{
   const data={
