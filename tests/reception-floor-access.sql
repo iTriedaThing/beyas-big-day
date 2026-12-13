@@ -226,4 +226,27 @@ select (public.budget_snapshot(:'wedding')->'seating_revisions'->>'ceremony')::b
 select pg_temp.reject(format('select public.change_seating(%L,%L,%s,gen_random_uuid(),%L)',
   :'wedding','ceremony',:ceremony_revision,'{"action":"add","quantity":1,"shape":"row","capacity":0}'),'seating_units_capacity_check');
 reset role;
+\ir ../supabase/migrations/20261213054923_menu_service_style.sql
+\ir ../supabase/migrations/20261213234716_reception_seat_positions.sql
+set local role authenticated;
+select set_config('request.jwt.claim.sub',:'editor',true);
+select jsonb_build_object('action','edit','unit_id',:'table_id','position',1,'label','Reception table',
+  'shape','rectangle','capacity',8,'seat_positions','{"1":0,"2":0}'::jsonb) as edit, gen_random_uuid() as retry \gset
+select public.change_seating(:'wedding','reception',:seat_revision+1,:'retry',:'edit');
+select public.change_seating(:'wedding','reception',:seat_revision+1,:'retry',:'edit');
+select pg_temp.reject(format('select public.change_seating(%L,%L,%s,gen_random_uuid(),%L)',
+  :'wedding','reception',:seat_revision+1,:'edit'),'plan changed');
+select pg_temp.reject(format('select public.change_seating(%L,%L,%s,gen_random_uuid(),%L)',
+  :'wedding','reception',:seat_revision+2,jsonb_set(:'edit','{seat_positions}',bad::jsonb)),'Invalid seat positions')
+from unnest(array['{"9":1}','{"1":10000}','{"1":-1}','{"1":"0"}','[]','{"1":0.1}']) bad;
+select set_config('request.jwt.claim.sub',:'viewer',true);
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'seat_positions'->:'table_id'
+  ='{"1":0,"2":0}', 'Seating View sees overlapping chairs without guest access');
+select pg_temp.reject(format('select public.change_seating(%L,%L,%s,gen_random_uuid(),%L)',
+  :'wedding','reception',:seat_revision+2,:'edit'),'Feature access required');
+select set_config('request.jwt.claim.sub',:'editor',true);
+select public.change_seating(:'wedding','reception',:seat_revision+2,gen_random_uuid(),
+  jsonb_set(:'edit','{seat_positions}','{}'));
+select pg_temp.assert(public.budget_snapshot(:'wedding')->'reception_layout'->'seat_positions'='{}','reset positions');
+reset role;
 rollback;
