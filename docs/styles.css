@@ -224,9 +224,19 @@ footer{text-align:center;font:italic 17px Georgia,serif;color:var(--plum);paddin
   .printing-menu main{max-width:none;margin:0;padding:0}.printing-menu .menu-manifest{border:0;box-shadow:none;background:white;padding:0}
   .printing-menu .menu-manifest button,.printing-menu .menu-manifest details{display:none!important}
   .printing-menu .table-scroll{overflow:visible}.printing-menu .meal-table{min-width:0;width:100%;table-layout:fixed;font-size:9pt}
-  .printing-menu .meal-table th:last-child,.printing-menu .meal-table td:last-child{display:none}.printing-menu .meal-table tr{break-inside:avoid}.printing-menu .meal-table thead{display:table-header-group}
+  .printing-menu .meal-table .meal-actions{display:none}.printing-menu .meal-table tr,.printing-menu .buffet-offerings>li{break-inside:avoid}.printing-menu .meal-table thead{display:table-header-group}
 }
 
+.menu-service{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding-block:12px}
+.menu-service h3,.menu-service p{margin:0}
+.menu-service #menu-service-help{flex-basis:100%}
+.menu-service .filter-tabs{gap:4px}
+.menu-service .filter-tabs button{font-size:13px;min-height:44px}
+.buffet-report h4{margin-block:16px 8px}
+.buffet-offerings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;padding:0;list-style:none}
+.buffet-offerings>li{border:1px solid var(--line);border-radius:8px;padding:12px;overflow-wrap:anywhere}
+.buffet-offerings ul{padding-inline-start:20px}
+.buffet-report .meal-table{min-width:min(100%,560px)}
 .menu-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px;align-items:end}.menu-filters label{margin-top:0}.menu-filters>div{min-width:0}
 .enrollment{max-width:720px;margin-inline:auto}
 .enrollment form>button{margin-top:1rem}

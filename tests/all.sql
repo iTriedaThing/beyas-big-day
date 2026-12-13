@@ -37,3 +37,4 @@
 \ir feature-permissions-access.sql
 \ir vendor-permissions-access.sql
 \ir reception-floor-access.sql
+\ir menu-service-access.sql

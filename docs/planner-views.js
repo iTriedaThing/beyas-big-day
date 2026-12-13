@@ -2,6 +2,7 @@ import {escapeHTML as esc,button as btn,input,select} from './ui.js';
 import {renderArchive} from './archive.js';
 import {guestSummary,taskSummary,taskDueDate,TASK_WINDOWS,DIETARY_FLAGS} from './planner.js';
 import {hasGuestSelections,matchesGuestSelections,renderGuestFilters,renderClearGuestFilters} from './guest-filters.js';
+import {menuChoiceCourses,menuService} from './menu.js';
 
 export const displayDate = date => date ? new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(`${date}T00:00:00Z`)) : 'Date to come';
 const guestName = guest => guest.name || 'Unnamed companion';
@@ -25,6 +26,7 @@ export function plannerOverview(data,today,{showGuests=true,showChecklist=true}=
 const waiting = () => `<section class="panel empty-state"><span class="empty-mark">✦</span><h2>A little more planning, coming together.</h2><p>These shared planning features are being prepared. Your budget is ready to use.</p>${btn('tab-budget','Back to budget')}</section>`;
 const receptionTables = data => data.seating_ready ? data.seating_units.filter(u=>u.event==='reception') : [];
 export function renderGuestHouseholds(data,filters,{readOnly=false,canDelete=!readOnly,canEditSeating=true,canEditMenu=true}={}) {
+  const showMeals = data.menu_ready && canEditMenu && (menuService(data).style !== 'buffet' || menuChoiceCourses(data).length > 0);
   const search=filters.search.trim().toLocaleLowerCase();
   const table=receptionTables(data).find(u=>u.id===filters.table);
   const selections=hasGuestSelections(filters);
@@ -40,7 +42,7 @@ export function renderGuestHouseholds(data,filters,{readOnly=false,canDelete=!re
     return `<article class="household-card ${invitation.archived?'is-archived':''}"><div class="household-head"><div><span class="eyebrow">ONE INVITATION · ${all.filter(g=>!g.archived).length} SEATS</span><h3>${esc(invitation.household_name)}</h3><p class="muted">${esc([invitation.contact_email,invitation.phone].filter(Boolean).join(' · ')||'Contact details still to come')}</p></div>${readOnly?'':`<div class="actions">${!invitation.archived?btn('guest-new','+ Guest',invitation.id):''}${btn('household-edit','Edit household',invitation.id)}${data.archive_ready?'':btn('household-archive',invitation.archived?'Restore':'Archive',invitation.id)}${canDelete&&data.feedback_ready?btn('household-delete','Delete',invitation.id):''}</div>`}</div>
       <div class="mailing-strip"><span class="${invitation.save_the_date_sent_on?'sent':''}">${invitation.save_the_date_sent_on?'✓':'○'} Save-the-date ${invitation.save_the_date_sent_on?esc(displayDate(invitation.save_the_date_sent_on)):'not sent'}</span><span class="${invitation.invitation_sent_on?'sent':''}">${invitation.invitation_sent_on?'✓':'○'} Invitation ${invitation.invitation_sent_on?esc(displayDate(invitation.invitation_sent_on)):'not sent'}</span></div>
       ${invitation.mailing_address?`<details class="contact-details"><summary>Mailing address & notes</summary><p class="preline">${esc(invitation.mailing_address)}</p><p class="preline">${esc(invitation.notes)}</p></details>`:invitation.notes?`<p class="preline muted">${esc(invitation.notes)}</p>`:''}
-      <div class="guest-list">${guests.map(g=>guestRow(g,invitation.archived,data,readOnly,canDelete,canEditSeating,canEditMenu)).join('')||'<p class="muted">No active guests in this household.</p>'}</div></article>`;
+      <div class="guest-list">${guests.map(g=>guestRow(g,invitation.archived,data,readOnly,canDelete,canEditSeating,showMeals)).join('')||'<p class="muted">No active guests in this household.</p>'}</div></article>`;
   }).filter(Boolean);
   return cards.join('')||`<section class="panel empty-state"><span class="empty-mark">♡</span><h3>${data.invitations.length?'No matches just yet.':'Start with someone you love.'}</h3><p>${data.invitations.length?'Try a different search or filter.':readOnly?'There are no households on the guest list yet.':'Add a household and give each person their own seat and reply.'}</p>${readOnly?'':btn('household-new','Add your first household','','')}</section>`;
 }
@@ -66,12 +68,12 @@ export function renderGuests(data,filters,options={}) {
     <div class="households" id="guest-results">${renderGuestHouseholds(data,filters,options)}</div>
     <section class="panel"><span class="eyebrow">A PLACE FOR EVERYONE AT THE TABLE</span><h3>Dietary requests</h3><p>${s.dietaryGuests} attending guests have a recorded request. A person with two restrictions still counts as one diner.</p><div class="dietary-counts">${s.dietary.map(d=>`<span class="dietary-count"><strong>${d.count}</strong>${d.label}</span>`).join('')}</div><p class="muted">Keep guest requests and your caterer’s confirmation separate in each guest’s details.</p></section>`;
 }
-function guestRow(g,householdArchived,data,readOnly,canDelete,canEditSeating,canEditMenu) {
+function guestRow(g,householdArchived,data,readOnly,canDelete,canEditSeating,showMeals) {
   const name=esc(guestName(g));
   const active = !g.archived && !householdArchived;
   const seating = data.seating_ready && canEditSeating && active && g.rsvp!=='no'
     ? btn('guest-seating',esc(g.meal_table || 'Assign reception table'),g.id) : '';
-  const meals = data.menu_ready && canEditMenu && active && g.rsvp==='yes'
+  const meals = showMeals && active && g.rsvp==='yes'
     ? btn('menu-meal','Choose meals',g.id) : '';
   // Menu and Seating own these shortcuts. Guest Edit only controls guest writes.
   const actions = seating+meals+(readOnly?'':btn('guest-edit','Edit',g.id)
