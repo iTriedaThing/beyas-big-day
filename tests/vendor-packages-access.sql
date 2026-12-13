@@ -47,7 +47,7 @@ values(:'w',:'agreement',:'vendor','Legacy package','fixed',50500) returning id 
 update public.expenses set booked_quote_id=:'legacy',agreed_cents=50500 where id=:'agreement';
 
 reset role;
-\ir ../supabase/migrations/20261213235115_vendor_packages.sql
+\ir ../supabase/migrations/20261213235806_vendor_packages.sql
 set local role authenticated;
 select public.update_feature_grant(:'w',:'viewer','vendors','view');
 select public.update_feature_grant(:'w',:'editor','vendors','edit');
@@ -122,7 +122,7 @@ insert into public.comparison_answers(wedding_id,list_id,criterion_id,option_id,
 values(:'w',:'legacy_board',:'legacy_row',:'legacy_option','included','no','Comparison-specific decision');
 
 reset role;
-\ir ../supabase/migrations/20261213235117_reusable_vendor_criteria.sql
+\ir ../supabase/migrations/20261213235818_reusable_vendor_criteria.sql
 set local role authenticated;
 select public.shared_planner_snapshot(:'w')->'criterion_catalog' as catalog \gset
 select item->>'id' as linens from jsonb_array_elements(:'catalog'::jsonb) item where item->>'label'='Linens' \gset

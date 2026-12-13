@@ -61,7 +61,7 @@ In **Vendors & quotes**, open a vendor’s **Packages** area and choose **Add pa
 
 **Link Budget expense** connects a package to an existing expense. A package needs a price and, for per-guest pricing, a saved guest count before you can prefer or book it. Vendor Edit is enough for standalone packages; linking also needs Budget View, and choosing a preferred quote or booking it needs Budget Edit. Archiving a package or its vendor hides its comparison columns. A linked package follows the existing archive behavior of quotes when an expense is archived.
 
-Apply the [vendor packages migration](supabase/migrations/20261213235115_vendor_packages.sql) after the menu service style migration. It preserves existing quote IDs, inclusions, saved counts, comparison answers, and Budget references in place. The new controls appear after the snapshot advertises package support.
+Supabase recorded the [vendor packages migration](supabase/migrations/20261213235806_vendor_packages.sql) on the hosted project on December 13, 2026, after the menu service style migration. It preserves existing quote IDs, inclusions, saved counts, comparison answers, and Budget references in place. The new controls appear after the snapshot advertises package support.
 
 In **Vendors & quotes**, choose **Compare vendors**, or choose **Compare** on a vendor or **Compare package** on a quote. Open a shared checklist or start one from the venue or caterer template. **Custom** starts a blank checklist for another vendor category. Both wedding members can edit the same criteria, display order and must-have priorities.
 
@@ -73,7 +73,7 @@ Each column summarizes its must-haves. An included item initially counts as met.
 
 The [comparison migration](supabase/migrations/20261125201731_vendor_comparison.sql) adds wedding-scoped checklists, criteria, selected columns and answers. Comparison controls appear when the database advertises `comparison_ready`. Supabase recorded this migration on the hosted Big Day project on November 25, 2026. The member snapshot, nonmember isolation, and published frontend assets were verified. Brochure import and Aisle Assist extraction are future work.
 
-Apply the [reusable vendor criteria migration](supabase/migrations/20261213235117_reusable_vendor_criteria.sql) after the vendor packages migration. It seeds the standard catalog and preserves existing rows and answers. Compare recognizes an unambiguous legacy label match. Adding the matching criterion explicitly saves its stable link and preserves the row’s priority and answers.
+Supabase recorded the [reusable vendor criteria migration](supabase/migrations/20261213235818_reusable_vendor_criteria.sql) immediately after the vendor packages migration. It seeds the standard catalog and preserves existing rows and answers. Compare recognizes an unambiguous legacy label match. Adding the matching criterion explicitly saves its stable link and preserves the row’s priority and answers.
 
 - `docs/vendor-comparison.js` defines starter questions, inheritance, counts and filters. `docs/comparison-view.js` renders the matrix. `docs/comparison-editor.js` connects edits to the planner’s existing forms and save path.
 - Run `node --test tests/*.test.mjs` and `node scripts/check.mjs` for the frontend. Run `psql -X -d <fresh-disposable-local-database> -f tests/all.sql` for migration, access and consistency tests. The SQL bootstrap is for local test databases only.
