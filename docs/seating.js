@@ -108,7 +108,7 @@ function receptionTable(plan, unit, people, {canSeeGuests,canAssign,point,canMov
   const showRoster = canSeeGuests && hasSeats;
   return `<article class="reception-table" aria-labelledby="reception-table-${id}" ${point?`data-floor-table="${id}" data-floor-x="${point.x}" data-floor-y="${point.y}"`:''}${point&&canMove?' data-floor-draggable':''}>
     <div class="reception-table-heading"><h4 id="reception-table-${id}" ${point?`title="${unitLabel}"`:''}>${unitLabel}</h4><p>${shape} · ${count}</p></div>
-    <svg class="seating-diagram ${compact&&chairs?'':'reception-shape'}" viewBox="0 0 300 212" ${compact&&chairs?`role="group" aria-label="${unitLabel} numbered chairs"`:'aria-hidden="true"'}><g class="surface">${surfaces[unit.shape]}</g>${compact?chairs:''}</svg>
+    <svg class="seating-diagram${compact?'':' reception-shape'}" viewBox="0 0 300 212" ${compact&&chairs?`role="group" aria-label="${unitLabel} numbered chairs"`:'aria-hidden="true"'}><g class="surface">${surfaces[unit.shape]}</g>${compact?chairs:''}</svg>
     ${!compact&&chairs?`<div class="reception-chair-grid" role="group" aria-label="${unitLabel} numbered chairs">${chairs}</div>`:''}
     ${canAssign&&!full&&unit.capacity>32?'<p class="reception-number-hint">Select a guest and choose a chair by number.</p>':''}
     ${preview?`<ul class="reception-roster-preview">${preview}</ul>`:''}
