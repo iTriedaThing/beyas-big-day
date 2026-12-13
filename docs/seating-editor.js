@@ -1,5 +1,5 @@
 import {escapeHTML as esc, input, select} from './ui.js';
-import {seatingPlan, shapes, guestLabel} from './seating.js';
+import {seatingPlan, shapes, guestLabel, seatPoint, seatOffset, surfaces} from './seating.js';
 
 const check = (name,label,checked=false) => `<label class="check-label"><input type="checkbox" id="f-${name}" name="${name}" ${checked?'checked':''}> ${label}</label>`;
 const quantity = (name,label,value,{min=1,max=2147483647}={}) => input(name,label,value,'number',`required min="${min}" max="${max}" step="1"`);
@@ -20,6 +20,8 @@ export function seatingForm(action, id, {data,event,selectedId,openForm,save}) {
     const edit = action === 'edit';
     const allowsUnseated = !ceremony && data.reception_layout?.minimum_table_capacity===0;
     if (edit && !unit) throw new Error('This part of the plan has been removed.');
+    const arrange = edit && !ceremony && data.reception_layout?.seat_positions;
+    const draft = {...unit?.seatPositions};
     const fields = edit
       ? input('label','Name',unit.label,'text','required maxlength="100"') + quantity('position','Position in the plan',unit.position,{max:plan.units.length})
       : quantity('quantity',ceremony?'Number of rows':'Number of tables',1,{max:200});
@@ -27,9 +29,12 @@ export function seatingForm(action, id, {data,event,selectedId,openForm,save}) {
       +(ceremony?'':select('shape','Table shape',shapes,unit?.shape || 'round'))
       +quantity('capacity','Seats per '+kind,unit?.capacity ?? (ceremony?10:8),{min:allowsUnseated?0:1})
       +(allowsUnseated?'<p class="muted">Use 0 seats for a cake, gift, or remembrance table.</p>':'')
+      +(arrange?'<section id="seat-arranger" aria-label="Arrange seats"></section>':'')
       +(ceremony?check('reserved','Reserve for family or other guests',unit?.reserved):''),
       f => submit({action,unit_id:unit?.id,quantity:edit?undefined:Number(f.quantity),position:edit?Number(f.position):undefined,
-        label:f.label?.trim(),shape:ceremony?'row':f.shape,capacity:Number(f.capacity),reserved:f.reserved==='on'}));
+        label:f.label?.trim(),shape:ceremony?'row':f.shape,capacity:Number(f.capacity),reserved:f.reserved==='on',
+        ...(arrange ? {seat_positions:positionsWithin(draft,Number(f.capacity))} : {})}));
+    if (arrange) mountSeatArranger(draft);
     return;
   }
   if (action === 'delete') {
@@ -89,4 +94,105 @@ export function seatingForm(action, id, {data,event,selectedId,openForm,save}) {
   household.onchange=showMembers;
   split.onchange=showMembers;
   showMembers();
+}
+
+function positionsWithin(draft,capacity) {
+  if (capacity>32) return {};
+  return Object.fromEntries(Object.entries(draft).filter(([seat])=>Number(seat)<=capacity));
+}
+
+function mountSeatArranger(draft) {
+  const panel = document.querySelector('#seat-arranger');
+  const shapeField = document.querySelector('#f-shape');
+  const countField = document.querySelector('#f-capacity');
+  let selected = 1;
+
+  function render() {
+    const capacity = countField.valueAsNumber, shape = shapeField.value;
+    if (!Number.isInteger(capacity) || capacity<1 || capacity>32) {
+      panel.textContent = capacity>32 ? 'Individual positions are available for up to 32 seats. Saving clears custom positions.' : '';
+      return;
+    }
+    selected = Math.min(selected,capacity);
+    const table = {shape,capacity,seatPositions:draft};
+    const numbers = Array.from({length:capacity},(_,i)=>i+1);
+    const radius = Math.min(16,205/capacity);
+    panel.innerHTML = `<h3>Arrange seats</h3>
+      <p>Drag a seat around the edge. If seats overlap, choose a number to bring it forward.</p>
+      <svg class="seating-diagram" viewBox="0 0 300 212" aria-hidden="true">
+        <g class="surface">${surfaces[shape]}</g>
+        ${numbers.map(n=>`<g class="chair" data-seat="${n}"><circle r="${radius}"/><text font-size="${radius}">${n}</text></g>`).join('')}
+      </svg>
+      ${select('arrange-seat','Move seat',numbers.map(n=>[String(n),'Seat '+n]),String(selected))}
+      <div class="actions">
+        <button type="button" class="secondary" data-step="-1">↶ Counterclockwise</button>
+        <button type="button" class="secondary" data-step="1">↷ Clockwise</button>
+        <button type="button" class="text-button" data-reset>Reset all seats</button>
+      </div>
+      <small role="status"></small>`;
+    const svg = panel.querySelector('svg'), picker = panel.querySelector('select');
+    const chairs = [...svg.querySelectorAll('.chair')];
+    const status = panel.querySelector('[role=status]');
+    let drag;
+    function draw() {
+      const points = numbers.map(n=>seatPoint(table,n-1));
+      chairs.forEach((chair,i)=>{
+        chair.setAttribute('transform',`translate(${points[i].join(' ')})`);
+        chair.classList.toggle('selected',i+1===selected);
+      });
+      const [x,y] = points[selected-1];
+      const overlaps = numbers.filter(n=>n!==selected &&
+        Math.hypot(points[n-1][0]-x,points[n-1][1]-y)<2*radius);
+      const percent = (draft[selected] ?? (selected-1)*10000/capacity)/100;
+      status.textContent = `Seat ${selected} · ${Number(percent.toFixed(2))}% clockwise from the top` +
+        (overlaps.length ? ` · Overlaps with ${overlaps.join(', ')}` : '');
+    }
+    function choose(n) {
+      selected = n;
+      picker.value = String(n);
+      svg.append(chairs[n-1]);
+      draw();
+    }
+    choose(selected);
+    picker.onchange = ()=>choose(Number(picker.value));
+    for (const button of panel.querySelectorAll('[data-step]')) {
+      button.onclick = ()=>{
+        const current = draft[selected] ?? Math.round((selected-1)*10000/capacity);
+        draft[selected] = (current+10000+100*Number(button.dataset.step))%10000;
+        draw();
+      };
+    }
+    panel.querySelector('[data-reset]').onclick = ()=>{
+      for (const key of Object.keys(draft)) delete draft[key];
+      draw();
+    };
+    svg.onpointerdown = event=>{
+      const chair = event.target.closest('[data-seat]');
+      if (!chair || drag || event.button!==0 || !event.isPrimary) return;
+      choose(Number(chair.dataset.seat));
+      svg.setPointerCapture(event.pointerId);
+      drag = {id:event.pointerId,original:draft[selected],x:event.clientX,y:event.clientY};
+    };
+    svg.onpointermove = event=>{
+      if (drag?.id!==event.pointerId) return;
+      if (!drag.moving && Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<2) return;
+      drag.moving = true;
+      const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+      const offset = seatOffset(shape,point.x,point.y,draft[selected]);
+      if (offset!==undefined) draft[selected] = offset;
+      draw();
+    };
+    svg.onpointerup = event=>{
+      if (drag?.id===event.pointerId) drag = null;
+    };
+    svg.onpointercancel = svg.onlostpointercapture = event=>{
+      if (drag?.id!==event.pointerId) return;
+      if (drag.original===undefined) delete draft[selected];
+      else draft[selected] = drag.original;
+      drag = null;
+      draw();
+    };
+  }
+  shapeField.onchange = countField.oninput = render;
+  render();
 }
