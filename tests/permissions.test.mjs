@@ -89,6 +89,20 @@ test('moving tables or resizing the room requires Seating Edit independently of 
   }
 });
 
+test('changing the service style and retrying a save require Menu Edit',()=>{
+  const snapshot={wedding:{id:'w'},shared:true,permissions:{menu:'edit'}};
+  const viewer={...snapshot,permissions:{menu:'view'}};
+  const path='rpc/save_menu_service_style';
+  const body={w:'w',previous_style:'plated',next_style:'buffet',expected_revision:0};
+  const requiredGrants=scopedSaveRequirements(path,body,snapshot);
+  const pending={path,requiredGrants,options:{body}};
+  assert.deepEqual(requiredGrants,{menu:'edit'});
+  assert.equal(canRunPlannerAction(snapshot,'menu-service-style'),true);
+  assert.equal(canRunPlannerAction(viewer,'menu-service-style'),false);
+  assert.equal(canRetryScopedSave(pending,snapshot),true);
+  assert.equal(canRetryScopedSave(pending,viewer),false);
+});
+
 test('Archive retries use current entry capability and retain the original grants if the token is consumed',()=>{
   const path='rpc/manage_archive';
   const body={w:'w',action:'purge',entry_token:'token',

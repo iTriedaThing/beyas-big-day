@@ -24,7 +24,7 @@ import {renderGuests,renderGuestHouseholds,renderPlanning,plannerOverview,displa
 import {guestFilterDefaults,hasClearableGuestFilters,selectionSummary} from './guest-filters.js';
 import {websiteLink,timeZones,countdown,attributionOptions,renderSchedule,upcomingVendorTours,renderMoodboard,pinterestBoard,validatePhoto} from './features.js';
 import {renderItinerary,itineraryTracks,itineraryRecord} from './itinerary.js';
-import {renderMenu,menuCourses,menuDiners,guestMeal,menuOptionRecord,menuEstimate,menuCSV,PRICE_BASES} from './menu.js';
+import {renderMenu,menuService,menuCourses,menuChoiceCourses,activeDishes,menuDiners,guestMeal,menuOptionRecord,menuEstimate,menuCSV,PRICE_BASES,MENU_SERVICE_STYLES} from './menu.js';
 
 const $ = s => document.querySelector(s);
 const initialAuthRedirect = takeAuthRedirect(window.location, window.history);
@@ -1304,15 +1304,41 @@ function eventForm(id,vendorId='') {
 function requireMenu() {
   if(!data.menu_ready)throw new Error('Menu planning needs its reviewed database migration before it can be used.');
 }
+async function changeMenuService(nextStyle) {
+  requireMenu();
+  const {ready,style} = menuService(data);
+  const next = MENU_SERVICE_STYLES.find(([id]) => id === nextStyle);
+  if (!ready || !next || style === nextStyle) return;
+  if (api.pending) throw new Error('Resolve the pending save before changing menu service.');
+  const {id:w,menu_service_revision:expected_revision} = data.wedding;
+  const save = () => operation('rpc/save_menu_service_style',{w,previous_style:style,next_style:nextStyle,expected_revision});
+  if (menuCourses(data).length) {
+    const buffet = nextStyle === 'buffet';
+    const note = buffet ? 'New sections will default to shared service.' : 'New courses will default to offering one choice per guest.';
+    const choices = menuChoiceCourses(data).length > 0;
+    const perChoice = activeDishes(data).some(dish => dish.pricing_basis === 'per_choice');
+    const review = choices && buffet ? `<p>Sections that ask guests to choose will keep asking, and saved choices stay in place. Before making a section shared, review ${perChoice ? 'its per-choice dish pricing and ' : ''}the saved guest choices.</p>`
+      : '<p>Existing courses, dishes and any guest choices stay as saved.</p>';
+    openForm(`Switch to ${next[1].toLowerCase()}?`,`<p>${note}</p>${review}<p>Prices, catering estimates and agreements stay as saved.</p>`,save,`Switch to ${next[1].toLowerCase()}`);
+    return;
+  }
+  const epoch = sessionEpoch;
+  await save();
+  if (epoch !== sessionEpoch) return;
+  notify('Menu service style saved.');
+  await reload();
+  if (epoch === sessionEpoch && tab === 'menu') $(`[data-action="menu-service-style"][data-id="${nextStyle}"]`)?.focus({preventScroll:true});
+}
 function menuCourseForm(id) {
   requireMenu();const course=data.menu_courses.find(c=>c.id===id);
-  openForm(course?'Edit course':'Add a course',input('name','Course name',course?.name||'','text','required maxlength="100" list="course-names"')
-    +'<datalist id="course-names"><option value="Starters"><option value="Mains"><option value="Desserts"><option value="Drinks"></datalist>'
+  const service = menuService(data);
+  openForm(course?`Edit ${service.group}`:`Add a ${service.group}`,input('name',`${service.groupLabel} name`,course?.name||'','text','required maxlength="100" list="course-names"')
+    +`<datalist id="course-names"><option value="Starters"><option value="Mains">${service.style === 'buffet' ? '<option value="Sides">' : ''}<option value="Desserts"><option value="Drinks"></datalist>`
     +input('sort_order','Display order',course?.sort_order??menuCourses(data).length*10,'number','required min="0" max="1000" step="1"')
-    +checkbox('choices_offered','Ask each attending guest for one choice in this course',course?.choices_offered??true)
-    +'<p class="muted">Turn this off for shared service such as a buffet or drinks. Several selected dishes may be offered in either case.</p>',f=>{
+    +checkbox('choices_offered',`Ask each attending guest for one choice in this ${service.group}`,course?.choices_offered??service.newGroupOffersChoices)
+    +`<p class="muted">${service.style === 'buffet' ? 'Turn this on for dishes guests choose individually, such as a plated main.' : 'Turn this off for shared service such as a buffet or drinks. Several selected dishes may be offered in either case.'}</p>`,f=>{
       const name=f.name.trim(),sort_order=Number(f.sort_order);
-      if(!name||!Number.isInteger(sort_order)||sort_order<0||sort_order>1000)throw new Error('Enter a course name and whole-number display order from 0 to 1,000.');
+      if(!name||!Number.isInteger(sort_order)||sort_order<0||sort_order>1000)throw new Error(`Enter a ${service.group} name and whole-number display order from 0 to 1,000.`);
       const record={name,sort_order,choices_offered:f.choices_offered==='on'};
       return savePlanningRecord('menu_courses',course,record);
     });
@@ -1320,9 +1346,10 @@ function menuCourseForm(id) {
 function menuDishForm(id) {
   requireMenu();const dish=data.menu_options.find(o=>o.id===id),courses=menuCourses(data);
   if(!courses.length){menuCourseForm();return;}
+  const {group,groupLabel} = menuService(data);
   const canLinkVendor = canViewFeature(data,'vendors');
   openForm(dish?'Edit a dish':'A delicious possibility',input('name','Dish / package name',dish?.name||'','text','required maxlength="160"')
-    +select('course_id','Course',opts(courses),dish?.course_id||courses[0].id)
+    +select('course_id',groupLabel,opts(courses),dish?.course_id||courses[0].id)
     +(canLinkVendor?select('vendor_id','Prepared by',[['','Vendor to be decided'],...opts(data.vendors)],dish?.vendor_id||''):'')
     +checkbox('selected','Include on our menu',dish?.selected)
     +select('rating','Our rating',[['','Not rated'],...['1','2','3','4','5'].map(n=>[n,`${n} / 5`])],String(dish?.rating||''))
@@ -1333,18 +1360,19 @@ function menuDishForm(id) {
     +'<p class="muted">Shared per-person dishes each use the planning headcount. For alternative plated dishes, use per-confirmed-choice pricing or planned quantities. Selecting a dish never books a vendor or records a payment.</p>'
     +area('notes','Ingredients, inclusions & tasting notes',dish?.notes||''),f=>{
       const record=menuOptionRecord(f);
-      if(record.pricing_basis==='per_choice'&&!courses.find(c=>c.id===record.course_id)?.choices_offered)throw new Error('Enable guest choices on this course to use per-choice pricing.');
+      if(record.pricing_basis==='per_choice'&&!courses.find(c=>c.id===record.course_id)?.choices_offered)throw new Error(`Enable guest choices on this ${group} to use per-choice pricing.`);
       if (!canLinkVendor) delete record.vendor_id;
       return savePlanningRecord('menu_options',dish,record);
     });
 }
 function menuMealForm(guestId) {
-  requireMenu();const guest=menuDiners(data).find(g=>g.id===guestId),courses=menuCourses(data).filter(c=>c.choices_offered);
+  requireMenu();const guest=menuDiners(data).find(g=>g.id===guestId),courses=menuChoiceCourses(data);
+  const {group,groupLabel} = menuService(data);
   if(!guest)throw new Error('Set this guest’s RSVP to Attending and restore their household before choosing meals.');
-  if(!courses.length)throw new Error('Add a course with guest choices first.');
+  if(!courses.length)throw new Error(`Add a ${group} with guest choices first.`);
   let currentMeal;
-  openForm(`Meals for ${guest.name||'Unnamed companion'}`,select('course_id','Course',opts(courses),courses[0].id)
-    +'<div id="meal-choice"></div><p>Choose one of our selected dishes, or explicitly leave this course pending. Save, then reopen for another course.</p>'
+  openForm(`Meals for ${guest.name||'Unnamed companion'}`,select('course_id',groupLabel,opts(courses),courses[0].id)
+    +`<div id="meal-choice"></div><p>Choose a selected dish or leave this ${group} pending.</p>`
     +`<p>Guest request: ${esc([...(guest.dietary_flags||[]),guest.dietary_notes].filter(Boolean).join(' · ')||'None recorded')}</p><p>Caterer confirmation: ${esc(guest.caterer_confirmation||'Not yet confirmed')}</p>`,f=>{
       const record={guest_id:guest.id,course_id:f.course_id,option_id:f.option_id||null};
       return savePlanningRecord('guest_meals',currentMeal,record);
@@ -1382,8 +1410,9 @@ function menuPhotoForm(id) {
 }
 function downloadMenu() {
   const url=URL.createObjectURL(new Blob([menuCSV(data)],{type:'text/csv;charset=utf-8'}));
-  const a=document.createElement('a');a.href=url;a.download='wedding-caterer-meals.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  notify('Exported the attending guest meal list. Keep dietary and contact information private.');
+  const buffet = menuService(data).style === 'buffet';
+  const a=document.createElement('a');a.href=url;a.download=buffet?'wedding-caterer-buffet.csv':'wedding-caterer-meals.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  notify(`Exported the ${buffet ? 'buffet caterer report' : 'attending guest meal list'}. Keep dietary and contact information private.`);
 }
 function itineraryForm(id) {
   if(!data.itinerary_ready)throw new Error('The day-of itinerary is being prepared. Your existing planner is ready to use.');
@@ -1534,7 +1563,7 @@ const actions = {
   'reception-chair':(id,seat)=>placeReceptionGuest(id,Number(seat)),
   'guest-seating':id=>editSeating('person',id,'reception'),
   ...Object.fromEntries(['add','edit','delete','number','assign','person','chair'].map(action=>['seating-'+action,id=>editSeating(action,id,seatingEvent)])),
-  'menu-course-new':()=>menuCourseForm(),'menu-course-edit':menuCourseForm,
+  'menu-service-style':changeMenuService,'menu-course-new':()=>menuCourseForm(),'menu-course-edit':menuCourseForm,
   'menu-dish-new':()=>menuDishForm(),'menu-dish-edit':menuDishForm,
   'menu-toggle':id=>changePlannerRecord('menu_options',id,{selected:!data.menu_options.find(o=>o.id===id).selected}),
   'menu-meal':menuMealForm,'menu-link':menuLinkForm,'menu-photo':menuPhotoForm,

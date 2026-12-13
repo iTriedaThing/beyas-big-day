@@ -31,7 +31,7 @@ The following mapping guides implementation. A record’s own fields are visible
 | Schedule | Events, tours, tastings and appointments. Include dated tasks only with Our checklist View and payment reminders only with Budget View. Recording a payment from Schedule requires Budget Edit. |
 | Mood board | The wedding’s Pinterest board URL and preview. Changing the board requires Mood board Edit. Provide a narrowly scoped write for the URL so an editor cannot change other wedding settings. |
 | Day-of itinerary | Activities and tracks. Apply source permissions to linked records in both the screen and the printable itinerary. |
-| Our menu | Courses, dishes, menu photos and meal choices. Guest details require Guest list View. Vendor and expense details require View on their source features. |
+| Our menu | Service style, courses or buffet sections, dishes, menu photos and meal choices. Menu View shows the shared style and Menu Edit can change it. Named caterer reports require Guest list View, and table names require Seating View. Vendor and expense details require View on their source features. |
 | Seating chart | Tables, rows and placements. Showing or selecting a named guest requires Guest list View. Placing a guest requires Seating chart Edit. |
 | Archive | Archived entries, restore actions and permanent deletion. Evaluate both Archive access and the features affected by an action. |
 
