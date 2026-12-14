@@ -227,7 +227,7 @@ select pg_temp.reject(format('select public.change_seating(%L,%L,%s,gen_random_u
   :'wedding','ceremony',:ceremony_revision,'{"action":"add","quantity":1,"shape":"row","capacity":0}'),'seating_units_capacity_check');
 reset role;
 \ir ../supabase/migrations/20261213054923_menu_service_style.sql
-\ir ../supabase/migrations/20261213234716_reception_seat_positions.sql
+\ir ../supabase/migrations/20261214000124_reception_seat_positions.sql
 set local role authenticated;
 select set_config('request.jwt.claim.sub',:'editor',true);
 select jsonb_build_object('action','edit','unit_id',:'table_id','position',1,'label','Reception table',
