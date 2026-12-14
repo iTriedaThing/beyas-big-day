@@ -38,3 +38,4 @@
 \ir vendor-permissions-access.sql
 \ir reception-floor-access.sql
 \ir menu-service-access.sql
+\ir vendor-packages-access.sql
