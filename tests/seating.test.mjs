@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {receptionAssignment,renderSeating,seatingPlan} from '../docs/seating.js';
+import {seatOffset,seatPoint,receptionAssignment,renderSeating,seatingPlan} from '../docs/seating.js';
 import {seatingForm} from '../docs/seating-editor.js';
 
 const data={
@@ -148,4 +148,41 @@ test('exact assignment moves a single guest and validates the revision, occupanc
   state.seating_revisions.reception--;
   state.seating_placements.push({guest_id:'b',unit_id:'t',event:'reception',seat:null});
   assert.throws(()=>assign(1),/no longer unassigned/);
+});
+
+for (const shape of ['round','square','rectangle']) {
+  test(shape+' seats can reach and leave every point, including corners and the wrap',()=>{
+    const table = {shape,capacity:2,seatPositions:{}};
+    const top = seatPoint(table,0);
+    assert.equal(top[0],150);
+    assert.equal(seatPoint(table,1)[1],212-top[1]);
+    assert.equal(seatOffset(shape,150,106,7500),7500);
+    for (let offset=0;offset<10000;offset++) {
+      table.seatPositions[2] = offset;
+      const [x,y] = seatPoint(table,1);
+      assert.ok(x>=37 && x<=263 && y>=25 && y<=187);
+      assert.equal(seatOffset(shape,x,y),offset);
+    }
+    table.seatPositions[2] = 0;
+    assert.deepEqual(seatPoint(table,1),top);
+    table.seatPositions[1] = seatOffset(shape,1000,106);
+    assert.equal(table.seatPositions[1],2500);
+    assert.deepEqual(seatPoint(table,1),top);
+    delete table.seatPositions[1];
+    assert.deepEqual(seatPoint(table,0),top);
+  });
+}
+
+test('a two-seat rectangle shares its custom positions without moving its guest',()=>{
+  const state = {...data,seating_units:[{...data.seating_units[0],capacity:2}],
+    reception_layout:{positions:{t:{x:28,y:28}},revision:1,seat_positions:{t:{2:625}}}};
+  for (const view of ['grid','floor']) {
+    const board = renderSeating(state,'reception','',{view});
+    assert.match(board,/cx="190" cy="58" r="17".*?>2<\/text>/);
+    assert.match(board,/chair 2, &lt;Alex&gt;/);
+  }
+  const detail = renderSeating(state,'reception','t',{canSeeGuests:false,readOnly:true,canAssign:false});
+  assert.match(detail,/cx="190" cy="58"/);
+  assert.doesNotMatch(detail,/Alex|seating-edit|chair assigned/);
+  assert.deepEqual(data.seating_units[0].seatPositions,undefined);
 });

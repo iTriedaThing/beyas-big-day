@@ -10,6 +10,10 @@ export function seatingPlan(data, event) {
   const households = new Map(data.invitations.filter(h => !h.archived && !h.deleted).map(h => [h.id,h]));
   const guests = data.guests.filter(g => households.has(g.invitation_id) && !g.archived && !g.deleted && g.rsvp !== 'no');
   const units = data.seating_units.filter(u => u.event === event).sort((a,b) => a.position-b.position);
+  const positions = data.reception_layout?.seat_positions;
+  for (const [index,unit] of units.entries()) {
+    if (positions?.[unit.id]) units[index] = {...unit,seatPositions:positions[unit.id]};
+  }
   const byGuest = new Map();
   const byUnit = new Map(units.map(u => [u.id,[]]));
   for (const p of data.seating_placements) {
@@ -37,20 +41,44 @@ export function receptionAssignment(plan, selection, unitId, seat) {
     unit_id:unit.id,seat,number_guest_id:guest.id}};
 }
 
+const dimensions = shape => shape === 'square' ? [140,140] : [224,96];
+
+// One clockwise lap from top center, in ten-thousandths. Project onto the
+// closest edge so a pointer can round corners and leave the diagram.
+export function seatOffset(shape,x,y,previous) {
+  x -= 150;
+  y -= 106;
+  if (!x && !y) return previous;
+  let fraction;
+  if (shape === 'round') {
+    fraction = Math.atan2(x,-y)/(2*Math.PI);
+  } else {
+    const [width,height] = dimensions(shape), a=width/2, b=height/2;
+    const dx = Math.min(a,Math.max(-a,x)), dy = Math.min(b,Math.max(-b,y));
+    const distance = Math.abs(x)-a > Math.abs(y)-b
+      ? x>0 ? a+b+dy : -a-b-dy
+      : y>0 ? width+height-dx : dx;
+    fraction = distance/(2*(width+height));
+  }
+  return (Math.round(fraction*10000)+10000)%10000;
+}
+
 // Number clockwise from the top at round tables, along the perimeter on straight tables,
 // and from left to right across the aisle for ceremony rows.
-function seatPoint(shape, index, count) {
+export function seatPoint({shape,capacity:count,seatPositions}, index) {
   if (shape === 'row') {
     const left = Math.ceil(count/2), rightSide = index >= left;
     const sideCount = rightSide ? count-left : left;
     return [(rightSide ? 166 : 14) + ((rightSide ? index-left : index)+0.5)*120/sideCount,70];
   }
+  const offset = seatPositions?.[index+1];
+  const fraction = offset == null ? index/count : offset/10000;
   if (shape === 'round') {
-    const angle = 2*Math.PI*index/count - Math.PI/2;
+    const angle = 2*Math.PI*fraction - Math.PI/2;
     return [150+80*Math.cos(angle),106+80*Math.sin(angle)];
   }
-  const width = shape === 'square' ? 140 : 224, height = shape === 'square' ? 140 : 96;
-  let distance = (width/2+index*2*(width+height)/count) % (2*(width+height));
+  const [width,height] = dimensions(shape);
+  let distance = (width/2+fraction*2*(width+height)) % (2*(width+height));
   const left = 150-width/2, top = 106-height/2;
   if (distance <= width) return [left+distance,top];
   distance -= width;
@@ -60,7 +88,7 @@ function seatPoint(shape, index, count) {
   return [left,top+height-(distance-width)];
 }
 
-const surfaces = {round:'<circle cx="150" cy="106" r="60"/>',rectangle:'<rect x="57" y="74" width="186" height="64" rx="8"/>',square:'<rect x="97" y="53" width="106" height="106" rx="8"/>',row:'<path d="M14 87h120m32 0h120" class="pew"/>'};
+export const surfaces = {round:'<circle cx="150" cy="106" r="60"/>',rectangle:'<rect x="57" y="74" width="186" height="64" rx="8"/>',square:'<rect x="97" y="53" width="106" height="106" rx="8"/>',row:'<path d="M14 87h120m32 0h120" class="pew"/>'};
 
 function diagram(unit, placements, detail, interactive=detail, showChairs=true) {
   const row = unit.shape === 'row';
@@ -68,7 +96,7 @@ function diagram(unit, placements, detail, interactive=detail, showChairs=true) 
   // Dense layouts use a shape overview and an exact capacity/numbered roster below.
   const showSeats = showChairs && unit.capacity>0 && unit.capacity <= (row ? 20 : 32);
   const seats = showSeats ? Array.from({length:unit.capacity},(_,i)=>{
-    const [x,y] = seatPoint(unit.shape,i,unit.capacity);
+    const [x,y] = seatPoint(unit,i);
     const radius = row ? Math.min(10,100/unit.capacity) : Math.min(12,150/unit.capacity);
     const chair = `<g class="chair ${numbered.has(i+1)?'assigned':''}"><circle cx="${x}" cy="${y}" r="${radius}"/>${detail?`<text x="${x}" y="${y}" font-size="${radius*1.14}">${i+1}</text>`:''}</g>`;
     return interactive ? `<a href="#unit-title" data-action="seating-chair" data-id="${i+1}" aria-label="Seat ${i+1}, ${numbered.has(i+1)?'assigned':'available'}">${chair}</a>` : chair;
@@ -81,9 +109,14 @@ function receptionTable(plan, unit, people, {canSeeGuests,canAssign,point,canMov
   const hasSeats = unit.capacity>0;
   const full = placements.length >= unit.capacity;
   const compact = unit.capacity <= 12;
+  const outline = !canSeeGuests && unit.seatPositions;
   const numbered = new Map(placements.filter(p=>p.seat!==null).map(p=>[p.seat,p]));
-  const chairs = canSeeGuests && unit.capacity <= 32 ? Array.from({length:unit.capacity},(_,index)=>{
+  const chairs = (canSeeGuests || (outline && compact)) && unit.capacity <= 32 ? Array.from({length:unit.capacity},(_,index)=>{
     const seat = index+1;
+    if (outline) {
+      const [x,y] = seatPoint(unit,index);
+      return `<g class="reception-chair"><circle cx="${x}" cy="${y}" r="17"/><text x="${x}" y="${y}">${seat}</text></g>`;
+    }
     const occupant = numbered.get(seat), guest = people.get(occupant?.guest_id);
     const state = occupant?'occupied':full?'full':'available';
     const label = esc(`${unit.label}, chair ${seat}, ${guest?guestLabel(guest):state==='full'?'table full':state}`);
@@ -93,7 +126,7 @@ function receptionTable(plan, unit, people, {canSeeGuests,canAssign,point,canMov
     if (!compact) return action
       ? `<button type="button" ${attributes} ${action}>${seat}</button>`
       : `<span ${attributes}>${seat}<span class="visually-hidden">, ${label}</span></span>`;
-    const [x,y] = seatPoint(unit.shape,index,unit.capacity);
+    const [x,y] = seatPoint(unit,index);
     const chair = `<circle cx="${x}" cy="${y}" r="17"/><text x="${x}" y="${y}">${seat}</text>`;
     return action ? `<a href="#reception-status" ${attributes} ${action}><title>${label}</title>${chair}</a>`
       : `<g ${attributes}><title>${label}</title>${chair}</g>`;
@@ -158,7 +191,7 @@ function detailPanel(plan, unit, {readOnly,canDelete,canSeeGuests,canAssign}) {
   return `<section class="panel seating-detail" aria-labelledby="unit-title">
     ${button('seating-overview','← Full plan','','text-button')}
     <div class="section-head"><div><h2 id="unit-title" tabindex="-1">${esc(unit.label)}</h2><p>${seatSummary}</p></div><div class="actions">${readOnly?'':button('seating-edit','Edit '+kind,unit.id)}${canDelete?button('seating-delete','Remove '+kind,unit.id):''}</div></div>
-    <div class="seating-closeup"><div class="seating-drawing">${diagram(unit,placements,true,canAssign,canSeeGuests)}</div>${unit.capacity===0?'':canSeeGuests?`<div><h3>Guest list</h3>${roster.length?`<ul class="seat-roster">${roster.map(p=>{
+    <div class="seating-closeup"><div class="seating-drawing">${diagram(unit,canSeeGuests?placements:[],true,canAssign,canSeeGuests || !!unit.seatPositions)}</div>${unit.capacity===0?'':canSeeGuests?`<div><h3>Guest list</h3>${roster.length?`<ul class="seat-roster">${roster.map(p=>{
       const guest=people.get(p.guest_id);
       return `<li><div><strong>${esc(guestLabel(guest))}</strong><small>${esc(plan.households.get(guest.invitation_id).household_name)} · ${p.seat?'Seat '+p.seat:'Any seat'}</small></div><div class="actions">${canAssign?button('seating-number','Seat number',guest.id)+button('seating-person','Move or remove',guest.id):''}</div></li>`;
     }).join('')}</ul>`:'<p>No guests assigned yet.</p>'}${canAssign?button('seating-assign','Assign household',unit.id):''}</div>`:'<p>Guest list access is required to see names.</p>'}</div></section>`;

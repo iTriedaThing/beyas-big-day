@@ -246,3 +246,13 @@ button.seating-unit:hover { background: #f0f2ed; border-color: var(--green); }
 }
 @media(prefers-reduced-motion:reduce) { html:root { scroll-behavior: auto; } }
 @media print { #back-to-top { display:none; } }
+
+#seat-arranger:empty { display: none; }
+#seat-arranger { grid-column: 1 / -1; min-width: 0; }
+#seat-arranger .seating-diagram { margin: auto; max-width: 390px; user-select: none; touch-action: none; }
+#seat-arranger .chair circle { cursor: grab; touch-action: none; }
+#seat-arranger .chair text { pointer-events: none; font-weight: 600; }
+#seat-arranger .selected circle { fill: var(--green); stroke: var(--white); }
+#seat-arranger .selected text { fill: var(--white); }
+#seat-arranger .actions { margin-block: .6rem; flex-wrap: wrap; }
+#seat-arranger small { display: block; }
