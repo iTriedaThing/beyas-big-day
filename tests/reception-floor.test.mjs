@@ -131,6 +131,24 @@ test('a zero-seat table is movable and editable in the reception plan and has no
   assert.doesNotMatch(details,/Assign household|Choose a numbered seat/);
 });
 
+test('zero-seat circles, squares and rectangles keep the regular tabletop diagram in both views',()=>{
+  const data={seating_ready:true,seating_revisions:{},seating_placements:[],invitations:[],guests:[],
+    seating_units:['round','square','rectangle'].map((shape,index)=>({
+      id:shape,event:'reception',label:shape,shape,capacity:8,position:index+1
+    })),
+    reception_layout:{revision:0,room:{width:1448,height:788},positions:{}}};
+  const noSeats={...data,seating_units:data.seating_units.map(unit=>({...unit,capacity:0}))};
+  const diagrams = board => [...board.matchAll(/<svg class="([^"]*)" viewBox="([^"]*)"[^>]*><g class="surface">(.*?)<\/g>/g)]
+    .map(match=>match.slice(1));
+  for (const view of ['grid','floor']) {
+    const withSeats = renderSeating(data,'reception','',{view});
+    const withoutSeats = renderSeating(noSeats,'reception','',{view});
+    assert.equal(diagrams(withSeats).length,3);
+    assert.deepEqual(diagrams(withoutSeats),diagrams(withSeats),view);
+    assert.doesNotMatch(withoutSeats,/class="reception-chair\b/);
+  }
+});
+
 test('seat count accepts zero in reception add and edit forms on the new schema only',()=>{
   const table={id:'cake',event:'reception',label:'Cake',capacity:0,position:1,shape:'square'};
   const data={seating_ready:true,seating_revisions:{},seating_placements:[],invitations:[],guests:[],seating_units:[table],
