@@ -265,3 +265,13 @@ The pilot is ready for its first invitation when a couple can complete the flow 
 
 **Aisle Assist** is the working name for the future AI assistant. Include a wedding-wide AI off switch. When disabled, the app hides AI controls and the server blocks AI requests for that wedding across all members and devices. Background jobs must check the switch before sending any wedding data to an AI provider. Aisle’s guided setup remains available. Decide who can change the setting when designing feature-specific roles.
 
+
+## Development record — December 14, 2026 · Make it yours
+
+Aisle now offers wedding colors immediately after the name in its details form. Keeping the choice inside that form preserves the existing setup steps, pause behavior and versioned save. The preview is private to the open form. Owners can return through Wedding settings.
+
+The migration preserves the original plum and forest pair for existing weddings. New weddings start with Blue & Clay. The cool blue primary and warm clay accent complement the paper background, and both support white button text. The other seven palettes include the original Enchanted Forest. The planner shows the chosen colors directly in swatches and a small heading accent. It derives darker text and lighter panels for legibility. Status colors stay independent.
+
+The wedding row holds two validated hex values. The owner snapshot already includes the row. A membership-checked private function adds only those colors to the scoped wedding object, leaving feature permissions intact. The browser resets theme overrides when leaving a wedding. Theme generation and the draft editor live in [colors.js](docs/colors.js), so future personalization can reuse the settings and preview boundaries. Typography, motifs, monograms, imagery and invitation styling remain future work.
+
+[Local acceptance results and screenshots](tests/evidence/wedding-colors/README.md) cover multiple accounts and browser contexts. Hosted migration, deployment and live service validation remain pending.
