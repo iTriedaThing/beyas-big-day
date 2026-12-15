@@ -15,7 +15,7 @@ h1,h2,h3{font-family:Georgia,'Times New Roman',serif;font-weight:400;line-height
 h1{font-size:clamp(38px,5.5vw,66px);margin:10px 0 8px;letter-spacing:-2px}h2{font-size:29px;margin:0 0 16px}h3{font-size:23px;margin:0 0 12px}
 p{max-width:75ch;margin:10px 0 16px}small,.muted{color:var(--muted)}small{font-size:12px}a{color:var(--purple);text-underline-offset:4px}
 button,.button{font:600 13px/1.35 system-ui,sans-serif;cursor:pointer;border:1px solid var(--purple);border-radius:9px;padding:12px 17px;background:var(--purple);color:white;text-decoration:none;display:inline-flex;justify-content:center;align-items:center;gap:7px;min-height:42px;transition:background .15s,transform .15s}
-button:hover,.button:hover{background:var(--button-hover)}button:active{transform:translateY(1px)}button:disabled{opacity:.55;cursor:wait}
+button:hover,.button:hover{background:var(--button-hover)}button:active{transform:translateY(1px)}button:disabled{opacity:.55;cursor:not-allowed}
 .secondary{background:var(--white);border-color:var(--line);color:var(--purple)}.secondary:hover{background:var(--lavender)}
 .text-button{background:transparent;color:var(--purple);border:0;padding:5px 0;min-height:34px;font-size:12px}.text-button:hover{background:transparent;text-decoration:underline}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--purple);outline-offset:4px}
