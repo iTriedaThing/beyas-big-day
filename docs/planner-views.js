@@ -15,6 +15,24 @@ function ring(parts,total,label) {
     offset+=percent;return circle;
   }).join('')}</svg>`;
 }
+export function renderSpendingBreakdown(totals,fmt) {
+  if (totals.paid <= 0 || totals.categories.some(c => c.paid < 0)) return '<p class="muted">A percentage chart needs positive net spending with no category credits. Exact amounts are in the category table below.</p>';
+  const colors = ['green','plum','sage','purple','ink'];
+  const categories = totals.categories.filter(c => c.paid > 0);
+  let offset = 0;
+  const circles = categories.map((c,i) => {
+    const share = c.paid / totals.paid * 100;
+    // Leave a visible seam even for identical colors. Keep small slices and a lone full ring intact.
+    const inset = categories.length > 1 ? Math.min(.4,share/8) : 0;
+    const length = share - 2*inset;
+    const start = offset + inset;
+    offset += share;
+    return `<circle cx="21" cy="21" r="16" pathLength="100" fill="none" stroke="var(--${colors[i % colors.length]})" stroke-width="8" stroke-dasharray="${length} 100" transform="rotate(${start*3.6-90} 21 21)"/>`;
+  }).join('');
+  const items = categories.map(c => `<li>${esc(c.name)}: ${fmt(c.paid)} (${(100 * c.paid / totals.paid).toFixed(1)}%)</li>`).join('');
+  return `<div class="breakdown"><svg class="donut" viewBox="0 0 42 42" role="img" aria-label="Category shares of payments net of refunds; amounts and percentages listed alongside">${circles}</svg><div><small>Clockwise from the top</small><ol>${items}</ol></div></div>`;
+}
+
 export function plannerOverview(data,today,{showGuests=true,showChecklist=true}={}) {
   if (!showGuests && !showChecklist) return '';
   const guests=guestSummary(data.invitations,data.guests), tasks=taskSummary(data.tasks,data.wedding.wedding_date,today);

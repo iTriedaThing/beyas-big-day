@@ -15,9 +15,15 @@ Local checks used synthetic weddings and separate Chrome browser contexts. A loo
 
 [Guided mobile editor with keyboard focus](keyboard.png) · [Mobile preset preview](mobile-palette.png) · [Tablet member after refresh](tablet-member.png) · [Desktop custom editor](desktop.png) · [Saved planner](planner.png)
 
+## Accessibility follow-up
+
+Chrome at 375 and 1366 CSS pixels showed separate [black-on-black spending categories](spending-gaps.png) with clear gaps at the top and bottom. The ordered list starts at the top and follows the chart clockwise. Regression tests also cover very small shares, zero amounts, credits and a single paid category.
+
+For both numbered SVG seats and large-table buttons, hover and the simulated drop-target state used dark text on the tinted background. Blue & Clay measured 8.91:1 from computed colors, up from 3.63:1. The contrast regression covers all eight palettes and identical black and white pairs. These focused checks used the in-memory fixture.
+
 ## Repeatable checks
 
-- `node --test tests/*.test.mjs` passed all 156 tests. [Color tests](../../wedding-colors.test.mjs) include malformed values, theme removal and contrast checks for generated colors on representative surfaces.
+- `node --test tests/*.test.mjs` passed all 159 tests. [Color tests](../../wedding-colors.test.mjs) include malformed values, theme removal and contrast checks for generated colors on representative surfaces.
 - `node scripts/check.mjs` passed syntax and static asset checks.
 - `psql -X -v ON_ERROR_STOP=1 -d YOUR_FRESH_DISPOSABLE_LOCAL_DATABASE -f tests/all.sql` passed the full SQL chain including [color access checks](../../wedding-colors-access.sql). Never run the bootstrap suite against a hosted project.
 

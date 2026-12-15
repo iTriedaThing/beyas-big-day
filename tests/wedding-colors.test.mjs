@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {renderSpendingBreakdown} from '../docs/planner-views.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyColors,colorChanges,colorFields,palettes,themeTokens} from '../docs/colors.js';
@@ -70,4 +72,47 @@ test('generated text, focus and button shades meet 4.5:1 on light surfaces even 
       }
     }
   }
+});
+
+test('chair numbers stay legible on the highlighted seat in SVG and button views',()=>{
+  const css=readFileSync(new URL('../docs/seating.css',import.meta.url),'utf8');
+  const tokens=readFileSync(new URL('../docs/tokens.css',import.meta.url),'utf8');
+  const legacy=Object.fromEntries([...tokens.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/gi)].map(([,key,value])=>[key,value]));
+  assert.match(css,/a\.reception-chair:hover text,\s*\.choosing-chair a\.reception-chair\.drop-target text\s*\{\s*fill: var\(--ink\)/);
+  assert.match(css,/button\.reception-chair:hover,\s*\.choosing-chair button\.reception-chair\.drop-target\s*\{\s*color: var\(--ink\); background: var\(--accent-mid\)/);
+  for (const [,primary,accent] of [...palettes,['Black','#000000','#000000'],['White','#ffffff','#ffffff']]) {
+    const t=themeTokens(pair(primary,accent)) ?? legacy;
+    assert.ok((luminance(t['accent-mid'])+.05)/(luminance(t.ink)+.05)>=4.5,accent);
+  }
+});
+
+function spending(amounts) {
+  return renderSpendingBreakdown({
+    paid:amounts.reduce((sum,n)=>sum+n,0),
+    categories:amounts.map((paid,i)=>({name:'Item '+i,paid}))
+  },String);
+}
+
+test('identical chart colors have gaps between adjacent slices and across the top seam',()=>{
+  const t=themeTokens(pair('#000000','#000000'));
+  const html=spending([500,0,499,1]);
+  const slices=[...html.matchAll(/pathLength="100"[^>]*stroke="var\(--([\w-]+)\)"[^>]*stroke-dasharray="([^ ]+) 100" transform="rotate\(([^ ]+)/g)]
+    .map(([,key,length,angle])=>({color:t[key],start:(Number(angle)+90)/3.6,length:Number(length)}));
+  assert.equal(slices.length,3);
+  assert.equal(slices[0].color,'rgb(0,0,0)');
+  assert.equal(slices[0].color,slices[1].color);
+  let end=0;
+  for (const slice of slices) {
+    assert.ok(slice.start>end);
+    assert.ok(slice.length>0,'small positive slices survive');
+    end=slice.start+slice.length;
+  }
+  assert.ok(end<100);
+  assert.match(html,/Clockwise from the top.*Item 0: 500 \(50\.0%\).*Item 2: 499 \(49\.9%\).*Item 3: 1 \(0\.1%\)/);
+  assert.doesNotMatch(html,/Item 1:/);
+});
+
+test('one paid category has a full ring and credits or zero totals keep the table fallback',()=>{
+  assert.match(spending([0,50,0]),/stroke-dasharray="100 100" transform="rotate\(-90/);
+  for (const amounts of [[0,0],[100,-20]]) assert.doesNotMatch(spending(amounts),/<svg/);
 });

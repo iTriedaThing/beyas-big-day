@@ -39,7 +39,7 @@ export function themeTokens(w) {
     purple:a.dark, plum:a.ink, lilac:a.tint(.39), lavender:a.tint(.92),
     green:b.dark, sage:b.tint(.04), 'sage-light':b.tint(.92), ink:'#27272a',
     line:a.tint(.80), 'primary-soft':a.tint(.96), 'bar-target':a.tint(.30),
-    'accent-mid':b.tint(.66), 'primary-mid':a.tint(.66), botanical:a.dark,
+    'accent-mid':b.tint(.66), botanical:a.dark,
     'palette-stripe':'linear-gradient(to right,'+primary+' 50%,'+accent+' 50%)',
     'primary-swatch':primary, 'accent-swatch':accent, 'button-hover':a.ink
   };
