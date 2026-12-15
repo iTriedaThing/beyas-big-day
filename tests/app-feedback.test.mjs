@@ -603,6 +603,11 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.doesNotMatch(el('main').innerHTML,/Open guest list/);
   sharedSnapshot.permissions.budget='edit';
   poll.fn();await settle();
+  assert.match(el('main').innerHTML,/<button type="button" class="" data-action="expense-new"[^>]*>\+ Add expense<\/button>/);
+  await click('expense-new');
+  assert.equal(el('editor').open,true);
+  assert.equal(el('dialog-title').textContent,'Add expense or purchase');
+  el('editor').close();
   assert.match(el('main').innerHTML,/data-action="expense-edit"/);
   assert.doesNotMatch(el('main').innerHTML,/data-action="expense-delete"/);
   await click('expense-edit','shared-expense');
