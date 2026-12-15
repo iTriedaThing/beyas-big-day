@@ -799,7 +799,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
   window.location.search='?invitation=160da7f3-cdc5-4869-9401-4bf647eb85a7';
   await import('../docs/app.js?invited');
   await settle();
-  assert.match(el('main').innerHTML,/Create your account.*Already have an account/);
+  const [signInPrompt, registrationForm]=el('main').innerHTML.split('<form id="register-invited"');
+  assert.match(signInPrompt,/have accepted this invitation, sign in with the invited email address/);
+  assert.match(signInPrompt,/data-action="back-to-login"[^>]*>Sign in<\/button>/);
+  assert.match(registrationForm,/Create your account/);
   await click('back-to-login');
   assert.match(el('main').innerHTML,/id="login".*Create invited account/);
   await click('register-invited');
