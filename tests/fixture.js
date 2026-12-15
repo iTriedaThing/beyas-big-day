@@ -1,8 +1,8 @@
 // Used by the mock preview and app wiring tests. Each installation starts a fresh wedding.
-export function installMock(menuEstimate, {sharedPreview=false,starterCriteria}={}) {
+export function installMock(menuEstimate, {sharedPreview=false,starterCriteria,legacyColors=false}={}) {
   const w = '10000000-0000-0000-0000-000000000001', a = '00000000-0000-0000-0000-000000000001', b = '00000000-0000-0000-0000-000000000002';
   const fixture = {
-    wedding:{id:w,name:'Beya’s big day',currency:'USD',cap_cents:1000000,wedding_date:'2027-06-19',planning_headcount:90,time_zone:'America/New_York',version:1,aisle_step:null,aisle_paused:false,menu_service_style:'plated',menu_service_revision:0},
+    wedding:{id:w,name:'Beya’s big day',currency:'USD',cap_cents:1000000,wedding_date:'2027-06-19',planning_headcount:90,time_zone:'America/New_York',version:1,aisle_step:null,aisle_paused:false,menu_service_style:'plated',menu_service_revision:0,primary_color:'#472f5b',accent_color:'#314641'},
     members:[{wedding_id:w,user_id:a,display_name:'Maya'},{wedding_id:w,user_id:b,display_name:'Ben'}],
     categories:[{id:'food',wedding_id:w,name:'Food',version:1},{id:'attire',wedding_id:w,name:'Attire',version:1}],
     vendors:[{id:'vendor',wedding_id:w,name:'Garden Table Catering',contact_name:'Alex',email:'alex@example.invalid',phone:'555-0100',website:'https://example.invalid',notes:'Seasonal menu.\nIncludes service.\n\nAsk about <rain> & wind.',version:1}],
@@ -73,6 +73,7 @@ export function installMock(menuEstimate, {sharedPreview=false,starterCriteria}=
     {id:'invites',starter_key:'invitations',title:'Order your invitations',planning_window:'4_6',completed:false,assignee_id:b},
     {id:'music-task',title:'Put together our first-dance shortlist',planning_window:'2_4',due_date:'2027-03-01',completed:false},
   ].map(t=>({wedding_id:w,assignee_id:null,due_date:null,notes:'',archived:false,version:1,...t}));
+  if (legacyColors) { delete fixture.wedding.primary_color; delete fixture.wedding.accent_color; }
   const realFetch=globalThis.fetch;
   const pendingLinks=new Map();
   globalThis.fetch=async (url,options={})=>{
@@ -138,9 +139,9 @@ export function installMock(menuEstimate, {sharedPreview=false,starterCriteria}=
       snapshot.menu_estimate=menuEstimate(snapshot);
       snapshot.expenses=snapshot.expenses.map(e=>e.id===snapshot.wedding.menu_expense_id?{...e,menu_linked:true,menu_estimate_cents:snapshot.menu_estimate.cents}:e);
       if(viewer){
-        const {id,name,currency,time_zone}=snapshot.wedding;
+        const {id,name,currency,time_zone,primary_color,accent_color}=snapshot.wedding;
         const {vendors,vendor_photos,quotes,comparison_lists,comparison_criteria,comparison_options,comparison_answers,criterion_catalog}=snapshot;
-        return Response.json({wedding:{id,name,currency,time_zone},members:snapshot.members,permissions:{vendors:'view'},
+        return Response.json({wedding:{id,name,currency,time_zone,primary_color,accent_color},members:snapshot.members,permissions:{vendors:'view'},
           vendor_packages_ready:true,vendor_criteria_ready:true,comparison_ready:true,
           vendors,vendor_photos,quotes:quotes.map(({expense_id,...quote})=>quote),
           comparison_lists,comparison_criteria,comparison_options,comparison_answers,criterion_catalog});

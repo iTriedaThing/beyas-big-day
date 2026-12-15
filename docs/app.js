@@ -1,3 +1,4 @@
+import {setPlannerColors, colorFields, bindColors, colorChanges} from './colors.js';
 import {renderArchive,renderPurgeImpact} from './archive.js';
 import {
   plannerFeatures, canViewFeature, canEditFeature, canDeleteFeature, canRunPlannerAction,
@@ -115,6 +116,7 @@ function reconcileScopedSave(wedding,snapshot) {
 }
 const discardedSaveNotice = 'Access changed. The pending save was removed from this tab.';
 function resetPrivateUI() {
+  setPlannerColors(null);
   vendorComparison.reset();
   access=null; hubOptions=null; document.title='Our Big Day';
   tab='budget'; selectedExpense=''; selectedCategory=''; itineraryTrack='';
@@ -493,6 +495,7 @@ function renderSharedWedding() {
   updateBackToTop();
 }
 function render() {
+  setPlannerColors(data.wedding);
   if (floorControls) floorCamera=floorControls.camera();
   floorControls=null;
   if (tab==='seating' && seatingUnit && data.seating_ready && !data.seating_units.some(unit=>unit.id===seatingUnit)) seatingUnit='';
@@ -771,7 +774,7 @@ function renderBudget() {
     <section class="panel"><div class="section-head"><h2>Next payment</h2><a href="#installments">All installments</a></div>${next ? `<p><strong>${fmt(next.remaining)}</strong> · ${esc(next.label)} · ${esc(expenseName(next.expense_id))}</p><p>${canSeeVendors()?esc(vendorName(data.expenses.find(e => e.id === next.expense_id)?.vendor_id))+' · ':''}Due ${esc(next.due_date)} ${next.due_date < today() ? '<span class="warning">Overdue</span>' : ''}</p>${canEditBudget()?btn('payment-installment', 'Record payment', next.id):''}` : '<p class="muted">No outstanding installments. Add a due date to a booked expense below.</p>'}
     <p class="muted">${fmt(totals.allocated)} allocated to budgeted amounts · ${fmt(data.wedding.cap_cents - totals.allocated)} left to allocate</p></section>
     ${plannerOverview(data,today(),{showGuests:canViewFeature(data,'guests'),showChecklist:canViewFeature(data,'planning')})}
-    <div class="twocol"><section class="panel"><div class="section-head"><h2>Budget vs. paid</h2><select aria-label="Chart comparison" id="comparison"><option value="paid" ${comparison==='paid'?'selected':''}>Paid</option><option value="forecast" ${comparison==='forecast'?'selected':''}>Forecast</option></select></div><div class="legend"><span>Lilac: budgeted amounts</span><span>Green: paid / forecast</span></div><div id="bars">${bars(comparison)}</div></section><section class="panel"><h2>Spending breakdown</h2>${breakdown()}</section></div>
+    <div class="twocol"><section class="panel"><div class="section-head"><h2>Budget vs. paid</h2><select aria-label="Chart comparison" id="comparison"><option value="paid" ${comparison==='paid'?'selected':''}>Paid</option><option value="forecast" ${comparison==='forecast'?'selected':''}>Forecast</option></select></div><div class="legend"><span>Top · budgeted amounts</span><span>Bottom · paid / forecast</span></div><div id="bars">${bars(comparison)}</div></section><section class="panel"><h2>Spending breakdown</h2>${breakdown()}</section></div>
     <section class="panel"><div class="section-head"><h2>Category amounts & overages</h2>${canEditBudget()?btn('category-new', 'Add category'):''}</div><p class="muted">Budgeted amounts come from the expenses in each category. Select a category to see its items.</p><div class="table-wrap"><table><thead><tr><th>Category</th><th>Budgeted amount</th><th>Forecast</th><th>Paid</th><th>Forecast vs. budgeted amount</th><th></th></tr></thead><tbody>${totals.categories.map(c => `<tr><td>${btn('filter-category', esc(c.name), c.id)}</td><td>${fmt(c.target)}</td><td>${fmt(c.forecast)}${c.unknown ? ' + unknown' : ''}</td><td>${fmt(c.paid)}</td><td class="${c.forecast > c.target ? 'warning' : 'good'}">${variance(c.forecast - c.target)}</td><td>${canEditBudget()?btn('category-edit', 'Rename', c.id):''}${canDeleteBudget()&&data.feedback_ready?btn('category-delete','Delete',c.id):''}</td></tr>`).join('')}</tbody></table></div></section>
     <section class="panel" id="expenses"><div class="section-head"><h2>Expenses</h2>${select('category-filter', 'Filter category', [['', 'All categories'], ...opts(data.categories)], selectedCategory)}</div>${expenseTable(totals.rows.filter(e => !selectedCategory || e.category_id === selectedCategory))}</section>
     ${selectedExpense ? renderExpense(selectedExpense) : ''}
@@ -780,11 +783,11 @@ function renderBudget() {
 function variance(value) { return `${fmt(Math.abs(value))} ${value > 0 ? 'over' : value < 0 ? 'under' : 'on budget'}`; }
 function bars(key) {
   const max = Math.max(1, ...totals.categories.flatMap(c => [c.target, Math.abs(c[key])]));
-  return totals.categories.map(c => `<div class="bar-row"><a href="#expenses" data-action="filter-category" data-id="${c.id}">${esc(c.name)}</a><small> · ${fmt(c.target)} budgeted / ${fmt(c[key])} ${key}</small><svg role="img" aria-label="${esc(c.name)}: ${esc(fmt(c.target))} budgeted; ${esc(fmt(c[key]))} ${key}" viewBox="0 0 100 9" width="100%" height="25" preserveAspectRatio="none"><rect width="100" height="9" fill="#eee9ef"/><rect width="${c.target/max*100}" height="4" fill="#b6a5c3"/><rect y="5" width="${Math.abs(c[key])/max*100}" height="4" fill="${c[key]<0?'#a4424c':'#314641'}"/></svg></div>`).join('') || '<p class="empty">Add a category and an expense to begin.</p>';
+  return totals.categories.map(c => `<div class="bar-row"><a href="#expenses" data-action="filter-category" data-id="${c.id}">${esc(c.name)}</a><small> · ${fmt(c.target)} budgeted / ${fmt(c[key])} ${key}</small><svg role="img" aria-label="${esc(c.name)}: ${esc(fmt(c.target))} budgeted; ${esc(fmt(c[key]))} ${key}" viewBox="0 0 100 9" width="100%" height="25" preserveAspectRatio="none"><rect width="100" height="9" fill="var(--lavender)"/><rect width="${c.target/max*100}" height="4" fill="var(--bar-target)"/><rect y="5" width="${Math.abs(c[key])/max*100}" height="4" fill="${c[key]<0?'#a4424c':'var(--green)'}"/></svg></div>`).join('') || '<p class="empty">Add a category and an expense to begin.</p>';
 }
 function breakdown() {
   if (totals.paid <= 0 || totals.categories.some(c => c.paid < 0)) return '<p class="muted">A percentage chart needs positive net spending with no category credits. Exact amounts are in the category table below.</p>';
-  const colors = ['#314641','#715c83','#8f79a1','#526863','#a9b9aa','#472f5b','#b9a3c6','#203732'];
+  const colors = ['var(--green)','var(--plum)','var(--lilac)','var(--sage)','var(--accent-mid)','var(--purple)','var(--primary-mid)','var(--ink)'];
   let offset = 0;
   const circles = totals.categories.map((c, i) => {
     const share = c.paid / totals.paid * 100;
@@ -920,11 +923,13 @@ function insert(table, record) {
   return operation(table, { id: crypto.randomUUID(), wedding_id: weddingId, ...record }, 'POST', 'return=representation,resolution=ignore-duplicates');
 }
 function settingsForm(guided = false) {
+  if (data.shared) return;
   const w = data.wedding;
   const currencyLocked=data.expenses.length||data.menu_options.some(o=>o.unit_cents!==null);
   const advanceAisle = aisleReady(w) && (w.aisle_step === 'settings' || (guided && !w.aisle_step));
   openForm(guided ? 'Your wedding details' : 'Wedding settings',
     input('name','Wedding name',w.name,'text','required maxlength="120"')
+    + colorFields(w,guided)
     + select('currency','Currency (two decimal places)', ['USD','CAD','GBP','EUR','AUD','NZD'].map(c => [c,c]),w.currency)
     + amount('cap',guided?'Wedding budget (optional)':'Wedding cap',guided && !w.cap_cents ? null : w.cap_cents,!guided)
     + input('wedding_date','Wedding date (optional)',w.wedding_date || '','date')
@@ -932,11 +937,13 @@ function settingsForm(guided = false) {
     + select('time_zone','Time zone',timeZones(w.time_zone),w.time_zone)
     + '<p class="muted">Currency is fixed after your first expense or recorded menu or package price. Dates follow your wedding’s time zone. Planning headcount is a starting point for new per-guest quotes. Existing offers keep their saved count.</p>',
     f => update('weddings',w,{
+      ...colorChanges(w,f),
       name:f.name.trim(),currency:f.currency,cap_cents:cents(f.cap,guided) ?? 0,
       wedding_date:f.wedding_date || null,time_zone:f.time_zone.trim(),
       ...(data.planner_ready?{planning_headcount:f.planning_headcount===''?null:Number(f.planning_headcount)}:{}),
       ...(advanceAisle?{aisle_step:'first_action'}:{})
     }));
+  bindColors($('#fields'),w);
   if (currencyLocked) $('#f-currency').disabled = true;
   // Disabled controls are omitted from FormData; retain the original currency.
   if (currencyLocked) { const hidden = document.createElement('input'); hidden.type='hidden'; hidden.name='currency'; hidden.value=w.currency; $('#fields').append(hidden); }
