@@ -6,6 +6,21 @@ import {guestFilterDefaults} from '../docs/guest-filters.js';
 
 const filters={search:'',view:'active',table:'',...guestFilterDefaults()};
 
+test('Invited seats counts households and uses the singular for one',()=>{
+  const data={planner_ready:true,wedding:{},members:[],
+    invitations:[{id:'h1',household_name:'Taylor'},{id:'h2',household_name:'Lee'}],
+    guests:[
+      {id:'g1',invitation_id:'h1',name:'Alex Taylor',rsvp:'yes'},
+      {id:'g2',invitation_id:'h1',name:'Sam Taylor',rsvp:'pending'},
+      {id:'g3',invitation_id:'h2',name:'Jamie Lee',rsvp:'pending'},
+    ],
+  };
+  for(const [households,seats,subtitle] of [[0,0,'0 households'],[1,2,'1 household'],[2,3,'2 households']]){
+    const markup=renderGuests({...data,invitations:data.invitations.slice(0,households),guests:data.guests.slice(0,seats)},filters);
+    assert.equal(markup.match(/Invited seats<\/span><strong[^>]*>\d+<\/strong><small>([^<]+)<\/small>/)?.[1],subtitle);
+  }
+});
+
 test('shared guest and mood board views expose information without edit controls',()=>{
   const data={
     planner_ready:true,feedback_ready:true,archive_ready:true,members:[],
