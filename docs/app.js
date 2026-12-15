@@ -12,7 +12,7 @@ import {guestLabel, receptionAssignment, renderSeating, renderUnassignedGuests, 
 import {seatingForm} from './seating-editor.js';
 import {canResizeReceptionFloor, floorPositionLimits, mountReceptionFloor, receptionFloor, validFloorPosition} from './reception-floor.js';
 import { config } from './config.js';
-import {invitationId,loadPlannerAccess,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest,invitationNotice} from './enrollment.js';
+import {invitationId,loadPlannerAccess,invitationLinkStatus,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest,invitationNotice} from './enrollment.js';
 import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
 import { cents, money, quoteTotal, quotePriceBasis, summarize, installmentBalance, csv, localDate } from './budget.js';
 import {escapeHTML as esc,button as btn,input,textarea as area,select} from './ui.js';
@@ -237,11 +237,20 @@ async function start(options={}) {
   if (!api.session) return inviteLink ? renderRegistration() : renderLogin();
   if (api.session.recovery) { renderPasswordChange(); return; }
   const epoch = sessionEpoch;
+  let rejectedInvitation = false;
   $('#main').innerHTML = '<p>Loading your planner…</p>';
   try {
     const next=await loadPlannerAccess(api,inviteLink);
     if (epoch !== sessionEpoch) return;
     access=next;
+    const linkStatus=invitationLinkStatus(access,inviteLink);
+    if (linkStatus==='unavailable') {
+      rejectedInvitation=true;
+      clearInviteLink();
+      options={...options,hub:true,selected:null,requireInviteChoice:true};
+      // Keep focus and reconnect refreshes out while we check any pending save.
+      hubOptions=options;
+    }
     let chosen=chooseWedding(access,{...options,linkId:inviteLink});
     const pending = api.pending;
     const destination = pending && pendingWeddingId(pending);
@@ -263,25 +272,40 @@ async function start(options={}) {
         showAccess(options);
         if (options.mailNotice) notify(options.mailNotice, Boolean(options.issued));
       }
+      if (rejectedInvitation) showRejectedInvitation();
       return;
     }
-    clearInviteLink();
+    if (linkStatus!=='unconfirmed') clearInviteLink();
     weddingId=chosen;
     await reload();
     if (epoch === sessionEpoch && data) connectLive();
   } catch (error) {
     if (epoch !== sessionEpoch) return;
     if (!api.session) renderLogin(error.message);
-    else { $('#main').innerHTML = `<section class="panel"><h1>Couldn’t load your planner</h1><p>${esc(error.message)}</p>${btn('start', 'Try again')}</section>`; renderAccount(); }
+    else {
+      $('#main').innerHTML = `<section class="panel"><h1>Couldn’t load your planner</h1><p>${esc(error.message)}</p>${btn('start', 'Try again')}</section>`;
+      renderAccount();
+      if (rejectedInvitation) showRejectedInvitation();
+    }
   }
 }
 function renderAccount() {
   $('#account').innerHTML = api.session ? `${esc(api.session.user.email)} ${data&&(access?.enabled||access?.weddings.length>1)?btn('wedding-access','Weddings & invitations'):''} ${btn('logout','Sign out')}` : '';
 }
 function clearInviteLink() {
-  if (!inviteLink) return;
-  const url=new URL(window.location.href); url.searchParams.delete('invitation');
-  window.history.replaceState(null,'',url.pathname+url.search+url.hash); inviteLink=null;
+  inviteLink=null;
+  const url=new URL(window.location.href);
+  if (!url.searchParams.has('invitation')) return;
+  url.searchParams.delete('invitation');
+  window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
+}
+function showRejectedInvitation() {
+  $('#main').insertAdjacentHTML('afterbegin',`<p class="panel" id="rejected-invitation" role="alert" tabindex="-1">
+    This invitation link is unavailable for this account. If you signed in with a different email address,
+    sign out, reopen the original invitation email, and sign in with the invited email address.
+    If the link has expired or been revoked, ask the sender for a new one.
+  </p>`);
+  $('#rejected-invitation').focus();
 }
 function showAccess(options={}) {
   hubOptions=options;
@@ -1588,7 +1612,7 @@ const actions = {
   'aisle-finish':()=>saveAisle({aisle_step:'complete',aisle_paused:false}),
   'register-invited':renderRegistration,
   'wedding-access':()=>{if(api.pending)throw new Error('Retry the pending save before changing weddings.');return start({hub:true,target:weddingId});},
-  'access-refresh':id=>start({hub:true,target:id||hubOptions?.target}),
+  'access-refresh':id=>start({hub:!inviteLink || access.enabled,target:id||hubOptions?.target}),
   'feature-management':showFeatureManagement,
   'access-retry':async()=>{const epoch=sessionEpoch;await api.retryPending();if(epoch===sessionEpoch)await start({hub:true});},
   'open-wedding':id=>start({wedding:id}),
@@ -1666,7 +1690,6 @@ const actions = {
   'archive-files':cleanupArchiveFiles,
   'task-filter':id=>{taskFilter=id;render();},
   'reset-request': renderResetRequest, 'back-to-login': () => renderLogin(),
-  'cancel-recovery': async () => {try{await api.signOut();}finally{resetPrivateUI();renderLogin();}},
   start, refresh: reload, settings: () => settingsForm(), export: exportCSVs,
   'category-new': () => categoryForm(), 'category-edit': categoryForm,
   'filter-category': id => {selectedCategory=id;tab='budget';render();$('#expenses').scrollIntoView({block:'start'});},
@@ -1684,8 +1707,15 @@ const actions = {
   'payment-new': () => paymentForm(), 'payment-expense': id => paymentForm(id),
   'payment-installment': id => paymentForm(data.installments.find(i => i.id===id).expense_id,id),
   retry: async () => {await api.retryPending();if (!receptionSelection) receptionMessage='';notify('Original save confirmed.');await reload();},
-  logout: async () => {resetPrivateUI();try{await api.signOut();}finally{renderLogin();}},
+  'cancel-recovery': signOut,
+  logout: signOut,
 };
+async function signOut() {
+  clearInviteLink();
+  resetPrivateUI();
+  try { await api.signOut(); }
+  finally { renderLogin(); }
+}
 function currentGuestFilters() {
   if (!data || !canViewFeature(data,'guests')) return null;
   if (tab==='guests' && data.planner_ready) return guestFilters;
