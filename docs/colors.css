@@ -1,0 +1,71 @@
+.wedding-colors {
+  margin: 22px 0;
+  border-block: 1px solid var(--line);
+  padding: 14px 2px;
+}
+.wedding-colors summary { color: var(--purple); font: 22px Georgia, serif; }
+.wedding-colors summary small { display: inline-block; font: 12px system-ui; margin-left: 6px; }
+.wedding-colors p { font-size: 14px; margin: 10px 0 14px; }
+.palettes, .color-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.palettes button {
+  position: relative;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 6px 19px 6px 9px;
+  font-size: 12px;
+}
+.palettes button[aria-pressed=true] {
+  background: var(--lavender);
+  border-color: var(--purple);
+  box-shadow: inset 0 0 0 1px var(--purple);
+}
+.palettes button[aria-pressed=true]::after { content: '✓'; position: absolute; right: 6px; }
+.swatches { display: flex; flex: none; }
+.swatches::before, .swatches::after {
+  content: '';
+  width: 19px;
+  height: 19px;
+  background: var(--first);
+  border-radius: 50%;
+  border: 1px solid white;
+}
+.swatches::after { margin-left: -6px; background: var(--second); }
+.color-input { display: flex; gap: 5px; }
+.color-input input[type=color] { flex: 0 0 44px; padding: 3px; cursor: pointer; }
+.color-input input[name] { font: 14px monospace; padding: 6px; }
+.color-input input:user-invalid { border: 2px solid var(--red); }
+.color-preview {
+  margin: 16px 0 8px;
+  padding: 16px;
+  background: var(--lavender);
+  border-radius: 12px;
+  border-top: 4px solid var(--primary-swatch);
+}
+.color-preview strong { display: block; font: 24px Georgia, serif; color: var(--purple); margin: 4px 0 12px; }
+.color-preview div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--white);
+  border-left: 5px solid var(--accent-swatch);
+  border-radius: 8px;
+  padding: 10px;
+  font: 600 13px system-ui;
+  color: var(--green);
+}
+.color-preview div span:last-child { background: var(--purple); color: white; border-radius: 7px; padding: 9px 12px; }
+.wedding-colors > small { display: block; }
+.wedding-colors p:has(+ [data-skip]) { margin-bottom: 0; }
+.wedding-colors [data-skip] { margin-bottom: 8px; }
+@media (max-width: 460px) {
+  .palettes button { font-size: 12px; padding-left: 5px; gap: 4px; }
+  .swatches::before, .swatches::after { width: 15px; height: 15px; }
+  .color-input input[name] { font-size: 13px; padding: 4px; }
+}
+@media (max-width: 360px) {
+  .color-input { flex-wrap: wrap; }
+  .color-input input[type=color] { flex-basis: 100%; }
+  .palettes button { flex-direction: column; text-align: center; }
+}

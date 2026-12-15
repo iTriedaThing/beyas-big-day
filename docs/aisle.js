@@ -1,3 +1,4 @@
+import {colorsReady} from './colors.js';
 import {button, select} from './ui.js';
 import {guestSummary} from './planner.js';
 
@@ -46,7 +47,7 @@ export function renderAisle(data, selectedVendor) {
       <div class="actions aisle-footer">${button('aisle-settings','Review wedding settings')}
         ${completed ? '' : button('aisle-finish', progress.followedUp || progress.guests ? 'Finish setup' : 'Skip this step and finish','','') + button('aisle-pause','Pause setup')}</div>`;
   } else {
-    content = '<p>Start with your wedding details. You can leave the date, budget, and guest estimate open and come back when you know more.</p>'
+    content = '<p>Start with your wedding details. ' + (colorsReady(data.wedding) ? 'Choose wedding colors now or later in Wedding settings. ' : '') + 'You can leave the date, budget, and guest estimate open and come back when you know more.</p>'
       + '<div class="actions">' + button('aisle-settings','Set wedding details','','')
       + (step === 'settings' ? button('aisle-pause','Pause setup') : '') + '</div>';
   }

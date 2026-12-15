@@ -41,3 +41,4 @@
 \ir vendor-packages-access.sql
 \ir ../supabase/migrations/20261215034947_check_planner_signup.sql
 \ir invitation-signup-access.sql
+\ir wedding-colors-access.sql
