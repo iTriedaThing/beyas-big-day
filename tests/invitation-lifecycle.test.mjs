@@ -14,7 +14,7 @@ const clean = base+'?source=email&filter=a&filter=b#expenses';
 
 let instance = 0;
 const originalGlobals=Object.getOwnPropertyDescriptors(globalThis);
-async function boot(t, {url=linked, storage=new Map(), lookup, accept}={}) {
+async function boot(t, {url=linked, storage=new Map(), lookup, accept, sharedSnapshot}={}) {
   const elements = new Map(), handlers = new Map(), browserEvents = new Map(), calls = [], replacements = [];
   const historyState = {position:1};
   let location = new URL(url), activeElement;
@@ -81,6 +81,7 @@ async function boot(t, {url=linked, storage=new Map(), lookup, accept}={}) {
     if (path.endsWith('/planner_access')) return lookup(body.link_id);
     if (path.endsWith('/weddings')) return Response.json([wedding]);
     if (path.endsWith('/accept_planner_invite')) return accept(body);
+    if (path.endsWith('/shared_planner_snapshot') && sharedSnapshot) return sharedSnapshot(body.w);
     return fixtureFetch(String(url).replace(config.supabaseUrl,'https://fixture.supabase.co'),options);
   };
   await import(`../docs/app.js?invitation-fixture=${++instance}`);
@@ -97,7 +98,7 @@ async function boot(t, {url=linked, storage=new Map(), lookup, accept}={}) {
       form.values=values;
       await form.onsubmit({currentTarget:form,preventDefault(){}});
     },
-    focusWindow:()=>browserEvents.get('focus')(),
+    windowEvent:name=>browserEvents.get(name)(),
   };
 }
 
@@ -170,7 +171,7 @@ test('a superseded response cannot clear the link shown by the current request',
   const signingIn=signIn(app);
   await settle();
   assert.equal(lookups,1);
-  app.focusWindow();
+  app.windowEvent('focus');
   await settle();
   assert.match(app.html(),/id="accept-planner-invite"/);
   resolve(access());
@@ -179,6 +180,42 @@ test('a superseded response cannot clear the link shown by the current request',
   assert.match(app.html(),/id="accept-planner-invite"/);
   assert.doesNotMatch(app.html(),/rejected-invitation/);
 });
+
+for (const permission of ['view','edit']) {
+  test(`focus and reconnect preserve a rejected link warning while checking a pending save with Guests ${permission}`,async t=>{
+    const pendingKey=`wedding:${config.supabaseUrl}:pending:00000000-0000-0000-0000-000000000001`;
+    const storage=new Map([[pendingKey,JSON.stringify({
+      path:'rpc/save_planning_record',options:{method:'POST',body:{w:wedding.id}},
+      requiredGrants:{guests:'edit'},
+    })]]);
+    const snapshot=Promise.withResolvers();
+    const app=await boot(t,{
+      storage,
+      lookup:()=>access([],{feature_permissions_ready:true,weddings:[{...wedding,is_owner:false}]}),
+      sharedSnapshot:()=>snapshot.promise,
+    });
+    const signingIn=signIn(app);
+    await settle();
+    assert.equal(app.url(),clean);
+    assert.deepEqual(app.calls.filter(c=>c.path.endsWith('_snapshot')).map(c=>c.body.w),[wedding.id]);
+    app.windowEvent('focus');
+    app.windowEvent('online');
+    await settle();
+    snapshot.resolve(Response.json({wedding,permissions:{guests:permission}}));
+    await signingIn;
+    await settle();
+
+    assert.ok(app.html().includes('id="rejected-invitation"'),'the rejection warning stays visible');
+    assert.match(app.html(),permission==='edit' ? /Finish your pending save/ : /data-action="open-wedding"/);
+    assert.equal(storage.has(pendingKey),permission==='edit');
+    app.windowEvent('focus');
+    app.windowEvent('online');
+    await settle();
+    assert.match(app.html(),/id="rejected-invitation"/);
+    assert.deepEqual(app.calls.filter(c=>c.path.endsWith('/planner_access')).map(c=>c.body.link_id),[link]);
+    assert.equal(app.calls.filter(c=>c.path.endsWith('_snapshot')).length,1);
+  });
+}
 
 test('reopening a rejected link evaluates it again and accepted links return to the wedding',async t=>{
   let status='unavailable';

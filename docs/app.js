@@ -248,6 +248,8 @@ async function start(options={}) {
       rejectedInvitation=true;
       clearInviteLink();
       options={...options,hub:true,selected:null,requireInviteChoice:true};
+      // Keep focus and reconnect refreshes out while we check any pending save.
+      hubOptions=options;
     }
     let chosen=chooseWedding(access,{...options,linkId:inviteLink});
     const pending = api.pending;
