@@ -148,16 +148,29 @@ function renderLogin(message = '') {
 }
 function renderRegistration() {
   if (!inviteLink) return renderLogin();
-  $('#main').innerHTML=`<section class="panel login"><h1>Create your account</h1><form id="register-invited">${input('email','Invited email address','','email','required autocomplete="email"')}${input('password','Choose a password','','password','required minlength="8" autocomplete="new-password"')}<p>We’ll send an email to confirm this address.</p><p id="register-error" role="alert"></p><button type="submit">Create account</button></form><p>Already have an account? ${btn('back-to-login','Sign in')}</p></section>`;
+  $('#main').innerHTML=`<section class="panel login"><h1>Create your account</h1><form id="register-invited">${input('email','Invited email address','','email','required autocomplete="email" aria-describedby="register-error"')}${input('password','Choose a password','','password','required minlength="8" autocomplete="new-password"')}<p id="register-error" role="alert"></p><button type="submit">Create account</button></form><p>Already have an account? ${btn('back-to-login','Sign in')}</p></section>`;
   $('#register-invited').onsubmit=async event=>{
     event.preventDefault();
-    const form=event.currentTarget, fields=new FormData(form), button=form.querySelector('button');
-    button.disabled=true;
+    const form=event.currentTarget, button=form.querySelector('button');
+    if (button.disabled) return;
+    const {email,password}=form.elements, alert=form.querySelector('#register-error');
+    const signIn=form.parentElement.querySelector('[data-action="back-to-login"]');
+    alert.textContent='';
+    button.disabled=signIn.disabled=true;
+    email.readOnly=password.readOnly=true;
     try {
-      await api.registerInvited(fields.get('email').trim(),fields.get('password'),inviteLink,window.location.origin+window.location.pathname);
-      if (form.isConnected) renderLogin('Check your email to confirm your account. If you already have an account, sign in or reset your password.');
-    } catch(error) { if (form.isConnected) $('#register-error').textContent=error.message; }
-    finally { button.disabled=false; }
+      await api.registerInvited(email.value,password.value,inviteLink,window.location.origin+window.location.pathname);
+      if (form.isConnected) {
+        renderLogin('If you receive a confirmation email, open the link to continue. If you already have an account, sign in or reset your password.');
+        const message=$('#login-error');
+        message.tabIndex=-1;
+        message.focus();
+      }
+    } catch(error) { if (form.isConnected) alert.textContent=error.message; }
+    finally {
+      button.disabled=signIn.disabled=false;
+      email.readOnly=password.readOnly=false;
+    }
   };
 }
 function renderResetRequest() {

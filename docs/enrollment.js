@@ -41,9 +41,11 @@ function invitationGrants(grants) {
     : '<p>The owner can share features with you after you join.</p>';
 }
 
+export function normalizeInvitationId(id) {
+  return typeof id==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null;
+}
 export function invitationId(url) {
-  const id=new URL(url).searchParams.get('invitation') || '';
-  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)?id.toLowerCase():null;
+  return normalizeInvitationId(new URL(url).searchParams.get('invitation'));
 }
 export function invitationURL(base,id) {
   const url=new URL(base);
