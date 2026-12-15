@@ -76,7 +76,9 @@ The local PostgreSQL suite covers the signup hook, invitation lifecycle, members
 
 ### Invitation signup check rollout
 
-1. After rollout approval, apply [20261215034947_check_planner_signup.sql](supabase/migrations/20261215034947_check_planner_signup.sql) and verify the anonymous Data API RPC is available before publishing the frontend. Keep the `private` schema outside the Data API and retain the Before User Created hook and email confirmation settings. The browser stops before Auth if the RPC is missing, fails, or returns an unexpected response. Its error asks the recipient to retry.
+Supabase recorded the migration as version `20261215044315` on the hosted Big Day project. The anonymous Data API returned `false` for unknown and malformed invitation IDs.
+
+1. After rollout approval, apply [20261215044315_check_planner_signup.sql](supabase/migrations/20261215044315_check_planner_signup.sql) and verify the anonymous Data API RPC is available before publishing the frontend. Keep the `private` schema outside the Data API and retain the Before User Created hook and email confirmation settings. The browser stops before Auth if the RPC is missing, fails, or returns an unexpected response. Its error asks the recipient to retry.
 2. Publish the frontend after the RPC is ready. In an approved rehearsal environment, repeat the two mismatch checks above, then submit the invited address and confirm the real email. Check sign-in and password reset guidance for a matching address that already has an account. Test expired, revoked and accepted links while signed out. These links should block registration. Sign in as the recipient and reopen the accepted link to verify it returns to the same wedding.
 3. Verify the signup and acceptance boundaries with controlled accounts. Check that Auth still rejects a new signup that lacks a current matching invitation and that an unverified or wrong account cannot accept the link. Confirm a verified recipient can accept and that reopening or retrying acceptance does not create a duplicate wedding or restore revoked permissions.
 
