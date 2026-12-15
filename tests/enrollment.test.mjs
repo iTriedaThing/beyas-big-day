@@ -76,7 +76,6 @@ test('invitation screen escapes wedding names, distinguishes joining from foundi
   const operator=renderAccess({...single,operator:true},{origin:base});
   assert.match(operator,/New beta wedding/);
   const outsider=renderAccess({...single,weddings:[]},{origin:base,linkId:id});
-  assert.match(outsider,/unavailable for this account/);
   assert.doesNotMatch(outsider,/issue-planner-invite|accept-planner-invite/);
 });
 

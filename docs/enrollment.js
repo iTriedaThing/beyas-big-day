@@ -53,12 +53,26 @@ export function invitationURL(base,id) {
   return url.href;
 }
 export async function loadPlannerAccess(api,linkId) {
-  try { return {...await api.request('rpc/planner_access',{method:'POST',body:{link_id:linkId}}),enabled:true}; }
+  try {
+    const access=await api.request('rpc/planner_access',{method:'POST',body:{link_id:linkId}});
+    if (!Array.isArray(access?.incoming) || !Array.isArray(access.weddings)
+      || !Array.isArray(access.outgoing) || !Object.hasOwn(access,'accepted_wedding')) {
+      throw new Error('Couldn’t check your weddings and invitations. Please try again.');
+    }
+    return {...access,enabled:true};
+  }
   catch (error) {
     // Pages can be released before the database migration. Preserve existing planners.
     if (error.code!=='PGRST202') throw error;
     return {enabled:false,operator:false,incoming:[],outgoing:[],weddings:await api.request('weddings?select=id,name')};
   }
+}
+export function invitationLinkStatus(access,linkId) {
+  if (!linkId) return 'none';
+  if (!access.enabled) return 'unconfirmed';
+  if (access.incoming.some(invite=>invite.id===linkId)) return 'pending';
+  if (access.weddings.some(wedding=>wedding.id===access.accepted_wedding)) return 'accepted';
+  return 'unavailable';
 }
 export function chooseWedding(access,{wedding,hub=false,linkId}={}) {
   if (hub) return null;
@@ -105,9 +119,10 @@ function pendingInvitation(invite,emailEnabled) {
       ${button('revoke-planner-invite','Revoke link',invite.id)}
     </div></li>`;
 }
-export function renderAccess(access,{selected,linkId,origin,target,issued,emailEnabled=false}) {
+export function renderAccess(access,{selected,linkId,requireInviteChoice=false,origin,target,issued,emailEnabled=false}) {
   const received=access.incoming;
-  const invite=received.find(i=>i.id===(selected||linkId)) || (!linkId && received.length===1?received[0]:null);
+  const invite=received.find(i=>i.id===(selected||linkId))
+    || (!linkId && !requireInviteChoice && received.length===1?received[0]:null);
   const showChoices=received.length>1 || (received.length>0 && !invite);
   const locations=access.weddings.filter(w=>!access.feature_permissions_ready || w.is_owner).map(w=>[w.id,w.name]);
   if (access.operator) locations.push(['new','New beta wedding']);
@@ -123,7 +138,7 @@ export function renderAccess(access,{selected,linkId,origin,target,issued,emailE
     ${access.weddings.some(w=>w.can_manage_features)?`<ul class="seat-roster">${access.weddings.filter(w=>w.can_manage_features).map(w=>`<li><strong>${esc(w.name)}</strong>${button('feature-management','Manage feature access',w.id)}</li>`).join('')}</ul>`:''}
     ${!access.weddings.length&&!received.length&&!canSend?'<p>There is no wedding or pending invitation for this account. Ask the sender to invite the email address shown above. For your own wedding, ask your beta operator for a new-wedding invitation.</p>':''}
     </section>
-    ${linkId&&!received.some(i=>i.id===linkId)&&!access.accepted_wedding?'<p class="panel">This link is unavailable for this account. Check the invited email address or ask the sender for a fresh link.</p>':''}
+    ${linkId&&!access.enabled?'<p class="panel" role="status">The planner couldn’t check this invitation. Use Refresh invitations to try again.</p>':''}
     ${received.length?`<section class="panel"><h2>Your invitations</h2>${showChoices?`<div class="actions">${received.map(i=>button('choose-planner-invite',i.wedding?'Join '+esc(i.wedding):'Create your Big Day',i.id)).join('')}</div>`:''}
       ${invite?`<form id="accept-planner-invite" data-id="${esc(invite.id)}"><h3>${invite.wedding?'Join '+esc(invite.wedding):'Create your private wedding'}</h3>${input('member_name','Your name in the planner','','text','required maxlength="100" autocomplete="given-name"')}
       ${invite.wedding?'':input('wedding_name','Wedding name','','text','required maxlength="120" placeholder="Our wedding"')+select('zone','Wedding time zone',timeZones(zone),zone)}
