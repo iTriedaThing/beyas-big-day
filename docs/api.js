@@ -1,3 +1,5 @@
+import {normalizeInvitationId} from './enrollment.js';
+
 const RESET_LINK_ERROR = 'This sign-in or reset link is invalid or expired. Request a new password reset email.';
 
 function isClientRejection(status) {
@@ -46,6 +48,7 @@ export class Api {
     if (!res.ok) {
       const error = new Error(result.msg || result.error_description || result.message || 'Sign-in request failed.');
       error.status = res.status;
+      error.code = result.error_code || res.headers.get('x-sb-error-code');
       throw error;
     }
     return result;
@@ -54,10 +57,34 @@ export class Api {
     const s = await this.auth('token?grant_type=password', { email, password });
     this.setSession({ ...s, expires_at: Math.floor(Date.now() / 1000) + s.expires_in });
   }
-  async registerInvited(email,password,invitation,returnUrl) {
-    await this.auth(`signup?redirect_to=${encodeURIComponent(returnUrl)}`, {
-      email,password,data:{planner_invitation:invitation}
-    });
+  async registerInvited(email, password, invitation, returnUrl) {
+    const id = normalizeInvitationId(invitation);
+    if (!id) throw new Error('Open your invitation link to create an account.');
+    const address = email.trim().toLowerCase();
+
+    let eligible;
+    try {
+      const response = await this.fetcher(`${this.url}/rest/v1/rpc/check_planner_signup`, {
+        method: 'POST', headers: {apikey: this.key, 'Content-Type': 'application/json'},
+        body: JSON.stringify({invitation: id, email: address}), signal: AbortSignal.timeout(20000),
+      });
+      if (response.ok) eligible = await response.json();
+    } catch {
+      // Validation must succeed before the browser sends a password to Auth.
+    }
+    if (eligible === false) throw new Error('Please use the email address that received this invitation.');
+    if (eligible !== true) throw new Error('Couldn’t check your invitation. Please try again.');
+
+    try {
+      await this.auth(`signup?redirect_to=${encodeURIComponent(returnUrl)}`, {
+        email: address, password, data: {planner_invitation: id},
+      });
+    } catch (error) {
+      if (['user_already_exists', 'email_exists'].includes(error.code)) return;
+      if (error.code === 'weak_password') throw error;
+      if (error.status === 403) throw new Error('This invitation is unavailable. Reopen your invitation link or ask the sender for a fresh one.');
+      throw new Error('Couldn’t complete the signup request. Please try again.');
+    }
   }
   async requestPasswordReset(email, returnUrl) {
     await this.auth(`recover?redirect_to=${encodeURIComponent(returnUrl)}`, { email });

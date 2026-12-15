@@ -110,17 +110,87 @@ test('only a missing enrollment RPC falls back to legacy membership discovery',a
   await assert.rejects(loadPlannerAccess({request:async()=>{throw new Error('Access denied');}},id),/Access denied/);
 });
 
-test('invited signup passes the link to Auth and waits for verification',async()=>{
-  let request;
+test('invited signup checks the normalized address before sending the password only to Auth',async()=>{
+  const requests=[];
   const api=new Api({supabaseUrl:'https://fixture.supabase.co',publishableKey:'fixture'},{getItem:()=>null},async(url,options)=>{
-    request={url:new URL(url),body:JSON.parse(options.body)};
-    return Response.json({user:{id:'unconfirmed'}});
+    requests.push({url:new URL(url),headers:options.headers,body:JSON.parse(options.body)});
+    return Response.json(requests.length===1 ? true : {id:'unconfirmed',identities:[{provider:'email'}]});
   });
-  await api.registerInvited('member@example.invalid','synthetic-password',id,base);
+  await api.registerInvited('  MEMBER@example.invalid  ','synthetic-password',id.toUpperCase(),base);
+  assert.equal(requests.length,2);
+  const [check,request]=requests;
+  assert.equal(check.url.pathname,'/rest/v1/rpc/check_planner_signup');
+  assert.equal(check.headers.apikey,'fixture');
+  assert.deepEqual(check.body,{invitation:id,email:'member@example.invalid'});
   assert.equal(request.url.pathname,'/auth/v1/signup');
   assert.equal(request.url.searchParams.get('redirect_to'),base);
-  assert.deepEqual(request.body.data,{planner_invitation:id});
+  assert.deepEqual(request.body,{email:'member@example.invalid',password:'synthetic-password',data:{planner_invitation:id}});
   assert.equal(api.session,null);
+});
+
+test('both invited-signup email mismatches get identical feedback without contacting Auth',async()=>{
+  for (const email of ['unregistered@example.invalid','existing@example.invalid']) {
+    const paths=[];
+    const api=new Api({supabaseUrl:'https://fixture.supabase.co',publishableKey:'fixture'},{getItem:()=>null},async url=>{
+      paths.push(new URL(url).pathname);
+      return Response.json(false);
+    });
+    await assert.rejects(api.registerInvited(email,'synthetic-password',id,base),{
+      message:'Please use the email address that received this invitation.',
+    });
+    assert.deepEqual(paths,['/rest/v1/rpc/check_planner_signup']);
+  }
+});
+
+test('missing or malformed links and unavailable eligibility checks fail closed',async()=>{
+  for (const invitation of [null,'not-a-uuid']) {
+    const api=new Api({supabaseUrl:'https://fixture.supabase.co',publishableKey:'fixture'},{getItem:()=>null},async()=>{
+      assert.fail('Invalid URL must not contact either endpoint');
+    });
+    await assert.rejects(api.registerInvited('member@example.invalid','synthetic-password',invitation,base),/Open.*invitation link/);
+  }
+  for (const result of [
+    () => Response.json({message:'missing RPC'},{status:404}),
+    () => Response.json(true,{status:503}),
+    () => Response.json({eligible:true}),
+    () => new Response('bad JSON'),
+    () => { throw new TypeError('offline'); },
+  ]) {
+    const paths=[];
+    const api=new Api({supabaseUrl:'https://fixture.supabase.co',publishableKey:'fixture'},{getItem:()=>null},async url=>{
+      paths.push(new URL(url).pathname);
+      return result();
+    });
+    await assert.rejects(api.registerInvited('member@example.invalid','synthetic-password',id,base),/Couldn’t check your invitation.*try again/);
+    assert.deepEqual(paths,['/rest/v1/rpc/check_planner_signup']);
+  }
+});
+
+test('signup success, empty identities and explicit duplicate errors use the same outcome',async()=>{
+  for (const signup of [
+    Response.json({id:'unconfirmed',identities:[{provider:'email'}]}),
+    Response.json({id:'obfuscated',identities:[]}),
+    Response.json({}),
+    Response.json({error_code:'user_already_exists',msg:'User already registered'},{status:422}),
+  ]) {
+    const api=new Api({supabaseUrl:'https://fixture.supabase.co',publishableKey:'fixture'},{getItem:()=>null},async url=>
+      url.includes('/rest/v1/') ? Response.json(true) : signup);
+    assert.equal(await api.registerInvited('member@example.invalid','synthetic-password',id,base),undefined);
+    assert.equal(api.session,null);
+  }
+});
+
+test('signup failures after an eligible check keep retry or invitation guidance',async()=>{
+  for (const [signup,message] of [
+    [() => Response.json({msg:'Hook denied'},{status:403}), /invitation.*unavailable/],
+    [() => Response.json({error_code:'weak_password',msg:'Password needs a number'},{status:422}), /Password needs a number/],
+    [() => Response.json({msg:'Slow down'},{status:429}), /try again/],
+    [() => { throw new TypeError('offline'); }, /try again/],
+  ]) {
+    const api=new Api({supabaseUrl:'https://fixture.supabase.co',publishableKey:'fixture'},{getItem:()=>null},async url=>
+      url.includes('/rest/v1/') ? Response.json(true) : signup());
+    await assert.rejects(api.registerInvited('member@example.invalid','synthetic-password',id,base),message);
+  }
 });
 
 test('switching weddings replaces every live filter and discards late events from the previous wedding',t=>{
