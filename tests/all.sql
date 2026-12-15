@@ -39,3 +39,4 @@
 \ir reception-floor-access.sql
 \ir menu-service-access.sql
 \ir vendor-packages-access.sql
+\ir wedding-colors-access.sql
