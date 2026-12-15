@@ -6,7 +6,7 @@ Our Big Day is a private wedding planner. Beya’s Big Day is the original coupl
 
 ## What ships
 
-- A forest-green, eggplant, lilac, and sage theme based on the couple’s palette, with original botanical SVG artwork, responsive cards, RSVP/progress charts, and a wedding countdown directly below the page subtitle on every section. No external fonts or new package dependencies.
+- Shared wedding colors with a forest-green, eggplant, lilac, and sage theme for existing weddings, with original botanical SVG artwork, responsive cards, RSVP/progress charts, and a wedding countdown directly below the page subtitle on every section. No external fonts or new package dependencies.
 - Household contacts and mailing addresses; separate save-the-date and invitation sent dates; individual guests and unnamed companions; partner-entered yes/no/pending replies; relationship tags, gifts, dietary flags, guest requests, and separate caterer confirmation. Counts are per person, mailing progress per household, and dietary counts include attending guests only. Guests can be attributed to Ben, Maya, or Together/unspecified. Confirmed deletion moves a household or individual guest into the wedding Archive when the archive migration is enabled. Active guests can be exported to CSV, including attribution.
 - An editable shared checklist with 22 optional starter tasks, planning windows, completion progress, assignees, relative deadlines, fixed dates, and upcoming/overdue summaries. Starter imports deduplicate by wedding and template key. Calendar-month offsets clamp to the last valid day; final-month/week/day windows use explicit day offsets. Setting/changing the wedding date updates relative dates and the countdown, while fixed deadlines stay fixed.
 - Email/password sign-in for administrator-provisioned accounts, email-link confirmation and password recovery, shared wedding settings, editable categories and item targets, planned expenses, and booked agreements.
@@ -83,6 +83,14 @@ Supabase recorded the [reusable vendor criteria migration](supabase/migrations/2
 Use **Ask Aisle** from the planner to start, resume, or review setup. Newly created weddings open at the wedding details step. Aisle uses the same wedding settings, vendors, schedule, and CSV import as the planner. It recognizes existing guests and a vendor with a next step or open scheduled visit. Setup progress is shared across wedding members and devices. After setup, Aisle suggests a next action based on the planner’s data.
 
 The [Aisle migration](supabase/migrations/20261125044138_aisle_guided_setup.sql) adds setup progress to weddings and an optional next step to vendors. Existing weddings can open the guide when ready. Before the migration is applied, the app leaves the Aisle controls hidden. Supabase recorded the production rollout as version `20261125044138` on November 24, 2026.
+
+### Make it yours
+
+Open **Ask Aisle → Set wedding details** or **Wedding settings → Make it yours**. Owners can try eight palettes, pick individual colors, or enter six-digit hex values. The preview uses the wedding name and shows how the planner shades colors for contrast. **Skip for now** restores the saved pair and collapses the section. **Reset to Blue & Clay** previews the new-wedding default. **Save** applies the details and colors together. **Cancel** discards the draft.
+
+Existing weddings keep their original colors, also available as Enchanted Forest. All members see the wedding’s saved colors after synchronization. Feature grants alone never confer settings access.
+
+Hosted Supabase recorded the [wedding colors migration](supabase/migrations/20261215042444_wedding_colors.sql) as version `20261215042444` after reception seat positions. All existing weddings retained their original colors. Read-only checks verified owner and scoped member snapshots and outsider isolation. A frontend loaded before the migration hides the editor and omits both fields on save. See [local verification and screenshots](tests/evidence/wedding-colors/README.md).
 
 ### Where to make a change
 

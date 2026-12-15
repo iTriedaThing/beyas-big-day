@@ -45,7 +45,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
     setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length;},clearInterval(){},setTimeout:()=>1,clearTimeout(){},
     fetch:async()=>{throw new Error('Unexpected real network request in app fixture');}
   });
-  installMock(menuEstimate);const mockFetch=globalThis.fetch;
+  installMock(menuEstimate,{legacyColors:true});const mockFetch=globalThis.fetch;
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline, rejectSeat;
   const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[], resizeRequests=[];
   globalThis.fetch=async(url,options)=>{

@@ -1,6 +1,9 @@
-:root{
+:root, .color-preview{
   --paper:#f7f5f2;--white:#fffefc;--ink:#203732;--green:#314641;
   --sage:#526863;--sage-light:#e9efe9;--purple:#472f5b;--plum:#715c83;
   --lilac:#8f79a1;--lavender:#eee8f2;--muted:#69636c;--line:#e2dce5;
-  --red:#a43d4d;--shadow:0 8px 28px #472f5b06;
+  --primary-swatch:#472f5b;--accent-swatch:#314641;
+  --botanical:#9b88a9;--button-hover:#5b3c70;--bar-target:#b6a5c3;
+  --primary-soft:#f6f3f7;--accent-mid:#a9b9aa;--chart-neutral:#d4ced9;
+  --success:#314641;--red:#a43d4d;--shadow:0 8px 28px #00000006;
 }
