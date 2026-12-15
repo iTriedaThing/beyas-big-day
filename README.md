@@ -90,7 +90,7 @@ Open **Ask Aisle → Set wedding details** or **Wedding settings → Make it you
 
 Existing weddings keep their original colors, also available as Enchanted Forest. All members see the wedding’s saved colors after synchronization. Feature grants alone never confer settings access.
 
-After target approval, apply the [wedding colors migration](supabase/migrations/20261215010000_wedding_colors.sql) after reception seat positions, then publish the static app with separate deployment approval. Verify owner and scoped member snapshots. A frontend loaded before the migration hides the editor and omits both fields on save. See [local verification and screenshots](tests/evidence/wedding-colors/README.md).
+Hosted Supabase recorded the [wedding colors migration](supabase/migrations/20261215042444_wedding_colors.sql) as version `20261215042444` after reception seat positions. All existing weddings retained their original colors. Read-only checks verified owner and scoped member snapshots and outsider isolation. A frontend loaded before the migration hides the editor and omits both fields on save. See [local verification and screenshots](tests/evidence/wedding-colors/README.md).
 
 ### Where to make a change
 

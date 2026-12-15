@@ -25,7 +25,7 @@ insert into public.wedding_members(wedding_id,user_id,display_name,is_owner) val
   (:'w',:'owner','Owner',true),(:'w',:'editor','Vendor editor',false),
   (:'w',:'viewer','Vendor viewer',false),(:'other',:'outsider','Another owner',true);
 
-\ir ../supabase/migrations/20261215010000_wedding_colors.sql
+\ir ../supabase/migrations/20261215042444_wedding_colors.sql
 insert into public.weddings(name) values('Fresh wedding') returning id as fresh \gset
 select pg_temp.assert((select primary_color='#345471' and accent_color='#974e38' from public.weddings where id=:'fresh'),'new palette');
 set local role authenticated;
