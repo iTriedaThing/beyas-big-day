@@ -150,7 +150,18 @@ function renderLogin(message = '') {
 }
 function renderRegistration() {
   if (!inviteLink) return renderLogin();
-  $('#main').innerHTML=`<section class="panel login"><h1>Create your account</h1><form id="register-invited">${input('email','Invited email address','','email','required autocomplete="email" aria-describedby="register-error"')}${input('password','Choose a password','','password','required minlength="8" autocomplete="new-password"')}<p id="register-error" role="alert"></p><button type="submit">Create account</button></form><p>Already have an account? ${btn('back-to-login','Sign in')}</p></section>`;
+  $('#main').innerHTML=`<section class="panel login">
+    <h1>Your Big Day invitation</h1>
+    <p>If you already have an account or have accepted this invitation, sign in with the invited email address.</p>
+    <div class="actions">${btn('back-to-login','Sign in')}</div>
+    <form id="register-invited" aria-labelledby="register-heading">
+      <h2 id="register-heading">Create your account</h2>
+      ${input('email','Invited email address','','email','required autocomplete="email" aria-describedby="register-error"')}
+      ${input('password','Choose a password','','password','required minlength="8" autocomplete="new-password"')}
+      <p id="register-error" role="alert"></p>
+      <button type="submit">Create account</button>
+    </form>
+  </section>`;
   $('#register-invited').onsubmit=async event=>{
     event.preventDefault();
     const form=event.currentTarget, button=form.querySelector('button');
