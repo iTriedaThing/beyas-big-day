@@ -78,6 +78,7 @@ test('moving tables or resizing the room requires Seating Edit independently of 
   const viewer={...snapshot,permissions:{seating:'view'}};
   assert.equal(canRunPlannerAction(viewer,'reception-floor-view'),true);
   assert.equal(canRunPlannerAction(viewer,'reception-floor-zoom'),true);
+  assert.equal(canRunPlannerAction(viewer,'reception-floor-print'),true);
   for (const [action,path] of [['reception-floor-move','rpc/change_reception_layout'],['reception-floor-resize','rpc/resize_reception_room']]) {
     const body={w:'w'}, requiredGrants=scopedSaveRequirements(path,body,snapshot);
     const pending={path,requiredGrants,options:{body}};
@@ -128,4 +129,11 @@ test('an earlier scoped save can be checked without changing its body',()=>{
   assert.equal(canRetryScopedSave(old,{wedding:{id:'w'},permissions:{budget:'edit'}}),true);
   assert.equal(canRetryScopedSave(old,{wedding:{id:'other'},permissions:{budget:'edit'}}),false);
   assert.equal(canRetryScopedSave(old,{wedding:{id:'w'},permissions:{budget:'view'}}),false);
+});
+
+test('DJ songs uses checklist editing permissions',()=>{
+  for(const level of ['none','view','edit','delete']) {
+    const data={shared:true,permissions:{planning:level}};
+    assert.equal(canRunPlannerAction(data,'dj-songs'),level==='edit'||level==='delete');
+  }
 });

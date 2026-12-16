@@ -53,13 +53,13 @@ const featureActions = {
     edit:['household-new','household-edit','guest-new','guest-edit','guest-rsvp','guests-import'],
     delete:['household-delete','guest-delete']
   },
-  planning:{view:['task-filter'],edit:['task-new','task-edit','task-toggle','tasks-seed'],delete:['task-delete']},
+  planning:{view:['task-filter'],edit:['dj-songs','task-new','task-edit','task-toggle','tasks-seed'],delete:['task-delete']},
   schedule:{edit:['event-new','event-edit'],delete:['event-delete']},
   moodboard:{view:['moodboard-refresh'],edit:['moodboard-edit'],delete:['moodboard-remove']},
   itinerary:{view:['itinerary-print'],edit:['itinerary-new','itinerary-edit'],delete:['itinerary-delete']},
   menu:{edit:['menu-service-style','menu-course-new','menu-course-edit','menu-dish-new','menu-dish-edit','menu-toggle','menu-photo'],
     delete:['menu-course-delete','menu-dish-delete']},
-  seating:{view:['seating-event','seating-open','seating-overview','reception-floor-view','reception-floor-zoom'],
+  seating:{view:['seating-event','seating-open','seating-overview','reception-floor-view','reception-floor-zoom','reception-floor-print'],
     edit:['seating-add','seating-edit','reception-floor-move','reception-floor-resize'],delete:['seating-delete']}
 };
 const actionGrants = new Map(Object.entries(featureActions).flatMap(([feature,groups])=>

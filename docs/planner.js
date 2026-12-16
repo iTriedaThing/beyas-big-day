@@ -1,4 +1,9 @@
 const DAY_MS = 86_400_000;
+export const djSongsTitle = 'DJ songs';
+export function djSongsTask(tasks) {
+  return tasks.find(task=>!task.archived && task.title.trim().toLowerCase()===djSongsTitle.toLowerCase());
+}
+
 export const TASK_WINDOWS = [
   {id:'12_plus',label:'12+ months before',months:-12},
   {id:'9_12',label:'9–12 months before',months:-9},
