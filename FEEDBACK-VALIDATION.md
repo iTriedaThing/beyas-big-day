@@ -12,7 +12,7 @@ Retrying with `localhost` enabled browser testing. See the browser report for pa
 
 ## Validate in the mock preview first
 
-Run `node scripts/preview-fixture.mjs`, open `http://127.0.0.1:4174/`, and use example credentials. Reload resets all sample records. No request is sent to the real Supabase project.
+Run `node scripts/preview-fixture.mjs`, open `http://127.0.0.1:4174/`, and use example credentials. Restart the server to reset both sample weddings. No request is sent to the real Supabase project.
 
 1. **Time zone:** Wedding settings has a dropdown, including the existing zone. Select another zone, save, and verify. Saved aliases and UTC remain selectable.
 2. **Edit payment/refund:** edit the $900 deposit to $1,000. Catering shows $1,000 paid and $2,600 owed; one ledger row remains. Change type/date/payer/notes/allocation and inspect History. Correct it back before other checks.
@@ -52,7 +52,7 @@ The steps below describe the approved rollout procedure and future fresh-project
 
 1. Confirm the intended target is `beyas-big-day` (`nennjenlgfkblsmpkzfr`) and review `20261114163318_couple_feedback.sql`, especially audited payment updates, tombstones, cascades, and private Storage policies.
 2. With explicit authorization, apply the migration once using the recorded migration workflow. Do not run the Auth/Storage bootstrap stubs there. No preexisting wedding rows need to be deleted or bulk-updated.
-3. Check hosted security advisors and run `node scripts/check-public-access.mjs --feedback` (16 signed-out checks). Inspect the private bucket's 5 MB/MIME restrictions and membership-only policies.
+3. Check hosted security advisors and run `node scripts/check-public-access.mjs staging --feedback` (16 signed-out checks). Inspect the private bucket's 5 MB/MIME restrictions and membership-only policies.
 4. Verify actual authenticated photo upload/download, cross-wedding and signed-out denial, two-account changes/deletion/conflicts, and Realtime for events/photo metadata. A Storage stub cannot prove these service behaviors.
 5. With separate release authorization, merge the verified PR to main, which publishes GitHub Pages. Confirm the new assets and `feedback_ready` views on the published URL, then repeat the fourteen acceptance steps with deliberately chosen test records. Financial edits/deletions change shared records, so choose those examples explicitly.
 

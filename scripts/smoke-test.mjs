@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {target,port,browserConfig} from './environment.mjs';
+
+const name=process.argv[2];
+const selected=target(name);
+console.log('Read-only smoke',name,selected.site);
+async function get(url,options={}) {
+  const response=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)});
+  assert(response.ok,'HTTP '+response.status+' at '+url);
+  return response.text();
+}
+async function assets(site) {
+  const html=await get(site);
+  if(name==='development') assert(html.includes('Local demo - Fictional data only'));
+  if(name==='staging') assert(html.includes('Staging - Fictional data only'));
+  assert.match(html,/src=".\/app\.js"/);
+  assert.match(await get(site+'app.js'),/renderAccess/);
+  return get(site+'config.js');
+}
+if(name==='development'){
+  const ids=new Set();
+  for(const number of [port,port+1]){
+    const site=`http://127.0.0.1:${number}/`;
+    assert.match(await assets(site),/sb_publishable_fixture/);
+    for(const role of ['preview','partner']){
+      const post=async(path,body,token='')=>JSON.parse(await get(site+'fixture-api/'+path,{
+        method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)
+      }));
+      const auth=await post('auth/v1/token?grant_type=password',{email:role+'@example.invalid'});
+      const access=await post('rest/v1/rpc/planner_access',{},auth.access_token);
+      const [wedding]=access.weddings;
+      assert.equal(wedding.is_owner,role==='preview');
+      const data=await post('rest/v1/rpc/shared_planner_snapshot',{w:wedding.id},auth.access_token);
+      assert.equal(data.wedding.id,wedding.id);
+      ids.add(wedding.id);
+      if(role==='partner'){
+        assert.equal(data.permissions.vendors,'view');
+        assert(!data.payments);
+      } else assert(Array.isArray(data.payments));
+    }
+  }
+  assert.equal(ids.size,2);
+  console.log('Both local demos, mock sign-in and member snapshots passed');
+} else {
+  const source=await assets(selected.site);
+  if(name==='legacy'){
+    assert(source.includes(selected.config.supabaseUrl) && source.includes(selected.config.publishableKey),'Unexpected legacy project');
+  } else assert(source.trim()===browserConfig(selected).trim(),'Unexpected deployed configuration');
+  await import('./check-public-access.mjs');
+}

@@ -1,0 +1,45 @@
+name: Planner validation
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: planner_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm run setup
+      - run: npm test
+      - run: npm run package-site -- production
+      - run: npm run package-site -- staging
+        env:
+          STAGING_SITE: https://demo.pages.dev/
+          STAGING_REF: xxxxxxxxxxxxxxxxxxxx
+          STAGING_PUBLISHABLE_KEY: sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxxx
+      - run: |
+          npm run seed-demo -- development
+          node scripts/serve.mjs &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:4173/ >/dev/null
+          npm run smoke-test -- development
+          npm run reset-demo -- development
+          npm run smoke-test -- development
+      - run: psql -X -h 127.0.0.1 -U postgres -d planner_test -v ON_ERROR_STOP=1 -f tests/all.sql

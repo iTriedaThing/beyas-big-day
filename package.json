@@ -5,7 +5,15 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "check": "node scripts/check.mjs",
-    "start": "node scripts/serve.mjs"
+    "start": "node scripts/serve.mjs",
+    "dev": "node scripts/serve.mjs",
+    "setup": "node scripts/setup.mjs",
+    "seed-demo": "node scripts/seed-demo.mjs seed",
+    "reset-demo": "node scripts/seed-demo.mjs reset",
+    "smoke-test": "node scripts/smoke-test.mjs",
+    "package-site": "node scripts/package-site.mjs"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

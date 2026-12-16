@@ -1,6 +1,6 @@
 // Used by the mock preview and app wiring tests. Each installation starts a fresh wedding.
-export function installMock(menuEstimate, {sharedPreview=false,starterCriteria,legacyColors=false}={}) {
-  const w = '10000000-0000-0000-0000-000000000001', a = '00000000-0000-0000-0000-000000000001', b = '00000000-0000-0000-0000-000000000002';
+export function installMock(menuEstimate, {sharedPreview=false,starterCriteria,legacyColors=false,customize,weddingId}={}) {
+  const w = weddingId ?? '10000000-0000-0000-0000-000000000001', a = '00000000-0000-0000-0000-000000000001', b = '00000000-0000-0000-0000-000000000002';
   const fixture = {
     wedding:{id:w,name:'Beya’s big day',currency:'USD',cap_cents:1000000,wedding_date:'2027-06-19',planning_headcount:90,time_zone:'America/New_York',version:1,aisle_step:null,aisle_paused:false,menu_service_style:'plated',menu_service_revision:0,primary_color:'#472f5b',accent_color:'#314641'},
     members:[{wedding_id:w,user_id:a,display_name:'Maya'},{wedding_id:w,user_id:b,display_name:'Ben'}],
@@ -74,6 +74,7 @@ export function installMock(menuEstimate, {sharedPreview=false,starterCriteria,l
     {id:'music-task',title:'Put together our first-dance shortlist',planning_window:'2_4',due_date:'2027-03-01',completed:false},
   ].map(t=>({wedding_id:w,assignee_id:null,due_date:null,notes:'',archived:false,version:1,...t}));
   if (legacyColors) { delete fixture.wedding.primary_color; delete fixture.wedding.accent_color; }
+  customize?.(fixture);
   const realFetch=globalThis.fetch;
   const pendingLinks=new Map();
   globalThis.fetch=async (url,options={})=>{

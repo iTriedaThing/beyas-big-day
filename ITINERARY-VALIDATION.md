@@ -36,7 +36,7 @@ The automated Print itinerary click entered the blocking native print flow and t
 - [ ] Delete a test activity with typed DELETE. It disappears from the current view and printable copy. Delete its test vendor separately and confirm other linked activities survive without the vendor name.
 - [ ] View at phone width with long names/notes; keyboard Tab and Escape work; no page-wide horizontal scrolling.
 - [ ] Print All tracks, then a single track. Review page breaks, dates, rooms and notes in print preview. Account email/navigation/edit buttons should not print. Cancel unless a physical print/save is wanted.
-- [ ] In an approved hosted environment, use two accounts to verify updates and stale-edit protection. Confirm unrelated users cannot read or mutate itinerary data and run `node scripts/check-public-access.mjs --itinerary` (17 signed-out checks).
+- [ ] In an approved hosted environment, use two accounts to verify updates and stale-edit protection. Confirm unrelated users cannot read or mutate itinerary data and run `node scripts/check-public-access.mjs staging --itinerary` (17 signed-out checks).
 
 ## Hosted rollout — November 14, 2026
 
