@@ -11,6 +11,15 @@ Use the same test wedding and two separately provisioned Auth accounts. Do not s
 3. Open the same URL on phone B (or a separate browser/profile) and sign in as partner B. Both should see the same wedding, settings, and starter categories. The payer selector should list both partner names. A fresh tab requires its own sign-in.
 4. Keep both screens open. Confirm **Live updates connected**. Change a category name on A; B should refetch automatically. If Realtime is unavailable, the app reports reconnection and polls every 20 seconds while visible. Switch B to another app and back; focus refresh should also show A’s change. Verify live delivery separately from the polling fallback by making a change and observing it arrive promptly.
 
+## Planner synchronization
+
+Use synthetic data in an authorized test wedding. Keep credentials, socket messages and response bodies out of shared logs. For deterministic local coverage, run `node --test tests/sync.test.mjs tests/app-feedback.test.mjs`.
+
+1. Start recording after the initial snapshot and channel connection. Leave the owner tab visible for five minutes without refocusing it. Expect two or three scheduled `budget_snapshot` requests spaced 120 seconds apart, depending on the starting phase. Count heartbeats separately. A restricted collaborator should make about 15 `shared_planner_snapshot` requests and open no planner channel.
+2. Change an RSVP, import a small guest CSV, move a table and edit a comparison. Check each change on the other owner and in a fresh session. Closely grouped save echoes should share a read. A notification during a slow read may cause a second request. Confirm the final state includes both partners’ edits.
+3. Interrupt only the socket and check for a return to 20-second polling. Make a change during the interruption. After reconnection the planner should request current data promptly. Hide and show a tab, then repeat offline and online. Verify no hidden polling and one refresh for simultaneous return events.
+4. Revoke a collaborator's grant while they have the section open. Verify the server denies further access and the next successful scoped refresh clears unavailable records, editor content and unauthorized pending saves. Switch weddings during a slow request and check the old response cannot replace the new wedding.
+
 ## Password recovery and confirmation emails
 
 1. After the recovery fix is published, choose **Forgot password?**, enter your account email, and send one reset request. A generic success message should avoid revealing whether an account exists. Sending an email does not itself change the password.

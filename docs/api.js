@@ -264,33 +264,74 @@ export function realtimeTables(snapshot) {
   return tables;
 }
 export function subscribe(api, wedding, onChange, onStatus, tables = realtimeTables()) {
-  let closed = false, heartbeat, reconnect, socket, ref = 0;
+  const bindings = tables.map(table => ({
+    event: '*', schema: 'public', table, filter: `${table === 'weddings' ? 'id' : 'wedding_id'}=eq.${wedding}`,
+  }));
+  let closed = false, reconnect, disconnect;
   function connect() {
     if (closed || !api.session) return;
-    ref = 0;
-    socket = new WebSocket(`${api.url.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${encodeURIComponent(api.key)}&vsn=1.0.0`);
+    let ref = 0, joined = false, subscribed = false, ready = false;
+    let socket, heartbeat, pendingHeartbeat, timeout, ended = false;
+    disconnect = () => {
+      if (ended) return;
+      ended = true;
+      clearInterval(heartbeat);
+      clearTimeout(timeout);
+      socket?.close();
+      if (!closed) {
+        onStatus(false);
+        reconnect = setTimeout(connect, 5000);
+      }
+    };
+    try {
+      socket = new WebSocket(`${api.url.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${encodeURIComponent(api.key)}&vsn=1.0.0`);
+    } catch {
+      disconnect();
+      return;
+    }
+    timeout = setTimeout(disconnect, 15000);
     const send = (topic, event, payload) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ topic, event, payload, ref: String(++ref), join_ref: topic === 'phoenix' ? null : '1' }));
     socket.onopen = () => {
-      if (closed || !api.session) return;
+      if (ended || !api.session) return;
       send('realtime:budget', 'phx_join', { access_token: api.session.access_token,
-        config: { broadcast: { self: false }, presence: { key: '' }, postgres_changes: tables.map(table => ({
-          event: '*', schema: 'public', table, filter: `${table === 'weddings' ? 'id' : 'wedding_id'}=eq.${wedding}`,
-        })) } });
-      heartbeat = setInterval(() => send('phoenix', 'heartbeat', {}), 25000);
+        config: { broadcast: { self: false }, presence: { key: '' }, postgres_changes: bindings } });
+      heartbeat = setInterval(() => {
+        pendingHeartbeat = String(ref + 1);
+        timeout = setTimeout(disconnect, 10000);
+        send('phoenix', 'heartbeat', {});
+      }, 25000);
     };
     socket.onmessage = e => {
-      if (closed) return;
-      const message = JSON.parse(e.data);
-      if (message.event === 'postgres_changes') onChange();
-      if (message.event === 'phx_reply' && message.ref === '1' && message.payload.status === 'ok') onStatus('Live updates connected');
-      if (message.event === 'system' && message.payload.status === 'error') onStatus('Live updates unavailable; refreshing every 20 seconds');
+      if (ended) return;
+      let message;
+      try { message = JSON.parse(e.data); } catch { return disconnect(); }
+      const {event, payload, ref: reply} = message;
+      if (event === 'postgres_changes') return onChange();
+      if (event === 'phx_error' || event === 'phx_close') return disconnect();
+      if (event === 'phx_reply' && reply === '1') {
+        const accepted = payload?.response?.postgres_changes;
+        if (payload?.status !== 'ok' || !Array.isArray(accepted) ||
+            !bindings.every(b => accepted.some(a => a.schema === b.schema && a.table === b.table &&
+              a.event === b.event && (a.filter === undefined || a.filter === b.filter)))) return disconnect();
+        joined = true;
+      }
+      if (event === 'system') {
+        if (payload?.status !== 'ok') return disconnect();
+        if (payload.extension === 'postgres_changes') subscribed = true;
+      }
+      if (joined && subscribed && !ready) {
+        ready = true;
+        clearTimeout(timeout);
+        onStatus(true);
+      }
+      if (event === 'phx_reply' && pendingHeartbeat && reply === pendingHeartbeat) {
+        if (payload?.status !== 'ok') return disconnect();
+        pendingHeartbeat = undefined;
+        clearTimeout(timeout);
+      }
     };
-    socket.onerror = () => socket.close();
-    socket.onclose = () => {
-      clearInterval(heartbeat);
-      if (!closed) { onStatus('Reconnecting; refreshing every 20 seconds'); reconnect = setTimeout(connect, 5000); }
-    };
+    socket.onerror = socket.onclose = disconnect;
   }
   connect();
-  return () => { closed = true; clearInterval(heartbeat); clearTimeout(reconnect); socket?.close(); };
+  return () => { closed = true; clearTimeout(reconnect); disconnect?.(); };
 }
