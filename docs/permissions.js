@@ -53,7 +53,7 @@ const featureActions = {
     edit:['household-new','household-edit','guest-new','guest-edit','guest-rsvp','guests-import'],
     delete:['household-delete','guest-delete']
   },
-  planning:{view:['task-filter'],edit:['task-new','task-edit','task-toggle','tasks-seed'],delete:['task-delete']},
+  planning:{view:['task-filter'],edit:['dj-songs','task-new','task-edit','task-toggle','tasks-seed'],delete:['task-delete']},
   schedule:{edit:['event-new','event-edit'],delete:['event-delete']},
   moodboard:{view:['moodboard-refresh'],edit:['moodboard-edit'],delete:['moodboard-remove']},
   itinerary:{view:['itinerary-print'],edit:['itinerary-new','itinerary-edit'],delete:['itinerary-delete']},

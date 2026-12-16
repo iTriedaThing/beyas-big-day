@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {daysUntil,taskDueDate,taskSummary,guestSummary,householdGuests} from '../docs/planner.js';
+import {djSongsTask,daysUntil,taskDueDate,taskSummary,guestSummary,householdGuests} from '../docs/planner.js';
 test('each invited person, including an unnamed companion, is counted once',()=>{
   const guests=[{invitation_id:'h',rsvp:'yes'},{invitation_id:'h',rsvp:'yes',is_companion:true,name:null},{invitation_id:'h',rsvp:'pending'}];
   const summary=guestSummary([{id:'h',save_the_date_sent_on:'2026-11-01'}],guests);
@@ -44,4 +44,11 @@ test('household entry builds individual seats and validates limits before saving
   const guests=householdGuests(' Alex \nSam\n',1);assert.equal(guests.length,3);
   assert.deepEqual(guests[2],{name:null,is_companion:true});assert.equal(guests[0].name,'Alex');
   assert.throws(()=>householdGuests('',0));assert.throws(()=>householdGuests('Alex',1.5));assert.throws(()=>householdGuests('A'.repeat(121),0));
+});
+
+test('DJ songs reopens completed lists and leaves archived or renamed notes alone',()=>{
+  const archived={title:'DJ songs',archived:true};
+  const active={title:' DJ SONGS ',completed:true};
+  assert.equal(djSongsTask([archived,{title:'Other songs'}]),undefined);
+  assert.equal(djSongsTask([archived,active]),active);
 });

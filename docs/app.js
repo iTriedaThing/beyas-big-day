@@ -22,7 +22,7 @@ import {criterionCatalogForm} from './criterion-catalog.js';
 import {rememberComparisonViewport} from './comparison-view.js';
 import {setupEditor} from './editor.js';
 import {createPhotoCache} from './photo-cache.js';
-import {TASK_WINDOWS,DIETARY_FLAGS,GUEST_TAGS,STARTER_TASKS,householdGuests,guestSummary} from './planner.js';
+import {djSongsTitle,djSongsTask,TASK_WINDOWS,DIETARY_FLAGS,GUEST_TAGS,STARTER_TASKS,householdGuests,guestSummary} from './planner.js';
 import {renderGuests,renderGuestHouseholds,renderPlanning,renderSpendingBreakdown,plannerOverview,displayDate} from './planner-views.js';
 import {guestFilterDefaults,hasClearableGuestFilters,selectionSummary} from './guest-filters.js';
 import {websiteLink,timeZones,countdown,attributionOptions,renderSchedule,upcomingVendorTours,renderMoodboard,pinterestBoard,validatePhoto} from './features.js';
@@ -1043,6 +1043,19 @@ function saveGuestRecord(table,record,changes) {
     w:weddingId,kind:table,record_id:record?.id||crypto.randomUUID(),expected:record?.version??null,changes
   });
 }
+function djSongsForm() {
+  if (!requirePlanner()) return;
+  const task = djSongsTask(data.tasks);
+  openForm(djSongsTitle,
+    '<p>Keep one song per line with the artist and any requests. Group them under First dance, Must play, or Do not play.</p>'+
+    area('notes','Songs and notes',task?.notes||'')+
+    '<p class="muted">Saved in the shared checklist. Keep the task title “DJ songs” to use this shortcut.</p>',
+    ({notes})=>{
+      if (!task && !notes.trim()) throw new Error('Add a song or a note first.');
+      return savePlanningRecord('tasks',task,task?{notes}:{title:djSongsTitle,planning_window:'6_9',notes});
+    });
+}
+
 function taskForm(id) {
   if(!requirePlanner())return;
   const task=data.tasks.find(t=>t.id===id);
@@ -1683,7 +1696,7 @@ const actions = {
   'guest-new':invitationId=>guestForm('',invitationId),'guest-edit':id=>guestForm(id),
   'guest-rsvp':(id,rsvp)=>changePlannerRecord('guests',id,{rsvp}),
   'guest-archive':id=>data.archive_ready?deleteForm('guests',id):changePlannerRecord('guests',id,{archived:!data.guests.find(g=>g.id===id).archived}),
-  'guests-import':importGuests,'guests-export':exportGuests,'task-new':()=>taskForm(),'task-edit':taskForm,'tasks-seed':seedTasks,
+  'guests-import':importGuests,'guests-export':exportGuests,'dj-songs':djSongsForm,'task-new':()=>taskForm(),'task-edit':taskForm,'tasks-seed':seedTasks,
   'task-toggle':id=>changePlannerRecord('tasks',id,{completed:!data.tasks.find(t=>t.id===id).completed}),
   'task-archive':id=>data.archive_ready?deleteForm('tasks',id):changePlannerRecord('tasks',id,{archived:!data.tasks.find(t=>t.id===id).archived}),
   'archive-restore':token=>archiveAction(token,'restore'),
