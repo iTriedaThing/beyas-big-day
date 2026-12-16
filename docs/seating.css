@@ -258,3 +258,18 @@ button.seating-unit:hover { background: var(--sage-light); border-color: var(--g
 #seat-arranger .selected text { fill: var(--white); }
 #seat-arranger .actions { margin-block: .6rem; flex-wrap: wrap; }
 #seat-arranger small { display: block; }
+
+.floor-print { display: none; }
+@media print {
+  body:has(.floor-print) { background: white; color: black; }
+  body:has(.floor-print)::before,
+  body:has(.floor-print) > :not(main),
+  main:has(.floor-print) > :not(.floor-print) { display: none !important; }
+  main:has(.floor-print) { margin: 0; padding: 0; max-width: none; }
+  .floor-print { display: block; font: 10pt/1.4 Arial, sans-serif; }
+  .floor-print h2, .floor-print p { margin: 0 0 3mm; color: black; }
+  .floor-print h2 { font: 20pt Georgia, serif; }
+  .floor-print > svg { display: block; width: 100%; max-height: 65vh; border: 1px solid #888; break-inside: avoid; }
+  .floor-print ol { columns: 2; padding: 0; list-style-position: inside; }
+  .floor-print li { break-inside: avoid; overflow-wrap: anywhere; }
+}

@@ -87,6 +87,12 @@ test('floor plan uses the same available chair targets and keeps read-only layou
     reception_layout:{revision:2,room:{width:2016,height:1524},positions:{head:{x:155,y:230}}}};
   const floor=renderSeating(data,'reception','',{view:'floor'});
   assert.match(floor,/Head &amp; party/);
+  const print=floor.split('class="floor-print"')[1];
+  assert.match(print,/viewBox="0 0 2016 1524"/);
+  assert.match(print,/<svg x="155" y="230"/);
+  assert.match(print,/Head &amp; party/);
+  assert.equal(print.match(/<circle /g).length,8);
+  assert.doesNotMatch(print,/Guest name|Household|data-action/);
   assert.match(floor,/data-floor-table="head" data-floor-x="155" data-floor-y="230"/);
   assert.match(floor,/data-floor-draggable/);
   assert.match(floor,/data-action="reception-floor-move"/);
@@ -99,11 +105,13 @@ test('floor plan uses the same available chair targets and keeps read-only layou
   assert.doesNotMatch(floor,/data-action="reception-chair" data-id="head" data-value="1"/);
   const anonymous=renderSeating(data,'reception','',{view:'floor',readOnly:true,canSeeGuests:false});
   assert.match(anonymous,/data-floor-table="head" data-floor-x="155" data-floor-y="230"/);
+  assert.match(anonymous,/Print floor plan/);
   assert.match(anonymous,/1 \/ 8 assigned/);
   assert.match(anonymous,/data-width="2016" data-height="1524"/);
   assert.doesNotMatch(anonymous,/Guest name|data-floor-draggable|reception-floor-resize|data-action="reception-floor-move"|data-action="reception-chair"/);
   const empty=renderSeating({...data,seating_units:[],seating_placements:[]},'reception','',{view:'floor'});
   assert.match(empty,/No reception tables yet/);
+  assert.doesNotMatch(empty,/Print floor plan|floor-print/);
   assert.match(empty,/More width/);
   const oldFloor=renderSeating({...data,reception_layout:{...data.reception_layout,room:undefined}},'reception','',{view:'floor'});
   assert.match(oldFloor,/data-width="1448" data-height="788"/);

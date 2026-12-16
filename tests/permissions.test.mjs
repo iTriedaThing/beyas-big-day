@@ -78,6 +78,7 @@ test('moving tables or resizing the room requires Seating Edit independently of 
   const viewer={...snapshot,permissions:{seating:'view'}};
   assert.equal(canRunPlannerAction(viewer,'reception-floor-view'),true);
   assert.equal(canRunPlannerAction(viewer,'reception-floor-zoom'),true);
+  assert.equal(canRunPlannerAction(viewer,'reception-floor-print'),true);
   for (const [action,path] of [['reception-floor-move','rpc/change_reception_layout'],['reception-floor-resize','rpc/resize_reception_room']]) {
     const body={w:'w'}, requiredGrants=scopedSaveRequirements(path,body,snapshot);
     const pending={path,requiredGrants,options:{body}};

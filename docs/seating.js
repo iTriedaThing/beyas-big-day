@@ -151,7 +151,28 @@ function receptionTable(plan, unit, people, {canSeeGuests,canAssign,point,canMov
   </article>`;
 }
 
-function receptionBoard(plan, people, {layout,view,canSeeGuests,canAssign,readOnly}) {
+function printableFloor(plan, room, wedding) {
+  const tables = plan.units.map((unit,index)=>{
+    const {x,y} = room.positions.get(unit.id);
+    const label = Array.from(unit.label);
+    const chairs = unit.capacity<=32 ? Array.from({length:unit.capacity},(_,i)=>{
+      const [cx,cy] = seatPoint(unit,i);
+      return `<circle cx="${cx}" cy="${cy}" r="${Math.min(11,150/unit.capacity)}"/>`;
+    }).join('') : '';
+    return `<svg x="${x}" y="${y}" width="256" height="340" viewBox="0 -30 300 320">
+      <g fill="none" stroke="black" stroke-width="4">${surfaces[unit.shape]}${chairs}</g>
+      <text x="150" y="119" font-size="38" text-anchor="middle">${index+1}</text>
+      <text x="150" y="239" font-size="26" text-anchor="middle">${esc(label.length>12?label.slice(0,11).join('')+'…':unit.label)}</text>
+    </svg>`;
+  }).join('');
+  return `<section class="floor-print">
+    <h2>Reception floor plan</h2><p>${esc(wedding?.name)}</p>
+    <svg viewBox="0 0 ${room.width} ${room.height}" role="img" aria-label="Reception table locations">${tables}</svg>
+    <ol>${plan.units.map(unit=>`<li><strong>${esc(unit.label)}</strong> · ${unit.capacity===0?'No guest seats':`${plan.byUnit.get(unit.id).length} / ${unit.capacity} assigned`}</li>`).join('')}</ol>
+  </section>`;
+}
+
+function receptionBoard(plan, people, {room,layout,view,canSeeGuests,canAssign,readOnly}) {
   const floor = layout && view==='floor';
   const options = {canSeeGuests,canAssign,canMove:!readOnly};
   const switcher = layout?`<div class="actions reception-view-switch" role="group" aria-label="Reception view">
@@ -159,7 +180,6 @@ function receptionBoard(plan, people, {layout,view,canSeeGuests,canAssign,readOn
   </div>`:'';
   if (!floor && !plan.units.length) return switcher;
   if (!floor) return switcher+`<div id="reception-table-scroll" class="reception-table-scroll" tabindex="0" role="region" aria-label="Reception table board"><div class="reception-tables-grid">${plan.units.map(unit=>receptionTable(plan,unit,people,options)).join('')}</div></div>`;
-  const room = receptionFloor(plan.units,layout.positions,layout.room);
   const canResize = !readOnly && layout.room;
   return switcher+`<div class="reception-floor">
     <div class="reception-floor-toolbar"><div class="actions" role="group" aria-label="Floor plan zoom">
@@ -167,6 +187,7 @@ function receptionBoard(plan, people, {layout,view,canSeeGuests,canAssign,readOn
       <output aria-label="Floor plan zoom level"></output>
       <button type="button" class="secondary" id="reception-floor-zoom-in" data-action="reception-floor-zoom" data-id="in" aria-label="Zoom in">+</button>
       <button type="button" class="secondary" id="reception-floor-zoom-fit" data-action="reception-floor-zoom" data-id="fit">Fit room</button>
+      ${plan.units.length?button('reception-floor-print','Print floor plan'):''}
     </div>${canResize ? `<div class="reception-floor-size" role="group" aria-labelledby="reception-floor-size-label" aria-describedby="reception-floor-size-help">
       <span id="reception-floor-size-label">Room size</span>
       <div class="reception-floor-size-buttons">
@@ -247,6 +268,8 @@ export function renderSeating(data, event, selectedId,
   </section>`:'';
   if (!ceremony) {
     const people = new Map(plan.guests.map(g=>[g.id,g]));
+    const layout = data.reception_layout;
+    const room = layout && view==='floor' ? receptionFloor(plan.units,layout.positions,layout.room) : null;
     const interactive = canAssign && plan.units.some(unit=>unit.capacity>0);
     const guide = open===0 ? 'The reception tables are full.'
       : unassigned.length ? 'Drag a guest to an open chair, or select a guest to choose a chair by number.' : '';
@@ -264,9 +287,9 @@ export function renderSeating(data, event, selectedId,
         ${plan.units.length?select('seating-unit','Go to a table',[['','Choose…'],...plan.units.map(u=>[u.id,u.label])])
           :`<p>No reception tables yet.${readOnly?'':' Add a table to start seating guests.'}</p>`}
         ${plan.units.length || data.reception_layout?.room
-          ? receptionBoard(plan,people,{layout:data.reception_layout,view,canSeeGuests,canAssign,readOnly}) : ''}
+          ? receptionBoard(plan,people,{room,layout,view,canSeeGuests,canAssign,readOnly}) : ''}
       </section>
-    </div>`;
+    </div>`+(room && plan.units.length ? printableFloor(plan,room,data.wedding) : '');
   }
   const board = plan.units.map(u=>{
     const assigned=plan.byUnit.get(u.id);

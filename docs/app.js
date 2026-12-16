@@ -1644,6 +1644,7 @@ const actions = {
   'seating-event':event=>{seatingEvent=event;showSeatingUnit('');},
   'seating-open':showSeatingUnit,'seating-overview':()=>showSeatingUnit(''),
   'reception-floor-view':changeReceptionView,
+  'reception-floor-print':()=>window.print(),
   'reception-floor-zoom':action=>floorControls?.zoom(action),
   'reception-floor-resize':resizeReceptionRoom,
   'reception-floor-move':editReceptionPosition,

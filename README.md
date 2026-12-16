@@ -115,6 +115,8 @@ Open **Relationship** or **Reply** in the **Guest list** or **Unassigned guests*
 
 Named assignments require Seating Edit and Guest list View. Members with Seating View can review the plan. Without Guest list View, they see aggregate occupancy.
 
+In **Seating chart → Reception → Floor plan**, choose **Print floor plan** to print or save a PDF of the entire room at any zoom level. The numbered key includes full table names and assigned counts, including tables without seats. Guest names are omitted. Anyone with Seating View can print.
+
 After the [shared reception floor plan migration](supabase/migrations/20261203131541_shared_reception_floor_plan.sql), switch between **Grid** and **Floor plan** in Reception. Drag a table card and release it to save its position. **Move table** shows the saved **From the left** and **From the top** values and lets you enter a position directly. Use the zoom controls, drag the floor background, or use the arrow keys with the room focused. **Fit room** shows the whole layout. Supabase recorded this migration on the hosted project on December 3, 2026.
 
 The [room sizing and zero-seat tables migration](supabase/migrations/20261207231129_reception_room_expansion.sql) adds **Room size** controls to the floor plan. **More width** and **More depth** add space to the right or bottom. **Less width** and **Less depth** trim empty space from those edges. Each step is up to two table slots, and trimming stops at the outermost table or the minimum room size. The saved size is shared. Moving or removing a table keeps the current room size, and restoring a table makes room for its original position if needed. Supabase recorded the migration on `beyas-big-day` as version `20261207231129` on December 7, 2026.
