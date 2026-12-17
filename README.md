@@ -160,17 +160,14 @@ Review the household and guest counts before confirming. Validation identifies e
 
 ### Run locally
 
-Node 22+ is sufficient. There are **no production or development package dependencies**, no install step, and no compile step.
+Use Node 22+ from the repository root. No packages to install.
 
-```sh
-node scripts/check.mjs
-node --test tests/*.test.mjs
+```powershell
+node scripts/setup.mjs
 node scripts/serve.mjs
 ```
 
-Open `http://127.0.0.1:4173/`. With unconfigured `docs/config.js`, the page shows setup instructions and makes no backend requests. Serve over HTTP locally; ES modules do not work reliably from `file://` URLs.
-
-For a **mock-data UI preview**, use `node scripts/preview-fixture.mjs` and open `http://127.0.0.1:4174/`. Use `preview@example.invalid` for the owner or `partner@example.invalid` for a member with Vendor View, with any example password. Both sessions read the same in-memory fixture until the server restarts. The mock server does not authenticate with Supabase, and Pages cannot publish the fixtures.
+Open either printed loopback URL and sign in with `preview@example.invalid` or `partner@example.invalid` and a dummy password. Both are isolated local demos. See [contributing](CONTRIBUTING.md), [environment selection](docs/environments.md), [testing](docs/testing.md) and [release and rollback](docs/deployment.md). The Pages instructions below describe the current live system until an approved cutover.
 
 ## Set up Supabase (administrative, review before applying)
 
@@ -180,7 +177,7 @@ For a **mock-data UI preview**, use `node scripts/preview-fixture.mjs` and open 
 4. For manual provisioning on a fresh project, substitute the two Auth UUIDs in [provision.example.sql](supabase/provision.example.sql), review the names, currency and time zone, and run it once. It creates a wedding, two memberships and blank starter categories. Record the returned wedding UUID for access checks. Beta participants create their wedding by accepting an operator invitation.
 
    The configured `beyas-big-day` project already has the shared wedding, Ben and Maya’s memberships, and nine starter categories, provisioned on November 13, 2026. Do not run provisioning again there. Each partner must confirm their own email before signing in.
-5. Set `supabaseUrl` and `publishableKey` in [docs/config.js](docs/config.js). Only the project URL and `sb_publishable_…` key belong in the public repository. Never use a secret or service-role key. This frontend supports hosted `https://<ref>.supabase.co` projects; custom domains/self-hosted Auth require corresponding URL/CSP changes and verification.
+5. Keep [docs/config.js](docs/config.js) reserved for legacy production. Use [environment configuration](docs/environments.md) for staging. Only the project URL and `sb_publishable_…` key belong in the public repository. Never use a secret or service-role key. This frontend supports hosted `https://<ref>.supabase.co` projects; custom domains/self-hosted Auth require corresponding URL/CSP changes and verification.
 6. Verify that `public` is exposed through the Data API. The migration explicitly grants only required table operations to `authenticated`, revokes anonymous and destructive access, and enables RLS on all nine tables. Its helper is in the non-exposed `private` schema; **do not expose that schema**. Ensure Realtime is enabled and that all nine tables are in the `supabase_realtime` publication (the migration adds them when that publication exists).
 7. Run the project’s security advisors in Supabase before entering real data. Follow [the two-account verification guide](VERIFICATION.md).
 
@@ -258,7 +255,7 @@ psql -X -d YOUR_DISPOSABLE_DATABASE -f tests/all.sql
 
 The [snapshot regression](tests/snapshot-access.sql) compares the full planner response before and after the [snapshot optimization](supabase/migrations/20261124041840_materialize_budget_snapshot.sql). It verifies that each underlying snapshot and the menu estimate are computed once per refresh. Supabase recorded the approved rollout to `beyas-big-day` as version `20261124041840`. The full hosted snapshot checksum matched before and after rollout. Both partner roles could read the planner, the outsider role received no wedding data, and the signed-out role lacked snapshot execution privileges.
 
-Run `node scripts/check-public-access.mjs` to verify that the configured hosted project's nine tables and budget-snapshot RPC deny signed-out Data API requests. This uses only the publishable key, writes no records, and does not replace the member/outsider checks in `VERIFICATION.md`.
+Run `node scripts/check-public-access.mjs staging` to verify that the configured hosted project's nine tables and budget-snapshot RPC deny signed-out Data API requests. This uses only the publishable key, writes no records, and does not replace the member/outsider checks in `VERIFICATION.md`.
 
 After the planner migration is applied, add `--planner` to check all twelve tables and the snapshot RPC (13 signed-out access checks).
 

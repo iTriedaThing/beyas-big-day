@@ -275,3 +275,31 @@ The migration preserves the original plum and forest pair for existing weddings.
 The wedding row holds two validated hex values. The owner snapshot already includes the row. A membership-checked private function adds only those colors to the scoped wedding object, leaving feature permissions intact. The browser resets theme overrides when leaving a wedding. Theme generation and the draft editor live in [colors.js](docs/colors.js), so future personalization can reuse the settings and preview boundaries. Typography, motifs, monograms, imagery and invitation styling remain future work.
 
 [Local acceptance results and screenshots](tests/evidence/wedding-colors/README.md) cover multiple accounts and browser contexts. Hosted Supabase recorded migration `20261215042444` on December 15 UTC. Read-only role checks confirmed owner and scoped member snapshots, outsider isolation and preservation of the original colors. New weddings default to Blue & Clay. These checks did not exercise browser sign-in or Realtime delivery.
+
+## December 16, 2026 - Environment and release foundation
+
+The local server now defaults to two fictional weddings with independent memory, role previews and worktree ports. Development needs Node and Git only. Disposable PostgreSQL covers migrations and permissions. PR validation, explicit smoke targets and origin-specific static packages prepare a staging-first release process. Invitation mail can switch its trusted URL and CORS together. See [contributing](CONTRIBUTING.md), [costs and environment decisions](docs/environments.md), [acceptance](docs/testing.md) and [cutover and rollback](docs/deployment.md).
+
+Local browser sign-in, mock roles, Node tests, disposable SQL and legacy anonymous access were checked. Mock demos do not prove hosted isolation. Registration remains invite-only. The production hosting roadmap item remains open. Proposed Cloudflare Pages Direct Upload and an independent Supabase stage require approval and capacity review. Outstanding work includes captured SMTP, hosted two-wedding and multi-device rehearsals, domain and HTTPS activation, Auth and Resend verification, release approval and retirement of automatic main publication. Existing production data stays in place.
+
+## December 17, 2026 - Git-based staging
+
+Staging now has a dedicated branch based on main with the environment foundation. The [Pages build](docs/deployment.md) supports a standalone placeholder before the independent Supabase project exists. The integrated build requires explicit staging settings. Only staging is intended for automatic Cloudflare deployments. Production remains on GitHub Pages pending a separate release decision. Cloudflare connection, DNS, mail capture and hosted verification remain outstanding.
+
+## December 17, 2026 - Handoff after Cloudflare activation
+
+**Resume with a read-only Supabase capacity check.** The Free organization had two active projects and no spare slot. The production planner and the unrelated project are both in use. Leave both running. No staging database was created, no paid plan was authorized and no production data was copied. Keep staging in placeholder mode until independent capacity is available and approved.
+
+### Completed and verified
+
+- The Codex Development environment and actions are set up. From a checkout containing the foundation, run `node scripts/setup.mjs` and `node scripts/serve.mjs`. Each worktree selects two ports, starts two fictional weddings and reloads on frontend saves. Run `node scripts/smoke-test.mjs development` in a second terminal. See [local sign-in and reset instructions](CONTRIBUTING.md). These demos remain usable while hosted work is paused.
+- The foundation reached `staging` at `7aa9c32`. All 182 Node tests passed. [Staging CI](https://github.com/iTriedaThing/beyas-big-day/actions/runs/50058164624) and [PR CI](https://github.com/iTriedaThing/beyas-big-day/actions/runs/50058136012) passed, including the disposable PostgreSQL suite. [Draft PR #61](https://github.com/iTriedaThing/beyas-big-day/pull/61) remains open from `feat/environment-foundation`. Until merged, use that branch for this handoff. Merging to main publishes the live GitHub Pages site.
+- Cloudflare Pages now serves [staging.ourbigdayplanner.com](https://staging.ourbigdayplanner.com/) over HTTPS. HTTP 200 and the setup notice were verified. The project was renamed to `ourbigdayplanner-staging` and retains `beyas-big-day.pages.dev`. Sign-in is intentionally unavailable. The Git build uses `staging`, `npm run build:staging`, `dist` and `STAGING_MODE=placeholder`. Treat pushes to staging as deployments requiring approval. Confirm preview builds are disabled before further work.
+
+### Next steps once capacity is available
+
+1. Confirm the organization, cost and approval for a fresh `ourbigdayplanner-staging` project in US East (`us-east-1`). Keep signup closed. Follow [Enable the staging planner](docs/deployment.md#enable-the-staging-planner) for target verification, migration dry run and separate migration approval. Never run the SQL test bootstrap on hosted projects.
+2. Verify RLS, private Storage and Realtime. Set Auth Site URL and allowed redirect to `https://staging.ourbigdayplanner.com/`. Configure invite-only signup, confirmation and capture-only SMTP. Keep Resend and the invitation sender off staging. Use copied invitation links and fictional accounts.
+3. Validate the staging site, project reference and publishable key per [environment settings](docs/environments.md). With deployment approval, configure those public values in Cloudflare, switch `STAGING_MODE` to `app` and rebuild. Run `node scripts/smoke-test.mjs staging` only after the planner replaces the placeholder.
+4. Follow [hosted acceptance](docs/testing.md#hosted-acceptance) for two independent weddings, registration, invitations, restricted access, cross-wedding isolation and shared persistence across fresh sessions. Local demo seeding cannot populate Supabase.
+5. Keep the production apex, Auth and Resend cutover, rollback rehearsal and retirement of automatic main publication as a separate approved release after staging passes.
