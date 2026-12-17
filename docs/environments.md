@@ -2,14 +2,16 @@
 
 | Target | Client | Data and mail |
 |---|---|---|
-| development | 127.0.0.1 on PORT and PORT+1 | Separate in-memory fixtures. No Supabase or email |
+| development | 127.0.0.1 on an automatic pair | Separate in-memory fixtures. No Supabase or email |
 | staging (proposed) | Stable project.pages.dev root | Separate Supabase project, captured Auth mail, copy-only invitations |
 | legacy (live) | itriedathing.github.io/beyas-big-day/ | Existing production Supabase and Resend |
 | production (planned) | ourbigdayplanner.com | Same production backend, new web origin |
 
 ## Local worktrees
 
-Run `node scripts/setup.mjs`, then `node scripts/serve.mjs`. Default ports 4173 and 4174 host Iris & Rowan and Noor & Robin. Set PORT in the checkout's ignored .env to e.g. 4273 for another pair. Shell variables win. Keep ports distinct to separate browser sessions and drafts. No cloud workspace, Docker or credentials needed. Assets are uncached. Refresh manually.
+Run `node scripts/setup.mjs`, then `node scripts/serve.mjs`. Open the printed URLs for Iris & Rowan and Noor & Robin. Each checkout prefers a stable pair based on its path. If either port is busy the server tries the next pair. The smoke action reads the last started pair from .local/dev-port and verifies the checkout. Run one server per checkout. To pin ports, set PORT in .env or the shell (shell wins). A busy pinned pair fails instead of moving.
+
+Saving frontend assets in docs reloads both open demos automatically. Saved mock changes survive reload. Unsaved form edits may be lost. Restart after server or fixture edits. No cloud workspace, Docker or credentials needed.
 
 Sign in with preview@example.invalid or partner@example.invalid and any fake password. Each server shares changes across tabs on its own port until restart. The mock recognizes the partner address and otherwise simulates the owner. It is unsuitable for access control tests. Use only on loopback.
 

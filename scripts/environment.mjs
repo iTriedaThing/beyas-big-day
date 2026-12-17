@@ -1,9 +1,10 @@
+import {preferredPort} from './dev-server.mjs';
 import {existsSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {config as production} from '../docs/config.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
-export const port = Number(process.env.PORT ?? 4173);
+export const port = Number(process.env.PORT ?? preferredPort);
 assert(Number.isInteger(port) && port >= 1024 && port <= 65534, 'PORT must be 1024–65534');
 export const apex = 'https://ourbigdayplanner.com/';
 export const legacy = 'https://itriedathing.github.io/beyas-big-day/';

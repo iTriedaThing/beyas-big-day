@@ -1,3 +1,5 @@
+import {checkout,listenPair,liveReload} from './dev-server.mjs';
+import {mkdirSync,writeFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {createPreviewServer} from './preview-server.mjs';
@@ -28,6 +30,8 @@ const assets=createPreviewServer(async (file,pathname) => {
   if (pathname==='/fixture.js') return readFile(new URL('../tests/fixture.js',import.meta.url));
   if (pathname==='/app.js') {
     return `import {installMockSocket} from './fixture.js';
+const changes=new EventSource('/__changes');
+changes.onmessage=()=>location.reload();
 const previewFetch=globalThis.fetch.bind(globalThis);
 const fixtureOrigin='https://fixture.supabase.co/';
 globalThis.fetch=(url,options)=>previewFetch(String(url).startsWith(fixtureOrigin)
@@ -38,10 +42,12 @@ installMockSocket();
   return readFile(file);
 });
 
-for (const second of [false,true]) {
+const reload=liveReload(new URL('../docs/',import.meta.url));
+const servers=[false,true].map(second=>{
   let current, mock;
-  const listenPort=port+Number(second);
-  createServer(async (request,response) => {
+  return createServer(async (request,response) => {
+    if(request.url==='/__changes') return reload.subscribe(response);
+    if(request.url==='/__checkout') return response.end(checkout);
     const prefix='/fixture-api/';
     if (!request.url.startsWith(prefix)) return assets.emit('request',request,response);
     try {
@@ -61,7 +67,12 @@ for (const second of [false,true]) {
     } catch {
       response.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({message:'Invalid fixture request'}));
     }
-  }).listen(listenPort,'127.0.0.1',()=>{
-    console.log('Development demo only', 'http://127.0.0.1:'+listenPort+'/');
   });
+});
+
+const base=await listenPair(servers,port,process.env.PORT===undefined);
+mkdirSync('.local',{recursive:true});
+writeFileSync('.local/dev-port',String(base));
+for(const number of [base,base+1]){
+  console.log('Development demo only', 'http://127.0.0.1:'+number+'/');
 }

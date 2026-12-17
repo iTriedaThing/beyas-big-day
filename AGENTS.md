@@ -10,6 +10,6 @@ Verify shared persistence in a fresh browser session for the same member and in 
 
 ## Environment safety
 
-Start with CONTRIBUTING.md and docs/environments.md. Use Node 22+ from the worktree root. Run node scripts/setup.mjs and node scripts/serve.mjs with a unique PORT pair. Use fictional accounts only. Run node --test tests/*.test.mjs and follow docs/testing.md. Never point local previews or SQL bootstrap at hosted data. Demo commands accept development only.
+Start with CONTRIBUTING.md and docs/environments.md. Use Node 22+ from the worktree root. Run node scripts/setup.mjs and node scripts/serve.mjs with automatic worktree ports. Use fictional accounts only. Run node --test tests/*.test.mjs and follow docs/testing.md. Never point local previews or SQL bootstrap at hosted data. Demo commands accept development only.
 
 Treat legacy Pages and the apex as production. Merging main currently publishes docs. Follow docs/deployment.md and get explicit approval for merge, release, infrastructure, shared migrations, real email, DNS and paid actions. Keep secrets and exports out of Git and docs. Stage only on a confirmed independent project with captured Auth email and no invitation sender.

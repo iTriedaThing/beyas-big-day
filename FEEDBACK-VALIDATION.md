@@ -12,7 +12,7 @@ Retrying with `localhost` enabled browser testing. See the browser report for pa
 
 ## Validate in the mock preview first
 
-Run `node scripts/preview-fixture.mjs`, open `http://127.0.0.1:4174/`, and use example credentials. Restart the server to reset both sample weddings. No request is sent to the real Supabase project.
+Run `node scripts/preview-fixture.mjs`, open either printed URL, and use example credentials. Restart the server to reset both sample weddings. No request is sent to the real Supabase project.
 
 1. **Time zone:** Wedding settings has a dropdown, including the existing zone. Select another zone, save, and verify. Saved aliases and UTC remain selectable.
 2. **Edit payment/refund:** edit the $900 deposit to $1,000. Catering shows $1,000 paid and $2,600 owed; one ledger row remains. Change type/date/payer/notes/allocation and inspect History. Correct it back before other checks.

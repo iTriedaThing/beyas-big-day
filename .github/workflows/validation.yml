@@ -33,7 +33,9 @@ jobs:
           STAGING_SITE: https://demo.pages.dev/
           STAGING_REF: xxxxxxxxxxxxxxxxxxxx
           STAGING_PUBLISHABLE_KEY: sb_publishable_xxxxxxxxxxxxxxxxxxxxxxxxx
-      - run: |
+      - env:
+          PORT: 4173
+        run: |
           npm run seed-demo -- development
           node scripts/serve.mjs &
           server=$!

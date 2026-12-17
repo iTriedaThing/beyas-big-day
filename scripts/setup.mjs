@@ -6,5 +6,5 @@ assert(Number(process.versions.node.split('.')[0])>=22,'Install Node 22+');
 assert(!pkg.dependencies && !pkg.devDependencies,'Update setup and CI for new dependencies');
 const name=process.argv[2] ?? 'development';
 const {site,config}=target(name);
-console.log(name,site,config?.supabaseUrl ?? 'mock only, second port '+(port+1),'— no packages to install');
+console.log(name,site,config?.supabaseUrl ?? 'mock only, preferred pair '+port+'/'+(port+1)+'. Use the URLs printed by dev.','— no packages to install');
 await import('./check.mjs');

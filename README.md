@@ -167,7 +167,7 @@ node scripts/setup.mjs
 node scripts/serve.mjs
 ```
 
-Open http://127.0.0.1:4173/ or http://127.0.0.1:4174/ and sign in with `preview@example.invalid` or `partner@example.invalid` and a dummy password. Both are isolated local demos. See [contributing](CONTRIBUTING.md), [environment selection](docs/environments.md), [testing](docs/testing.md) and [release and rollback](docs/deployment.md). The Pages instructions below describe the current live system until an approved cutover.
+Open either printed loopback URL and sign in with `preview@example.invalid` or `partner@example.invalid` and a dummy password. Both are isolated local demos. See [contributing](CONTRIBUTING.md), [environment selection](docs/environments.md), [testing](docs/testing.md) and [release and rollback](docs/deployment.md). The Pages instructions below describe the current live system until an approved cutover.
 
 ## Set up Supabase (administrative, review before applying)
 

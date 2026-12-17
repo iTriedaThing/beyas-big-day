@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import {target,port,browserConfig} from './environment.mjs';
+import {readFileSync,existsSync} from 'node:fs';
+import {checkout} from './dev-server.mjs';
+import {target,browserConfig} from './environment.mjs';
 
 const name=process.argv[2];
 const selected=target(name);
-console.log('Read-only smoke',name,selected.site);
+if(name!=='development') console.log('Read-only smoke',name,selected.site);
 async function get(url,options={}) {
   const response=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)});
   assert(response.ok,'HTTP '+response.status+' at '+url);
@@ -18,9 +20,14 @@ async function assets(site) {
   return get(site+'config.js');
 }
 if(name==='development'){
+  assert(existsSync('.local/dev-port'),'Start node scripts/serve.mjs in this worktree first');
+  const port=Number(readFileSync('.local/dev-port','utf8'));
+  assert(Number.isInteger(port) && port>=1024 && port<=65534,'Restart the development server');
+  console.log('Read-only smoke development',port,port+1);
   const ids=new Set();
   for(const number of [port,port+1]){
     const site=`http://127.0.0.1:${number}/`;
+    assert.equal(await get(site+'__checkout'),checkout,'Wrong worktree. Restart the development server.');
     assert.match(await assets(site),/sb_publishable_fixture/);
     for(const role of ['preview','partner']){
       const post=async(path,body,token='')=>JSON.parse(await get(site+'fixture-api/'+path,{
