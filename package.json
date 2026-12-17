@@ -11,6 +11,7 @@
     "seed-demo": "node scripts/seed-demo.mjs seed",
     "reset-demo": "node scripts/seed-demo.mjs reset",
     "smoke-test": "node scripts/smoke-test.mjs",
+    "build:staging": "node scripts/build-staging.mjs",
     "package-site": "node scripts/package-site.mjs"
   },
   "engines": {

@@ -3,7 +3,7 @@
 1. Run `node scripts/setup.mjs` (includes check) and `node --test tests/*.test.mjs`. Check covers script and browser syntax, relative assets/imports and production configuration. No bundler, type checker or separate lint tool is required.
 2. Start `node scripts/serve.mjs`. Run `node scripts/smoke-test.mjs development` in another terminal. Check both weddings, edit a fictional vendor, reopen as owner in a fresh tab and verify the change as partner in another tab. Verify partner cannot edit, the other port is unchanged, then reset and refresh. Mock separation alone proves nothing about RLS.
 3. Run `psql -X -h 127.0.0.1 -p YOUR_LOCAL_PORT -U postgres -d FRESH_DISPOSABLE_DB -v ON_ERROR_STOP=1 -f tests/all.sql` against an empty, isolated local PostgreSQL 16 instance. Use a fresh local cluster or CI. Bootstrap creates cluster roles, publication and Auth/Storage stubs. Never use hosted connections. Suites exercise permissions, enrollment and migration upgrades at different schema versions, some inside rolled-back transactions. Include new migrations in the suite. Also rehearse the complete ordered chain on an approved blank stage.
-4. GitHub Actions runs validation on main PRs and manual dispatch with disposable PostgreSQL, synthetic config, both packages and local smoke. No publishing or hosted keys. Require the validate job in main branch rules after its first successful run.
+4. GitHub Actions runs validation on PRs to main or staging, pushes to staging and manual dispatch with disposable PostgreSQL, synthetic config, both packages and local smoke. No publishing or hosted keys. Require the validate job in main branch rules after its first successful run.
 
 ## Hosted acceptance
 

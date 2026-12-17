@@ -1,7 +1,9 @@
 name: Planner validation
 on:
   pull_request:
-    branches: [main]
+    branches: [main, staging]
+  push:
+    branches: [staging]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +29,10 @@ jobs:
           node-version: 24
       - run: npm run setup
       - run: npm test
+      - run: npm run build:staging
+        env:
+          CF_PAGES_BRANCH: staging
+          STAGING_MODE: placeholder
       - run: npm run package-site -- production
       - run: npm run package-site -- staging
         env:

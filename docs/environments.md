@@ -3,7 +3,7 @@
 | Target | Client | Data and mail |
 |---|---|---|
 | development | 127.0.0.1 on an automatic pair | Separate in-memory fixtures. No Supabase or email |
-| staging (proposed) | Stable project.pages.dev root | Separate Supabase project, captured Auth mail, copy-only invitations |
+| staging (planned) | staging.ourbigdayplanner.com | Separate Supabase project, captured Auth mail, copy-only invitations |
 | legacy (live) | itriedathing.github.io/beyas-big-day/ | Existing production Supabase and Resend |
 | production (planned) | ourbigdayplanner.com | Same production backend, new web origin |
 
@@ -23,7 +23,7 @@ Use disposable PostgreSQL for migrations and permission checks. Local Supabase a
 
 Copy .env.example to .env once. Set STAGING_SITE to the exact HTTPS project root with trailing slash, STAGING_REF to its 20-letter project ID and STAGING_PUBLISHABLE_KEY from that project's API Keys. Use `node scripts/setup.mjs staging` to validate. Confirm the project ID independently in the dashboard. Syntax checks block the known live project and key but cannot establish ownership of a different project. No backend credentials belong in this file. Never commit environment files, database URLs, tokens, exports or provider keys.
 
-The checked-in config is for the legacy production path only. Packaging replaces it with an origin-checked public module and narrows network policy to one project. The development server always mocks. A staging URL is public even with noindex. Keep RLS, private buckets, invite gating and synthetic data mandatory. A stable pages.dev URL avoids callback churn. A branded staging subdomain can wait.
+The checked-in config is for the legacy production path only. Packaging replaces it with an origin-checked public module and narrows network policy to one project. The development server always mocks. A staging URL is public even with noindex. Keep RLS, private buckets, invite gating and synthetic data mandatory. Use https://staging.ourbigdayplanner.com/ for integrated staging. The initial Cloudflare placeholder also works on pages.dev without database settings. See [Git deployment](deployment.md).
 
 ## Operating costs and ownership
 
