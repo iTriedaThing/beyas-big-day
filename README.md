@@ -56,6 +56,8 @@ The feature permissions release lets owners invite members with View, Edit, Dele
 
 In **Weddings & invitations → Manage feature access**, changing a dropdown saves that feature’s permission immediately. Wedding owners can select a collaborator and choose **Remove from wedding**. The collaborator loses all access to that wedding. Select the removed member and choose **Restore wedding access** to restore their previous grants. Planning records retain the member’s attribution. The member controls require the [wedding member access migration](supabase/migrations/20261218000000_wedding_member_access.sql).
 
+The wedding member access migration from [PR #66](https://github.com/iTriedaThing/beyas-big-day/pull/66) was applied to production Supabase on December 18, 2026 (UTC). Production checks confirmed the active-membership default, the constraint that keeps owners active, the membership RPC grants, and restricted access to the previous snapshot function. The production history entry was reconciled from `20261218232230` to repository version `20261218000000` without replaying the migration. All 25 production migration versions and names matched the repository after reconciliation.
+
 ### Vendor and package comparisons
 
 Use **Add note** on a vendor card to append tour observations, questions, or follow-ups. Use **Edit details** to revise an earlier note.
