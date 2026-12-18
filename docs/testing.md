@@ -5,6 +5,16 @@
 3. Run `psql -X -h 127.0.0.1 -p YOUR_LOCAL_PORT -U postgres -d FRESH_DISPOSABLE_DB -v ON_ERROR_STOP=1 -f tests/all.sql` against an empty, isolated local PostgreSQL 16 instance. Use a fresh local cluster or CI. Bootstrap creates cluster roles, publication and Auth/Storage stubs. Never use hosted connections. Suites exercise permissions, enrollment and migration upgrades at different schema versions, some inside rolled-back transactions. Include new migrations in the suite. Also rehearse the complete ordered chain on an approved blank stage.
 4. GitHub Actions runs validation on PRs to main or staging, pushes to staging and manual dispatch with disposable PostgreSQL, synthetic config, both packages and local smoke. No publishing or hosted keys. Require the validate job in main branch rules after its first successful run.
 
+## Mobile keyboard acceptance
+
+Use a physical phone on a fictional-data preview. Record the device, OS, browser and whether the planner is open in a tab or installed. Check both modes separately where available. Start with Guest list search, then try Seating and Menu search and text, number and multiline fields in editor dialogs.
+
+- Open at the normal fit-to-screen scale. Tap a search field and confirm it and the caret stay visible above the keyboard without a scale change. Type, move the caret, then dismiss the keyboard and tap the same field again.
+- Switch between fields with the keyboard open. In a long editor, scroll to a field near the bottom and confirm the field and caret are visible, including while typing multiple lines. Close the dialog and verify page scroll and opener focus return.
+- Pinch zoom before focusing and while editing. Check that the app preserves your scale and lets you scroll away from a focused field. Repeat with larger system or browser text settings. Check desktop layout and reception dragging as regressions.
+
+Emulation can check layout, selection and simulated viewport changes. It does not verify the system keyboard or installed-app behavior.
+
 ## Hosted acceptance
 
 Run `node scripts/smoke-test.mjs staging` after upload. The explicit alternatives are legacy (current Pages) and production (apex after cutover). These check assets, configuration and anonymous database permission denials without account writes. For broader coverage run `node scripts/check-public-access.mjs staging --menu`. A 401 alone is insufficient. Expect Postgres 42501. Stop on unexpected results.

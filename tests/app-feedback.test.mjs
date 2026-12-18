@@ -492,6 +492,16 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('main').innerHTML,/Updated first look/);
   await click('itinerary-delete',itineraryId);await submit({confirm:'DELETE'});assert.ok(!el('main').innerHTML.includes('Updated first look'));assert.match(el('main').innerHTML,/Maya gets ready/);
   await click('tab-menu');assert.match(el('main').innerHTML,/A menu to remember/);assert.match(el('main').innerHTML,/Garden vegetable tart/);
+  const menuSearch = el('f-menu-search');
+  menuSearch.value = 'vegetable';
+  listeners.get('input')({target:menuSearch});
+  assert.equal(el('f-menu-search'),menuSearch,'typing keeps the active search control in place');
+  assert.match(el('menu-dish-results').innerHTML,/Garden vegetable tart/);
+  menuSearch.value = 'no such dish';
+  listeners.get('input')({target:menuSearch});
+  assert.doesNotMatch(el('menu-dish-results').innerHTML,/Garden vegetable tart/);
+  menuSearch.value = '';
+  listeners.get('input')({target:menuSearch});
   await t.test('a partner edit restores menu search focus and backward selection without scrolling',async()=>{
     const field=el('f-menu-search');
     document.activeElement=Object.assign(field,{closest:()=>null,selectionStart:1,selectionEnd:3,selectionDirection:'backward'});
