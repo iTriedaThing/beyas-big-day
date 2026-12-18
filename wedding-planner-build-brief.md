@@ -303,3 +303,19 @@ Staging now has a dedicated branch based on main with the environment foundation
 3. Validate the staging site, project reference and publishable key per [environment settings](docs/environments.md). With deployment approval, configure those public values in Cloudflare, switch `STAGING_MODE` to `app` and rebuild. Run `node scripts/smoke-test.mjs staging` only after the planner replaces the placeholder.
 4. Follow [hosted acceptance](docs/testing.md#hosted-acceptance) for two independent weddings, registration, invitations, restricted access, cross-wedding isolation and shared persistence across fresh sessions. Local demo seeding cannot populate Supabase.
 5. Keep the production apex, Auth and Resend cutover, rollback rehearsal and retirement of automatic main publication as a separate approved release after staging passes.
+
+## December 18, 2026 - Local development while staging is paused
+
+**Start new Codex worktrees from local `main`.** The environment foundation merged in [PR #61](https://github.com/iTriedaThing/beyas-big-day/pull/61) (`818aee1`), superseding the earlier feature-branch instructions. Local `main` matched `origin/main` at reviewed commit `62a6c31`. After each authorized merge, [AGENTS.md](AGENTS.md) now instructs Codex to fast-forward local `main`, verify the merge and report any blocker while preserving local work ([PR #64](https://github.com/iTriedaThing/beyas-big-day/pull/64)).
+
+### Preview a change locally
+
+1. In the worktree you want to preview, double-click **Start Local Planner.cmd** on Windows or choose **Start Development** in Codex. Both open Iris & Rowan in the default browser. **Switch demo wedding** opens Noor & Robin on the second automatically assigned port. Both weddings start with fictional data and reload when you save frontend changes.
+2. Choose **Open as owner** or expand **Restricted member permissions**. Each of the ten features supports No access, View, Edit, Delete or Manage. The default grants only Vendors View. Try Budget Edit alongside Vendors View to compare editable and read-only sections. **Clear all** tests a member with no grants. Sign out to switch roles. The tab remembers your choices.
+3. Run `node scripts/smoke-test.mjs development` in a second terminal to check both demos. Saved demo edits survive reloads. Press Ctrl+C to stop both sites. Restarting restores the fixtures. See [local worktrees](docs/environments.md#local-worktrees) for reset and browser options.
+
+**If a Windows action reports that `node` is unrecognized**, check the selected Codex Development environment. Its local setup and five actions now look for Node on PATH and fall back to the bundled Codex runtime. These settings live outside Git. A worktree with an older copy may still use bare `node` commands. Setup, all 185 tests and both demo smoke checks passed in a worktree without Node on PATH.
+
+[PR #63](https://github.com/iTriedaThing/beyas-big-day/pull/63) (`482937c`) added the launcher and local-only shortcuts. Browser checks covered mixed permissions, reload, switching to owner and opening the second wedding. The mock simulates common edits and delegation. Verify database permissions with the SQL suite and hosted isolation during staging acceptance.
+
+**Staging remains paused.** The owner confirmed Cloudflare preview deployments are set to **None**. Keep the placeholder live and both existing Supabase projects running. Resume with a read-only capacity check, then follow [the staging steps above](#next-steps-once-capacity-is-available) once independent capacity is available and approved.
