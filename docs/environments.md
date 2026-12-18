@@ -9,11 +9,15 @@
 
 ## Local worktrees
 
-Run `node scripts/setup.mjs`, then `node scripts/serve.mjs`. Open the printed URLs for Iris & Rowan and Noor & Robin. Each checkout prefers a stable pair based on its path. If either port is busy the server tries the next pair. The smoke action reads the last started pair from .local/dev-port and verifies the checkout. Run one server per checkout. To pin ports, set PORT in .env or the shell (shell wins). A busy pinned pair fails instead of moving.
+Double-click **Start Local Planner.cmd** on Windows or run `node scripts/setup.mjs` followed by `node scripts/serve.mjs`. The launcher looks for Node on PATH and falls back to the Codex desktop runtime. Both the launcher and Codex **Start Development** open Iris & Rowan in the default browser. **Switch demo wedding** opens Noor & Robin. Both URLs also print in the terminal. Use `node scripts/serve.mjs --no-open` for terminal-only startup. CI skips browser launch. Press Ctrl+C to stop both sites.
+
+Each checkout prefers a stable pair based on its path. If either port is busy the server tries the next pair. The smoke action reads the last started pair from .local/dev-port and verifies the checkout. Run one server per checkout. To pin ports, set PORT in .env or the shell (shell wins). A busy pinned pair fails instead of moving.
 
 Saving frontend assets in docs reloads both open demos automatically. Saved mock changes survive reload. Unsaved form edits may be lost. Restart after server or fixture edits. No cloud workspace, Docker or credentials needed.
 
-Sign in with preview@example.invalid or partner@example.invalid and any fake password. Each server shares changes across tabs on its own port until restart. The mock recognizes the partner address and otherwise simulates the owner. It is unsuitable for access control tests. Use only on loopback.
+Choose **Open as owner** or expand **Restricted member permissions**. Set each feature to No access, View, Edit, Delete or Manage, then choose **Open as restricted member**. The default is Vendors View only. **Clear all** tests a member without grants. Sign out to change roles. Your selections persist in that tab. Use a separate browser profile for simultaneous owner and member testing.
+
+These shortcuts exist only on the local mock server. It simulates permissions and common edits, with a fictional recipient for Manage. Some workflows such as Archive lack fixture data. Verify actual authorization with the SQL tests. For regular form testing, use preview@example.invalid or partner@example.invalid and any fake password. Each server shares changes across tabs on its own port until restart. The mock recognizes the partner address and otherwise simulates the owner. It is unsuitable for access control tests. Use only on loopback.
 
 `node scripts/seed-demo.mjs seed development` initializes an idempotent local generation marker. First use also seeds automatically. `node scripts/seed-demo.mjs reset development` rotates that marker. Both servers rebuild from the fixture on their next API request. Refresh all tabs, discarding unsaved edits and clearing local drafts if needed. The fixture includes two palettes, members, vendors, categories, quotes, paid/partial/unpaid installments in USD cents, menu, guests, itinerary and tasks. These commands have no hosted mode. To populate hosted staging, rehearse registration and enter fictional examples manually.
 

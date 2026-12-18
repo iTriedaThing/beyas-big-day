@@ -29,6 +29,8 @@ if(name==='development'){
     const site=`http://127.0.0.1:${number}/`;
     assert.equal(await get(site+'__checkout'),checkout,'Wrong worktree. Restart the development server.');
     assert.match(await assets(site),/sb_publishable_fixture/);
+    assert.match(await get(site+'demo-login.js'),/Open as restricted member/);
+    assert.match(await get(site+'demo-login.css'),/#demo-login/);
     for(const role of ['preview','partner']){
       const post=async(path,body,token='')=>JSON.parse(await get(site+'fixture-api/'+path,{
         method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body)

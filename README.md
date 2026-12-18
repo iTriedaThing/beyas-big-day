@@ -167,7 +167,7 @@ node scripts/setup.mjs
 node scripts/serve.mjs
 ```
 
-Open either printed loopback URL and sign in with `preview@example.invalid` or `partner@example.invalid` and a dummy password. Both are isolated local demos. See [contributing](CONTRIBUTING.md), [environment selection](docs/environments.md), [testing](docs/testing.md) and [release and rollback](docs/deployment.md). The Pages instructions below describe the current live system until an approved cutover.
+On Windows you can double-click **Start Local Planner.cmd** to run both commands. The first wedding opens automatically. Choose **Open as owner** or customize **Restricted member permissions** and open as that member. Use **Switch demo wedding** for the second site. Close the launcher window to stop both. Both are isolated local demos. See [contributing](CONTRIBUTING.md), [environment selection](docs/environments.md), [testing](docs/testing.md) and [release and rollback](docs/deployment.md). The Pages instructions below describe the current live system until an approved cutover.
 
 ## Set up Supabase (administrative, review before applying)
 

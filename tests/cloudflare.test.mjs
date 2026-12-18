@@ -42,6 +42,8 @@ test('integrated Pages output uses only the staging project and disables invitat
   assert(config.includes('"invitationEmail":false'));
   assert(!config.includes(target('production').config.publishableKey));
   const html=await readFile(dir+'/index.html','utf8');
+  assert(!(await readdir(dir)).some(file=>file.startsWith('demo-')));
+  assert.doesNotMatch(html+await readFile(dir+'/app.js','utf8'),/demo-login|installShortcuts|fixture-api/);
   assert(html.includes('https://'+settings.STAGING_REF+'.supabase.co'));
   assert(!html.includes('*.supabase.co'));
   assert((await readdir(dir)).includes('app.js'));

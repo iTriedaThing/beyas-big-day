@@ -21,7 +21,7 @@ assert.ok(!(await readFile('docs/config.js','utf8')).includes('sb_secret_'));
 console.log('JavaScript syntax, static entry assets and Pages-relative paths passed. No production dependencies.');
 
 for(const name of await readdir('scripts')){
-  if(name.endsWith('.mjs')) execFileSync(process.execPath,['--check','scripts/'+name],{stdio:'inherit'});
+  if(/\.m?js$/.test(name)) execFileSync(process.execPath,['--check','scripts/'+name],{stdio:'inherit'});
 }
 const {target}=await import('./environment.mjs');
 const {config}=target('production');
