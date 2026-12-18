@@ -21,7 +21,7 @@ Our Big Day is a private wedding planner. Beya’s Big Day is the original coupl
 - **DJ songs** on the checklist opens shared notes for song titles, artists and requests. The first save creates a “DJ songs” task in the 6–9 month window. The shortcut finds the first unarchived task with that title, including completed tasks. Renaming or archiving it leaves its notes there and frees the shortcut for a new list. Editors can save up to 4,000 characters. Viewers can read the task notes.
 - **Schedule** combines tours, tastings, appointments, open dated tasks, and outstanding booked installments in one chronological agenda. Events have a local date, optional local time, location, vendor link, notes, and completion state. Editing a task/payment uses its original record.
 - **Mood board** stores a public Pinterest board URL and displays Pinterest’s official board widget in a sandboxed frame. Planner sync keeps the preview in place while the board link stays the same. **Refresh board** reloads the preview on demand. Pinterest shows up to 50 Pins. Secret boards, blocked third-party content, or cookie/login requirements may prevent a preview. A direct link is available. See [Pinterest widget documentation](https://developers.pinterest.com/docs/web-features/widgets/).
-- Version-filtered edits detect simultaneous changes. Payment UUIDs and unconfirmed save payloads survive reloads in the same tab. Realtime refetches, a 20-second foreground polling fallback, and focus/online refresh keep two open screens current.
+- Version-filtered edits detect simultaneous changes. Payment UUIDs and unconfirmed save payloads survive reloads in the same tab. Owners receive Realtime changes and check for missed updates every 120 seconds while visible. Collaborators and owners with unconfirmed or interrupted connections check every 20 seconds. Returning to the planner, reconnecting and pressing **Refresh** also request current data.
 
 ### Wedding Archive
 
@@ -97,7 +97,7 @@ Hosted Supabase recorded the [wedding colors migration](supabase/migrations/2026
 
 ### Where to make a change
 
-- The `plannerSections` object in `docs/app.js` connects each section's navigation label, view, and primary action. The same file coordinates editors, polling, and snapshot updates.
+- The `plannerSections` object in `docs/app.js` connects each section's navigation label, view, and primary action. The same file coordinates editors and snapshot updates. `docs/sync.js` schedules each wedding's reads and groups nearby triggers. `docs/api.js` monitors the Realtime channel.
 - `docs/budget.js`, `docs/planner.js`, `docs/menu.js`, `docs/seating.js`, and `docs/itinerary.js` hold feature rules. Their corresponding tests in `tests/` exercise those rules with synthetic data.
 - `docs/api.js` owns sessions, authenticated requests, live subscriptions, and pending saves. `supabase/migrations/` contains the corresponding database contracts in application order.
 - `scripts/` contains the local preview servers and checks. `tests/fixture.js` supplies the in-memory wedding shared by the mock preview and the app wiring test.
@@ -189,7 +189,15 @@ The additive [guest/checklist migration](supabase/migrations/20261113203508_gues
 
 This migration was approved and applied to `beyas-big-day` on November 13, 2026; its filename matches the recorded hosted migration version. Do not apply it again there. For a fresh project, apply it after the base schema with explicit target approval. Then merge the frontend PR. If frontend publication happens first, the new pages show a preparation state while the existing budget continues to work. Planning headcount supplies the default for **new** per-person quotes; it never changes an existing quote or agreement automatically.
 
-Email/password setup follows [Supabase Auth documentation](https://supabase.com/docs/guides/auth/passwords); access controls follow [Supabase RLS guidance](https://supabase.com/docs/guides/database/postgres/row-level-security). The dependency-free client uses the documented [Realtime JSON protocol](https://supabase.com/docs/guides/realtime/protocol), with polling if subscription delivery fails.
+Email/password setup follows [Supabase Auth documentation](https://supabase.com/docs/guides/auth/passwords). Access controls follow [Supabase RLS guidance](https://supabase.com/docs/guides/database/postgres/row-level-security). The dependency-free client uses the documented [Realtime JSON protocol](https://supabase.com/docs/guides/realtime/protocol).
+
+### Planner synchronization
+
+The owner channel must acknowledge the requested tables and report a successful Postgres Changes subscription within 15 seconds. Each 25-second heartbeat needs a matching reply within 10 seconds. Channel failure restores 20-second polling and schedules reconnection after 5 seconds. A failed snapshot also keeps the next check on the shorter interval. Heartbeats never extend the snapshot deadline.
+
+While visible, nearby change notifications, connected-owner saves and foreground events share a 150 ms window. Manual refresh bypasses the wait. A change that arrives after a read starts can require a follow-up read so a concurrent partner edit survives. Hidden pages pause polling and catch up when visible. The wedding picker has no active planner poll.
+
+An undelivered change, including loss of owner access, can leave the previous view on screen until the next successful check. Allow up to 120 seconds plus request time for an otherwise healthy visible owner session. Offline, hidden or suspended browsers can stay stale longer. Use **Refresh** and wait for a successful update before exporting time-sensitive data. See [two-account checks](VERIFICATION.md#planner-synchronization).
 
 ## Couple-feedback migration (applied November 14, 2026)
 

@@ -11,7 +11,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   const names=['document','window','sessionStorage','fetch','WebSocket','FormData','setInterval','clearInterval','setTimeout','clearTimeout'];
   const previous=new Map(names.map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
   t.after(()=>{for(const [name,descriptor]of previous){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}});
-  const elements=new Map(),listeners=new Map(),windowListeners=new Map(),intervals=[];
+  const elements=new Map(),listeners=new Map(),windowListeners=new Map(),timeouts=new Map();
   class Element {
     constructor(id){this.id=id;this.textContent='';this.open=false;this.isConnected=true;this.disabled=false;this.value='';this.dataset={};this.style={setProperty(){},removeProperty(){}};this.classList={toggle(){},add(){},remove(){}};this.listeners=new Map();}
     set innerHTML(html){
@@ -42,16 +42,25 @@ test('feedback flows render and save through the app; Forecast survives polling 
     window:{location:new URL('http://localhost/'),history:{replaceState(){}},confirm:()=>true,scrollY:420,scrollTo:options=>scrollRestores.push(options),addEventListener:(name,handler)=>windowListeners.set(name,handler)},
     sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     FormData:class extends Map{constructor(form){super(Object.entries(form.values||{}));}},
-    setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length;},clearInterval(){},setTimeout:()=>1,clearTimeout(){},
+    setInterval:()=>1,clearInterval(){},
+    setTimeout(fn,ms){
+      if(ms===150) queueMicrotask(()=>{if(timeouts.has(fn))fn();});
+      timeouts.set(fn,ms);return fn;
+    },clearTimeout(fn){timeouts.delete(fn);},
     fetch:async()=>{throw new Error('Unexpected real network request in app fixture');}
   });
   installMock(menuEstimate,{legacyColors:true});const mockFetch=globalThis.fetch;
+  const sockets=[], snapshots=[];
+  globalThis.WebSocket=class extends globalThis.WebSocket {
+    constructor(...args) { super(...args); sockets.push(this); }
+  };
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline, rejectSeat;
   const archiveRequests=[], grantRequests=[], membershipRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[], resizeRequests=[];
   let managesAsOwner=false, memberActive=true, moodboardGrant='view', rejectGrant=false;
   const management=()=>({owner:managesAsOwner,members:[{user_id:'third-member',display_name:'Third member',
     is_active:memberActive,grants:memberActive?{moodboard:moodboardGrant}:{}}]});
   globalThis.fetch=async(url,options)=>{
+    if (String(url).endsWith('_snapshot')) snapshots.push(JSON.parse(options.body).w);
     if (String(url).endsWith('/rpc/change_reception_layout')) layoutRequests.push(JSON.parse(options.body));
     if (String(url).endsWith('/rpc/resize_reception_room')) resizeRequests.push(JSON.parse(options.body));
     if (String(url).endsWith('/rpc/change_seating')) {
@@ -147,7 +156,37 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('main').innerHTML,/class="intro-note"[\s\S]*class="intro-countdown"/);
   assert.match(el('main').innerHTML,/class="forecast-link"/);
   listeners.get('change')({target:{id:'comparison',value:'forecast'}});
-  const poll=intervals.find(i=>i.ms===20000);poll.fn();await settle();
+  const polls=()=>[...timeouts].filter(([,ms])=>ms===20000 || ms===120000);
+  function poll() {
+    const scheduled=polls();
+    assert.equal(scheduled.length,1,'one active wedding poll');
+    scheduled[0][0]();
+  }
+  await t.test('owner reconnect catches up and returning to a visible tab groups simultaneous refreshes',async()=>{
+    assert.deepEqual(polls().map(([,ms])=>ms),[120000]);
+    const before=snapshots.length;
+    sockets.at(-1).close();
+    assert.deepEqual(polls().map(([,ms])=>ms),[20000]);
+    const [reconnect]=[...timeouts].find(([,ms])=>ms===5000);
+    timeouts.delete(reconnect);
+    reconnect();
+    await settle();
+    assert.equal(snapshots.length,before+1);
+    assert.deepEqual(polls().map(([,ms])=>ms),[120000]);
+    document.hidden=true;
+    listeners.get('visibilitychange')();
+    assert.equal(polls().length,0);
+    sockets.at(-1).onmessage({data:JSON.stringify({event:'postgres_changes'})});
+    await settle();
+    assert.equal(snapshots.length,before+1);
+    document.hidden=false;
+    listeners.get('visibilitychange')();
+    windowListeners.get('focus')();
+    windowListeners.get('online')();
+    await settle();
+    assert.equal(snapshots.length,before+2);
+  });
+  poll();await settle();
   assert.match(el('main').innerHTML,/<option value="forecast" selected>/);
   await click('tab-seating');assert.match(el('main').innerHTML,/<h2>Seating chart<\/h2>/);
   assert.match(el('main').innerHTML,/data-action="tab-seating"[^>]*aria-pressed="true"/);
@@ -242,7 +281,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   checkFilter('rsvp','no');
   assert.match(el('guest-results').innerHTML,/Jules Chen/);
   assert.doesNotMatch(el('guest-results').innerHTML,/Morgan Chen/);
-  poll.fn();await settle();
+  poll();await settle();
   assert.match(el('main').innerHTML,/value="no" checked/);
   await clearFilters('guests');
   assert.equal(el('guests-clear-guest-filters').hidden,true);
@@ -380,14 +419,14 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await mockFetch(`${fixtureAPI}/weddings?id=eq.${wedding.id}&version=eq.${wedding.version}`,{
     method:'PATCH',body:JSON.stringify({pinterest_board_url:partnerBoard})
   });
-  poll.fn();await settle();
+  poll();await settle();
   await submit({url:'https://www.pinterest.com/example/wedding/'},/Someone changed this record/);
   assert.ok(el('main').innerHTML.includes(partnerBoard));
   el('editor').close();await click('moodboard-edit');await submit({url:'https://www.pinterest.com/example/wedding/'});
   assert.match(el('main').innerHTML,/<iframe class="moodboard-frame"/);
   const ownerPreview=el('main').querySelector('#moodboard-preview');
   const ownerPreviewWrites=ownerPreview.htmlWrites;
-  poll.fn();await settle();
+  poll();await settle();
   windowListeners.get('focus')();await settle();
   assert.equal(el('main').querySelector('#moodboard-preview'),ownerPreview);
   assert.equal(ownerPreview.htmlWrites,ownerPreviewWrites,'owner sync leaves the preview DOM untouched');
@@ -439,7 +478,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   historyDelay=new Promise(resolve=>{releaseHistory=resolve;});
   snapshotDelay=new Promise(resolve=>{releaseSnapshot=resolve;});
   const historyClick=click('payment-history','p1');
-  poll.fn();
+  poll();
   await settle();
   await click('logout');
   assert.equal(el('fields').innerHTML,'');
@@ -521,7 +560,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   secondWedding={id:'20000000-0000-0000-0000-000000000002',name:'Second wedding'};
   let finishOldRefresh;
   snapshotDelay=new Promise(resolve=>{finishOldRefresh=resolve;});
-  poll.fn();await settle();
+  poll();await settle();
   await click('wedding-access');
   snapshotDelay=null;
   await click('open-wedding',secondWedding.id);
@@ -544,7 +583,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"[\s\S]*Shared guest/);
   assert.doesNotMatch(el('main').innerHTML,/data-action="(?:tab-budget|tab-seating|guest-rsvp)"/);
   sharedSnapshot.permissions.guests='edit';
-  poll.fn();await settle();
+  poll();await settle();
   assert.match(el('main').innerHTML,/data-action="guest-rsvp"/);
   assert.doesNotMatch(el('main').innerHTML,/data-action="(?:guest-delete|settings)"/);
   await click('guest-rsvp','shared-guest','yes');
@@ -554,7 +593,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   sharedSnapshot.permissions.itinerary='view';
   sharedSnapshot.events=[{id:'shared-event',title:'Shared tour',kind:'Tour',event_date:'2099-01-01',version:1}];
   sharedSnapshot.itinerary_items=[{id:'shared-activity',title:'Ceremony',track:'Together',start_time:'13:00',day_offset:0}];
-  poll.fn();await settle();
+  poll();await settle();
   await click('tab-schedule');
   assert.match(el('main').innerHTML,/Shared tour/);
   assert.doesNotMatch(el('main').innerHTML,/data-action="(?:event-delete|tab-planning|payment-installment)"/);
@@ -571,9 +610,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('main').innerHTML,/class="moodboard-frame"/);
   assert.doesNotMatch(el('main').innerHTML,/moodboard-edit|moodboard-remove/);
   const sharedPreview=el('main').querySelector('#moodboard-preview');
+  assert.deepEqual(polls().map(([,ms])=>ms),[20000],'scoped access stays on the shorter interval');
   const sharedPreviewWrites=sharedPreview.htmlWrites;
   sharedSnapshot={...sharedSnapshot,permissions:{guests:'view',moodboard:'delete'}};
-  poll.fn();await settle();
+  poll();await settle();
   assert.match(el('main').innerHTML,/moodboard-edit[\s\S]*moodboard-remove/);
   assert.equal(el('main').querySelector('#moodboard-preview'),sharedPreview);
   assert.equal(sharedPreview.htmlWrites,sharedPreviewWrites,'grant updates leave an authorized preview untouched');
@@ -581,7 +621,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.equal(el('editor').open,true);
   assert.match(el('fields').innerHTML,/pinterest\.com\/test\/board/);
   sharedSnapshot={...sharedSnapshot,wedding:{id:secondWedding.id,name:secondWedding.name},permissions:{guests:'view',moodboard:'none'}};
-  poll.fn();await settle();
+  poll();await settle();
   assert.equal(el('editor').open,false);
   assert.equal(el('fields').innerHTML,'');
   assert.equal(el('main').querySelector('#moodboard-preview'),null);
@@ -594,7 +634,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
       target_cents:1200,agreed_cents:null,forecast_cents:null,version:1}],
     payments:[],installments:[],amendments:[]
   };
-  poll.fn();await settle();
+  poll();await settle();
   await click('tab-budget');
   assert.match(el('main').innerHTML,/Shared expense/);
   assert.doesNotMatch(el('main').innerHTML,/planning-glance|Open guest list|Open checklist|data-action="(?:expense-new|expense-edit|expense-delete|quote-new|payment-new|settings)"/);
@@ -610,11 +650,11 @@ test('feedback flows render and save through the app; Forecast survives polling 
   budgetExports.forEach(url=>URL.revokeObjectURL(url));
   sharedSnapshot.permissions.planning='view';
   sharedSnapshot.tasks=[{id:'shared-task',title:'Visible next task',planning_window:'12_plus',due_date:'2099-01-02',completed:false}];
-  poll.fn();await settle();
+  poll();await settle();
   assert.match(el('main').innerHTML,/Open checklist/);
   assert.doesNotMatch(el('main').innerHTML,/Open guest list/);
   sharedSnapshot.permissions.budget='edit';
-  poll.fn();await settle();
+  poll();await settle();
   assert.match(el('main').innerHTML,/<button type="button" class="" data-action="expense-new"[^>]*>\+ Add expense<\/button>/);
   await click('expense-new');
   assert.equal(el('editor').open,true);
@@ -628,7 +668,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.deepEqual(planningRequests.at(-1),{w:secondWedding.id,kind:'expenses',record_id:'shared-expense',expected:1,
     changes:{title:'Updated expense',category_id:'shared-category',target_cents:1200,notes:''}});
   sharedSnapshot.permissions.budget='delete';
-  poll.fn();await settle();
+  poll();await settle();
   assert.match(el('main').innerHTML,/data-action="expense-delete"/);
   await t.test('scoped Vendor cards and comparisons respect source grants',async()=>{
     const budgetSnapshot=sharedSnapshot;
@@ -644,7 +684,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
       comparison_answers:[{id:'shared-answer',list_id:'shared-comparison',criterion_id:'shared-criterion',
         option_id:'shared-column',offer:'included',fit:'auto',notes:'Ramps included'}]
     };
-    const refreshShared=async()=>{poll.fn();await settle();};
+    const refreshShared=async()=>{poll();await settle();};
     await refreshShared();
     await click('tab-vendors');
     assert.match(el('main').innerHTML,/Shared venue[\s\S]*Venue contact[\s\S]*Visible vendor notes/);
@@ -715,7 +755,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
       guests:[{id:'test-guest',invitation_id:'test-household',name:'Private editor guest',rsvp:'yes',version:1}],
       menu_courses:[{id:'test-course',name:'Mains',sort_order:0,choices_offered:true}],menu_options:[]
     };
-    const refreshShared=async()=>{poll.fn();await settle();};
+    const refreshShared=async()=>{poll();await settle();};
     await refreshShared();
     await click('tab-guests');
     const guestFields={invitation_id:'test-household',name:'Private editor guest',rsvp:'yes',tag:'',

@@ -420,5 +420,17 @@ export function installMock(menuEstimate, {demoAccess,starterCriteria,legacyColo
 }
 
 export function installMockSocket() {
-  globalThis.WebSocket=class {static OPEN=1;readyState=1;constructor(){queueMicrotask(()=>this.onopen?.());}send(raw){const message=JSON.parse(raw);if(message.event==='phx_join')queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({event:'phx_reply',ref:message.ref,payload:{status:'ok'}})}));}close(){this.readyState=3;this.onclose?.();}};
+  globalThis.WebSocket=class {
+    static OPEN=1;
+    readyState=1;
+    constructor(){queueMicrotask(()=>this.onopen?.());}
+    send(raw){
+      const {event,ref,payload}=JSON.parse(raw);
+      const reply=message=>queueMicrotask(()=>this.onmessage?.({data:JSON.stringify(message)}));
+      const response=event==='phx_join'?{postgres_changes:payload.config.postgres_changes}:{};
+      reply({event:'phx_reply',ref,payload:{status:'ok',response}});
+      if(event==='phx_join')reply({event:'system',payload:{status:'ok',extension:'postgres_changes'}});
+    }
+    close(){this.readyState=3;this.onclose?.();}
+  };
 }

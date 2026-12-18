@@ -14,6 +14,7 @@ import {canResizeReceptionFloor, floorPositionLimits, mountReceptionFloor, recep
 import { config } from './config.js';
 import {invitationId,loadPlannerAccess,invitationLinkStatus,chooseWedding,renderAccess,renderFeatureManagement,invitationRequest,invitationNotice} from './enrollment.js';
 import { Api, realtimeTables, subscribe, takeAuthRedirect } from './api.js';
+import {createPlannerSync} from './sync.js';
 import { cents, money, quoteTotal, quotePriceBasis, summarize, installmentBalance, csv, localDate } from './budget.js';
 import {escapeHTML as esc,button as btn,input,textarea as area,select} from './ui.js';
 import {setupComparison} from './comparison-editor.js';
@@ -35,7 +36,7 @@ let inviteLink=invitationId(window.location.href), access=null, hubOptions=null;
 const amount = (name, label, value = null, required = false) => input(name, label, value === null ? '' : (value / 100).toFixed(2), 'text', `inputmode="decimal" ${required ? 'required' : ''} maxlength="14"`);
 const dialog = $('#editor');
 const editor = setupEditor(dialog, $('#editor-body'));
-let api, data, totals, weddingId, tab = 'budget', selectedExpense = '', selectedCategory = '', stopLive, loading = false, loadAgain = false, syncStatus = 'Connecting…', noticeTimer;
+let api, data, totals, weddingId, tab = 'budget', selectedExpense = '', selectedCategory = '', stopLive, sync, syncStatus = 'Connecting…', noticeTimer;
 let sessionEpoch = 0, handlingAuthRedirect = false;
 let guestFilters, seatingFilters, menuFilters;
 let taskFilter = 'all', comparison = 'paid', scheduleFilter = 'upcoming', itineraryTrack='';
@@ -76,7 +77,7 @@ const plannerSections = {
 };
 const vendorComparison = setupComparison({
   getData:() => data, openForm, insert:(table,fields)=>savePlanningRecord(table,null,fields),
-  update:savePlanningRecord, operation, reload,
+  update:savePlanningRecord, operation, reload:reloadAfterSave,
   deleteCriterion:id => deleteForm('comparison_criteria',id),
   deleteChecklist:id => deleteForm('comparison_lists',id),
   show:() => { tab='vendors'; render(); },
@@ -133,7 +134,7 @@ function resetPrivateUI() {
   menuPhotos.retain(new Set());
   vendorPhotoCache.retain(new Set());
   sessionEpoch++; stopLive?.(); stopLive = null; data = null; totals = null; weddingId = null;
-  loading=false; loadAgain=false; syncStatus='Connecting…';
+  sync?.stop(); sync=null; syncStatus='Connecting…';
   clearEditor();
   $('#account').replaceChildren(); $('#main').replaceChildren(); $('#notice').textContent = '';
 }
@@ -277,10 +278,12 @@ async function start(options={}) {
     }
     if (linkStatus!=='unconfirmed') clearInviteLink();
     weddingId=chosen;
+    sync = createPlannerSync(loadSnapshot, () => document.hidden);
     await reload();
     if (epoch === sessionEpoch && data) connectLive();
   } catch (error) {
     if (epoch !== sessionEpoch) return;
+    sync?.stop(); sync=null;
     if (!api.session) renderLogin(error.message);
     else {
       $('#main').innerHTML = `<section class="panel"><h1>Couldn’t load your planner</h1><p>${esc(error.message)}</p>${btn('start', 'Try again')}</section>`;
@@ -420,14 +423,29 @@ async function submitAccess(event,command,body) {
   } finally { submit.disabled=false; }
 }
 function connectLive() {
+  let catchUp = Boolean(stopLive);
   stopLive?.();
-  if (!weddingId || !api.session || isSharedWedding()) return;
-  stopLive = subscribe(api, weddingId, () => reload(), status => { syncStatus = status; if ($('#sync')) $('#sync').textContent = status; },realtimeTables(data));
+  if (!data || !weddingId || !api.session || isSharedWedding()) return;
+  sync.setHealthy(false);
+  syncStatus = 'Connecting…';
+  if ($('#sync')) $('#sync').textContent = syncStatus;
+  stopLive = subscribe(api, weddingId, sync.changed, healthy => {
+    sync.setHealthy(healthy);
+    syncStatus = healthy ? 'Live updates connected' : 'Reconnecting; refreshing every 20 seconds';
+    if ($('#sync')) $('#sync').textContent = syncStatus;
+    if (healthy && catchUp) sync.changed();
+    catchUp = !healthy;
+  }, realtimeTables(data));
 }
-async function reload() {
-  if (loading) { loadAgain = true; return; }
+function reload() {
+  return sync?.refresh();
+}
+function reloadAfterSave() {
+  return sync?.afterSave();
+}
+async function loadSnapshot() {
   if (!weddingId || !api.session) return;
-  loading = true; const epoch = sessionEpoch;
+  const epoch = sessionEpoch;
   try {
     const shared = isSharedWedding();
     const snapshot = await (shared
@@ -478,7 +496,7 @@ async function reload() {
       render();
       if (restoreComparison) restoreComparison();
       if (data.archive_files_pending) void cleanupArchiveFiles();
-      return;
+      return true;
     }
     const subscriptionsChanged = stopLive && realtimeTables(data).join() !== realtimeTables(snapshot).join();
     data = {...snapshot,invitations:snapshot.invitations||[],guests:snapshot.guests||[],tasks:snapshot.tasks||[],events:snapshot.events||[],vendor_photos:snapshot.vendor_photos||[],itinerary_items:snapshot.itinerary_items||[],menu_courses:snapshot.menu_courses||[],menu_options:snapshot.menu_options||[],guest_meals:snapshot.guest_meals||[]};
@@ -491,17 +509,12 @@ async function reload() {
     if (data.archive_files_pending) void cleanupArchiveFiles();
     if (restoreComparison) restoreComparison();
     if (subscriptionsChanged) connectLive();
+    return true;
   } catch (error) {
     if (epoch !== sessionEpoch) return;
     if (!api.session) { resetPrivateUI(); renderLogin('Session expired. Sign in again.'); }
     else if (!data) throw error;
     else notify(`Refresh failed. Displayed figures may be out of date. ${error.message}`, true);
-  } finally {
-    // A previous account's refresh may finish while this account is still loading.
-    if (epoch === sessionEpoch) {
-      loading = false;
-      if (loadAgain) { loadAgain = false; void reload(); }
-    }
   }
 }
 function isAisleOpen() {
@@ -698,7 +711,7 @@ async function resizeReceptionRoom(change) {
   });
   if (epoch!==sessionEpoch || grants!==grantsRevision) return;
   notify('Floor plan is now '+change+'.');
-  await reload();
+  await reloadAfterSave();
   if (epoch===sessionEpoch && isReceptionOverview() && document.activeElement===document.body) {
     const button = $('#reception-floor-resize-'+change);
     (button?.disabled ? $('#reception-floor-zoom-fit') : button)?.focus({preventScroll:true});
@@ -736,7 +749,7 @@ async function dragReceptionTable(id,point,expected) {
     await save;
     if (!current()) return;
     notify('Table position saved.');
-    await reload();
+    await reloadAfterSave();
   } catch(error) {
     if (current()) {
       notify(errorMessage(error),true);
@@ -819,7 +832,7 @@ async function placeReceptionGuest(unitId,seat) {
     updateReceptionControls();
     await saveSeating('reception',selection.revision,command);
     if (!current()) return;
-    await reload();
+    await reloadAfterSave();
     if (!current()) return;
     receptionMessage=`${guestLabel(guest)} assigned to ${unit.label}, chair ${seat}.`;
     if (!isReceptionOverview()) notify(receptionMessage);
@@ -958,7 +971,7 @@ function openForm(title, fields, save, submitLabel='Save') {
     try {
       if (api.pending) await api.retryPending(); else await save(Object.fromEntries(new FormData(event.currentTarget)));
       if (revision !== editorRevision) return;
-      dialog.close(); notify('Saved.'); await reload();
+      dialog.close(); notify('Saved.'); await reloadAfterSave();
     } catch (error) {
       if (revision !== editorRevision) return;
       const message = $('#form-error');
@@ -986,7 +999,7 @@ async function saveAisle(changes) {
   aisleOpen=true;
   await update('weddings', data.wedding, changes);
   if (epoch !== sessionEpoch) return;
-  await reload();
+  await reloadAfterSave();
   if (epoch === sessionEpoch && isAisleOpen()) $('#aisle-title')?.focus();
 }
 function insert(table, record) {
@@ -1107,13 +1120,13 @@ async function seedTasks() {
   const records=STARTER_TASKS.map(([starter_key,planning_window,title])=>({id:crypto.randomUUID(),wedding_id:weddingId,starter_key,planning_window,title}));
   if (data.shared) await operation('rpc/seed_shared_checklist',{w:weddingId,records});
   else await operation('tasks?on_conflict=wedding_id,starter_key',records,'POST','return=representation,resolution=ignore-duplicates');
-  notify('Your editable starter checklist is ready. Existing starter tasks were preserved.');await reload();
+  notify('Your editable starter checklist is ready. Existing starter tasks were preserved.');await reloadAfterSave();
 }
 async function changePlannerRecord(table,id,fields) {
   const record=data[table].find(r=>r.id===id);if(!record)throw new Error('This record changed. Refresh and try again.');
   if (data.shared && table==='guests') await saveGuestRecord(table,record,fields);
   else await savePlanningRecord(table,record,fields);
-  await reload();
+  await reloadAfterSave();
 }
 function savePlanningRecord(table,record,changes) {
   if (!data.shared) return record ? update(table,record,changes) : insert(table,changes);
@@ -1374,7 +1387,7 @@ async function archiveAction(token,action) {
   if (action==='restore') {
     const result=await operation('rpc/manage_archive',body);
     if (epoch!==sessionEpoch || w!==weddingId) return;
-    await reload();
+    await reloadAfterSave();
     if (epoch===sessionEpoch && w===weddingId) notify(result?.seats_to_review ? 'Restored. Review the seating chart for changed or unavailable seats.' : 'Restored.');
     return;
   }
@@ -1468,7 +1481,7 @@ async function changeMenuService(nextStyle) {
   await save();
   if (epoch !== sessionEpoch) return;
   notify('Menu service style saved.');
-  await reload();
+  await reloadAfterSave();
   if (epoch === sessionEpoch && tab === 'menu') $(`[data-action="menu-service-style"][data-id="${nextStyle}"]`)?.focus({preventScroll:true});
 }
 function menuCourseForm(id) {
@@ -1747,13 +1760,13 @@ const actions = {
   'package-new': id => packageForm(id), 'package-link':packageLinkForm,
   'package-criteria': () => criterionCatalogForm({data,openForm,operation}),
   'vendor-quote-new': id => quoteForm('','',id),
-  prefer: async id => {const q=data.quotes.find(q => q.id===id);await savePlanningRecord('expenses',data.expenses.find(e => e.id===q.expense_id),{preferred_quote_id:id});await reload();},
-  'clear-preferred': async id => {await savePlanningRecord('expenses',data.expenses.find(e => e.id===id),{preferred_quote_id:null});await reload();},
+  prefer: async id => {const q=data.quotes.find(q => q.id===id);await savePlanningRecord('expenses',data.expenses.find(e => e.id===q.expense_id),{preferred_quote_id:id});await reloadAfterSave();},
+  'clear-preferred': async id => {await savePlanningRecord('expenses',data.expenses.find(e => e.id===id),{preferred_quote_id:null});await reloadAfterSave();},
   book: id => bookForm(id), 'book-quote': id => {const q=data.quotes.find(q => q.id===id);bookForm(q.expense_id,id);}, amend: amendForm,
   'installment-new': id => installmentForm('',id), 'installment-edit': id => installmentForm(id),
   'payment-new': () => paymentForm(), 'payment-expense': id => paymentForm(id),
   'payment-installment': id => paymentForm(data.installments.find(i => i.id===id).expense_id,id),
-  retry: async () => {await api.retryPending();if (!receptionSelection) receptionMessage='';notify('Original save confirmed.');await reload();},
+  retry: async () => {await api.retryPending();if (!receptionSelection) receptionMessage='';notify('Original save confirmed.');await reloadAfterSave();},
   'cancel-recovery': signOut,
   logout: signOut,
 };
@@ -1914,13 +1927,21 @@ document.addEventListener('keydown',event=>{
 });
 $('#cancel').onclick = () => dialog.close();
 dialog.addEventListener('cancel',event => {if($('#cancel').disabled)event.preventDefault();});
-window.addEventListener('focus',() => {if(api?.session && !api.session.recovery && !handlingAuthRedirect && !hubOptions) void (data ? reload() : start());});
-window.addEventListener('online',() => {if(api?.session && !api.session.recovery && !handlingAuthRedirect && !hubOptions) void (data ? reload() : start());});
+function refreshOnReturn() {
+  if (document.hidden || !api?.session || api.session.recovery || handlingAuthRedirect || hubOptions) return;
+  if (data) sync.changed();
+  else if (!sync) void start();
+}
+window.addEventListener('focus', refreshOnReturn);
+window.addEventListener('online', refreshOnReturn);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sync?.pause();
+  else refreshOnReturn();
+});
 window.addEventListener('hashchange',() => {
   const parameters = takeAuthRedirect(window.location, window.history);
   if (api && parameters) void finishAuthRedirect(parameters);
 });
-setInterval(() => {if(api?.session && !document.hidden && data) void reload();},20000);
 
 if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config.supabaseUrl) || !config.publishableKey.startsWith('sb_publishable_')) {
   $('#main').innerHTML='<section class="panel login"><p class="eyebrow">READY WHEN YOU ARE</p><h1>Set up your shared budget.</h1><p>Add your Supabase project URL and publishable key to <code>docs/config.js</code>, then reload. Follow the README to apply the migration and provision both accounts.</p></section>';
