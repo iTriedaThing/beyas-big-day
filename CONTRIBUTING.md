@@ -8,7 +8,7 @@ node scripts/setup.mjs
 node scripts/serve.mjs
 ```
 
-Open the printed URLs. Use preview@example.invalid (owner) or partner@example.invalid (Vendor View) with any dummy password. Never enter real passwords or records. Saved frontend edits reload both demos automatically. Restart for server or fixture edits. Ctrl+C stops both demos.
+On Windows, double-click **Start Local Planner.cmd** in the worktree to run both commands. The server opens the first demo in your default browser. Use **Switch demo wedding** for the other. Choose **Open as owner** or expand **Restricted member permissions** and select access for each feature. Sign out to change roles. Never enter real passwords or records. Saved frontend edits reload both demos automatically. Restart for server or fixture edits. Ctrl+C stops both demos.
 
 | npm command | Direct equivalent if npm is missing |
 |---|---|
