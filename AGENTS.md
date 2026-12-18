@@ -1,5 +1,15 @@
 # Project requirements
 
+## Keep local main current
+
+After every authorized PR merge into `main`, update local `main` before reporting completion so new Codex worktrees start from the merged changes.
+
+1. Run `git fetch origin main` and locate the checkout on `main` with `git worktree list`.
+2. If `main` is checked out, check its status and run `git -C "<main-worktree>" merge --ff-only origin/main` there. If no worktree has `main` checked out, run `git fetch origin refs/heads/main:refs/heads/main` without switching branches.
+3. Verify `git rev-list --left-right --count main...origin/main` returns two zeros and the merged commit is an ancestor of local `main`. Report the verified local commit.
+
+If local changes would be overwritten, branches have diverged, or verification fails, preserve all work and report the blocker. Never reset, force-update, or automatically stash changes to synchronize `main`.
+
 ## Shared planner data
 
 Persist saved planning records and shared settings in the wedding’s backend. Saved changes must be available to the same member on another device and to both partners and other authorized members after synchronization. Browser storage may hold drafts, caches, and personal display preferences.
