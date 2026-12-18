@@ -10,6 +10,7 @@
 Use a physical phone on a fictional-data preview. Record the device, OS, browser and whether the planner is open in a tab or installed. Check both modes separately where available. Start with Guest list search, then try Seating and Menu search and text, number and multiline fields in editor dialogs.
 
 - Open at the normal fit-to-screen scale. Tap a search field and confirm it and the caret stay visible above the keyboard without a scale change. Type, move the caret, then dismiss the keyboard and tap the same field again.
+- In Seating, tap **Search unassigned guests** with the field low on the screen. Check that the whole field clears the iPhone keyboard toolbar on the first tap. With the caret still in the field, swipe up and down past it and check that the page follows the gesture without snapping back.
 - Switch between fields with the keyboard open. In a long editor, scroll to a field near the bottom and confirm the field and caret are visible, including while typing multiple lines. Close the dialog and verify page scroll and opener focus return.
 - Pinch zoom before focusing and while editing. Check that the app preserves your scale and lets you scroll away from a focused field. Repeat with larger system or browser text settings. Check desktop layout and reception dragging as regressions.
 
