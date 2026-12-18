@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {readFileSync,existsSync} from 'node:fs';
 import {checkout} from './dev-server.mjs';
 import {target,browserConfig} from './environment.mjs';
@@ -9,12 +10,25 @@ if(name!=='development') console.log('Read-only smoke',name,selected.site);
 async function get(url,options={}) {
   const response=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)});
   assert(response.ok,'HTTP '+response.status+' at '+url);
+  if(name==='production') assert.match(response.headers.get('cache-control') || '',/\bno-store\b/);
   return response.text();
 }
 async function assets(site) {
   const html=await get(site);
   if(name==='development') assert(html.includes('Local demo - Fictional data only'));
   if(name==='staging') assert(html.includes('Staging - Fictional data only'));
+  if(name==='production'){
+    assert.doesNotMatch(html,/Fictional data|demo-login|\*\.supabase\.co/);
+    const api=selected.config.supabaseUrl;
+    assert(html.includes("connect-src 'self' "+api+' '+api.replace('https:', 'wss:')));
+    const release=JSON.parse(await get(site+'release.json'));
+    const commit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+    assert.deepEqual(release,{environment:name,commit},'Run from the deployed revision or check the upload');
+    console.log('Verified production revision',commit);
+    assert.equal(JSON.parse(await get(site+'app.webmanifest')).start_url,'./');
+    assert.match(await get(site+'brand.svg'),/<svg/);
+    assert.match(await get(site+'styles.css'),/@import/);
+  }
   assert.match(html,/src=".\/app\.js"/);
   assert.match(await get(site+'app.js'),/renderAccess/);
   return get(site+'config.js');

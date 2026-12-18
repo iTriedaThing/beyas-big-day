@@ -1,11 +1,13 @@
 # Open beta enrollment
 
+**During the domain move**, follow the [production checklist](docs/deployment.md) before issuing invitations. Confirm the live origin first. Pause sends during the switch. Historical setup instructions below refer to the original deployment. Do not re-provision, replay migrations or change the signup hook for a hostname change.
+
 **Start here.** On November 24, 2026, both features were live on Pages and Supabase recorded [guest CSV import](supabase/migrations/20261125004151_guest_csv_import.sql) followed by [private wedding enrollment](supabase/migrations/20261125004206_private_wedding_enrollment.sql). The hosted project is `beyas-big-day` (`nennjenlgfkblsmpkzfr`). Its public Auth settings showed signups enabled, email/password enabled and email confirmation required. There were zero beta operators and zero planner invitations. The database hook rejected a missing invitation when called directly. Its connection to hosted Auth and real email delivery still need the checks below.
 
 For a new Supabase project, follow [fresh-project provisioning](#fresh-project-provisioning) first.
 
 1. **Close signup during setup.** In Supabase Authentication, switch off **Allow new users to sign up**. Existing members can still sign in. Under **Hooks → Before User Created**, select the Postgres function `public.before_beta_signup`, enable the hook and save. It checks the issued invitation, email address, expiration, and status. Keep the `private` schema outside the Data API’s exposed schemas. [Supabase hook guide](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook)
-2. **Set up confirmation email.** Enable email/password sign-in and keep **Confirm email** on. Set the Site URL and allowed redirect to the deployed planner’s URL, including the trailing slash. For the production planner use `https://itriedathing.github.io/beyas-big-day/`. Configure custom SMTP for recipients outside the Supabase project team and keep the default implicit confirmation link in the signup template. [Supabase SMTP guide](https://supabase.com/docs/guides/auth/auth-smtp)
+2. **Set up confirmation email.** Enable email/password sign-in and keep **Confirm email** on. Set the Site URL and allowed redirect to the deployed planner’s URL, including the trailing slash. For the legacy planner use `https://itriedathing.github.io/beyas-big-day/`. Configure custom SMTP for recipients outside the Supabase project team and keep the default implicit confirmation link in the signup template. [Supabase SMTP guide](https://supabase.com/docs/guides/auth/auth-smtp)
 3. **Give yourself operator access.** In Authentication → Users, find your confirmed account by email. Substitute its UUID below and run this once in the project SQL Editor. Sign in to the planner and verify **Weddings & invitations → Invite someone → New beta wedding** appears.
 
    ```sql
@@ -99,8 +101,14 @@ Production enables email invitations in `docs/config.js`. Set `invitationEmail` 
 1. Verify a sending domain in Resend using the DNS records it provides. Disable click tracking for invitation links. Create a sending-only key restricted to the domain.
 2. Apply `20261212214414_planner_invitation_email.sql` after the feature permissions migration. The migration adds private send history and two service-only RPCs. Existing invitations stay active.
 3. In Supabase Edge Function secrets, set `RESEND_API_KEY` and `INVITATION_FROM` (a display name and verified sender address). The function also requires the hosted `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Keep credentials out of browser config and Git.
-4. Deploy `send-invitation` with JWT verification enabled. Confirm the planner URL in `supabase/functions/send-invitation/mail.js` matches the production Pages URL. It controls the allowed browser origin, logo and invitation link.
+4. Deploy `send-invitation` with JWT verification enabled. Check the deployed source supports `PLANNER_URL` before changing it. Set the exact live URL including trailing slash. It controls the allowed browser origin, logo and invitation link.
 5. Set `invitationEmail` to true in `docs/config.js` and publish the frontend. Set it back to false to restore manual mode. To stop server-side sends, remove the provider key from the function secrets.
+
+### Production domain acceptance
+
+On the approved release set `PLANNER_URL=https://app.ourbigdayplanner.com/`. An unset value selects GitHub Pages in the transition version. Keep both exact Auth redirects through the outstanding link lifetime. Verify Confirm signup and Reset password use `{{ .ConfirmationURL }}`, no hardcoded legacy assets or link rewriting, and confirm SMTP separately. Invitations last seven days. Record the final legacy issue time and configured Auth expiry. New mail must link to the app, including `brand.svg`. Verify previously issued links in a clean session without copying tokens into evidence. Never use a real couple's wedding for rehearsals.
+
+Use only approved fictional recipients and records. Record delivery versus spam placement separately under F05. If sending fails, pause retries, verify CORS, provider acceptance and the claimed attempt, then use the copy-link fallback from the correct origin if authorized.
 
 ### Verification
 

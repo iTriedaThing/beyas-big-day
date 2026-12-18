@@ -3,9 +3,11 @@
 | Target | Client | Data and mail |
 |---|---|---|
 | development | 127.0.0.1 on an automatic pair | Separate in-memory fixtures. No Supabase or email |
-| staging (planned) | staging.ourbigdayplanner.com | Separate Supabase project, captured Auth mail, copy-only invitations |
-| legacy (live) | itriedathing.github.io/beyas-big-day/ | Existing production Supabase and Resend |
-| production (planned) | ourbigdayplanner.com | Same production backend, new web origin |
+| staging (placeholder live) | staging.ourbigdayplanner.com | Static notice only. Defer integrated testing until independent capacity and captured mail exist |
+| legacy (verify availability) | itriedathing.github.io/beyas-big-day/ | Existing production Supabase and Resend |
+| production (pending approval) | app.ourbigdayplanner.com | Same production backend, new web origin |
+
+Reserve the apex for marketing and www for its alias. Temporarily send both to the app with a 302 after acceptance. Keep sessions, local drafts and installed shortcuts separate by origin. See [operations](production-operations.md). Neither marketing nor staging is an Auth destination for production.
 
 ## Local worktrees
 
@@ -33,7 +35,7 @@ The checked-in config is for the legacy production path only. Packaging replaces
 
 Budget USD per month before usage, tax and domain renewal. Check dashboards before provisioning.
 
-- Local Node and PostgreSQL add $0. Public GitHub repository with standard hosted runners and [Cloudflare Pages Free](https://developers.cloudflare.com/pages/platform/limits/) should add $0 at pilot volume. Monitor Actions and Pages quotas.
+- Local Node and PostgreSQL add $0. Public GitHub repository with standard hosted runners (check included [Actions minutes](https://docs.github.com/en/billing/concepts/product-billing/github-actions) for private repositories) and [Cloudflare Pages Free](https://developers.cloudflare.com/pages/platform/limits/) should add $0 at pilot volume. Monitor Actions and Pages quotas.
 - [Supabase billing](https://supabase.com/docs/guides/platform/billing-on-supabase) allows two free active projects across qualifying organizations. Two active projects were visible at audit, with plan and spare capacity unconfirmed. Never reuse or pause an unrelated project. Free projects can pause after inactivity. Wake and rehearse before demos. [Pro](https://supabase.com/pricing) starts at $25/month per organization, with project compute and overages. Budget about $10/month for another always-on Micro after compute credits are used. [Branching](https://supabase.com/docs/guides/platform/manage-your-usage/branching) requires paid capacity and starts around $0.01344/hour per Micro branch. Avoid for a stable demo.
 - [Resend Free](https://resend.com/pricing) lists 3,000 emails/month and 100/day. Count Auth SMTP and invitations together when sharing a provider. A staging SMTP capture service may cost extra. Obtain approval before adding one.
 - The operator reviews quotas, bounces, domain renewal, certificates, recovery coverage and access monthly. Check database and private file recovery separately before releases. Retain encrypted backups outside Git under restricted access.

@@ -6,13 +6,13 @@ import {config as production} from '../docs/config.js';
 if (existsSync('.env')) process.loadEnvFile('.env');
 export const port = Number(process.env.PORT ?? preferredPort);
 assert(Number.isInteger(port) && port >= 1024 && port <= 65534, 'PORT must be 1024–65534');
-export const apex = 'https://ourbigdayplanner.com/';
+const planner = 'https://app.ourbigdayplanner.com/';
 export const legacy = 'https://itriedathing.github.io/beyas-big-day/';
 
 export function target(name, env = process.env) {
   if (name === 'development') return {site:`http://127.0.0.1:${port}/`};
   if (name === 'production' || name === 'legacy') {
-    return {site:name === 'production' ? apex : legacy, config:production};
+    return {site:name === 'production' ? planner : legacy, config:production};
   }
   assert.equal(name, 'staging', 'Select development, staging, legacy or production');
   const {STAGING_SITE:site, STAGING_REF:ref, STAGING_PUBLISHABLE_KEY:key} = env;

@@ -4,6 +4,12 @@ Beya is Ben + Maya’s couple name. The individual partners are Ben and Maya.
 
 Our Big Day is a private wedding planner. Beya’s Big Day is the original couple’s wedding. GitHub Pages serves the browser app from `docs/`. Supabase provides authentication, Postgres, row-level security, live updates, and private photo storage. The planner covers budgeting, vendors, guests and RSVPs, checklists, scheduling, inspiration, the day-of itinerary, menus, and seating. See the [build brief](wedding-planner-build-brief.md) and [beta enrollment runbook](BETA-ENROLLMENT-RUNBOOK.md).
 
+## Production hosting transition
+
+[Operations and recovery](docs/production-operations.md) · [Release steps](docs/deployment.md) · [Validation](docs/testing.md)
+
+Target `https://app.ourbigdayplanner.com/` on Cloudflare Pages Direct Upload. Activation requires approval and live acceptance. Keep the existing Supabase project. Hosted staging is a notice only and does not gate this release. Verify the old URL and Pages source after any visibility change. Treat main as publishing until verified otherwise. The original Pages instructions below apply only while it serves the planner.
+
 ## What ships
 
 - Shared wedding colors with a forest-green, eggplant, lilac, and sage theme for existing weddings, with original botanical SVG artwork, responsive cards, RSVP/progress charts, and a wedding countdown directly below the page subtitle on every section. No external fonts or new package dependencies.
@@ -216,6 +222,8 @@ For a fresh project, apply it after the existing migrations only with target app
 Private photos upload through authenticated Storage, then save metadata using the existing pending-save mechanism. An interrupted upload can leave an unreferenced private object; retry the attachment before adding another. Deleting an attachment removes its metadata from the gallery; retained objects are not a physical-erasure feature. Deleting the vendor denies access to its Storage paths. Picture URLs are local authenticated blobs and are revoked on sign-out. The main app does not load Pinterest scripts; the sandboxed preview cannot access its session storage.
 
 ## GitHub Pages
+
+**Legacy configuration.** Never re-enable main publication after the redirect is in service.
 
 The repository remote is [iTriedaThing/beyas-big-day](https://github.com/iTriedaThing/beyas-big-day). The release source is **main → /docs**, and the app URL is [Beya’s big day](https://itriedathing.github.io/beyas-big-day/). Continue normal development on feature branches; promotion to `main` publishes the Pages frontend and requires release authorization.
 
