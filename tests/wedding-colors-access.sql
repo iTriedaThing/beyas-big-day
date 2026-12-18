@@ -58,4 +58,5 @@ select pg_temp.assert(public.shared_planner_snapshot(:'w')#>>'{wedding,primary_c
 select set_config('request.jwt.claim.sub',:'outsider',true);
 select pg_temp.assert(private.wedding_colors(:'w') is null,'helper rejects outsiders');
 select pg_temp.assert(public.shared_planner_snapshot(:'w') is null,'unrelated wedding hidden');
+\ir wedding-member-access.sql
 rollback;

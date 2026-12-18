@@ -1,5 +1,9 @@
-import {createPreviewServer} from './preview-server.mjs';
+import {spawn} from 'node:child_process';
+import {firstSite} from './preview-fixture.mjs';
 
-createPreviewServer().listen(4173, '127.0.0.1', () => {
-  console.log('Preview: http://127.0.0.1:4173');
-});
+if (!process.argv.includes('--no-open') && !process.env.CI) {
+  const command=process.platform==='win32' ? 'explorer.exe' : process.platform==='darwin' ? 'open' : 'xdg-open';
+  const browser=spawn(command,[firstSite],{stdio:'ignore',windowsHide:true});
+  browser.on('error',()=>console.warn('Open the local URL above in your browser.'));
+  browser.unref();
+}

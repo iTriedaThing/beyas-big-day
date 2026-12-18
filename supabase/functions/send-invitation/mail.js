@@ -1,17 +1,19 @@
 import {invitationCopy} from './copy.js';
 
-const planner = 'https://itriedathing.github.io/beyas-big-day/';
-const headers = {
-  'Access-Control-Allow-Origin': new URL(planner).origin,
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+const legacy = 'https://itriedathing.github.io/beyas-big-day/';
+function cors(planner) {
+  return {
+    'Access-Control-Allow-Origin': new URL(planner).origin,
+    'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  };
+}
 
 function escape(value) {
   return value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 }
 
-export function message(invite, id, copy = invitationCopy) {
+export function message(invite, id, copy = invitationCopy, planner = legacy) {
   const link = planner + '?invitation=' + id;
   const expires = new Date(invite.expires).toLocaleString('en-US', {
     timeZone:'UTC', dateStyle:'long', timeStyle:'short'
@@ -35,11 +37,15 @@ export function message(invite, id, copy = invitationCopy) {
   };
 }
 
-function reply(status, code = 200) {
-  return Response.json({status}, {headers, status:code});
-}
-
 export async function handleInvitation(request, env, send = fetch) {
+  const planner = env('PLANNER_URL') ?? legacy;
+  if (![legacy,'https://ourbigdayplanner.com/'].includes(planner)) {
+    return Response.json({status:'invalid_planner_url'}, {status:503});
+  }
+  const headers = cors(planner);
+  function reply(status, code = 200) {
+    return Response.json({status}, {headers, status:code});
+  }
   if (request.method === 'OPTIONS') return new Response(null,{headers});
   if (request.method !== 'POST') return reply('invalid',405);
   const token = request.headers.get('Authorization');
@@ -91,7 +97,7 @@ export async function handleInvitation(request, env, send = fetch) {
       method:'POST', signal:AbortSignal.timeout(10000),
       headers:{Authorization:'Bearer '+provider, 'Content-Type':'application/json',
         'Idempotency-Key':'planner/'+invite.attempt},
-      body:JSON.stringify({from, to:[invite.email], ...message(invite, body.id)}),
+      body:JSON.stringify({from, to:[invite.email], ...message(invite, body.id, invitationCopy, planner)}),
     });
     if (response.ok && (await response.json()).id) outcome = 'sent';
     else if (response.status >= 400 && response.status < 500) outcome = 'failed';

@@ -1,6 +1,6 @@
 // Used by the mock preview and app wiring tests. Each installation starts a fresh wedding.
-export function installMock(menuEstimate, {sharedPreview=false,starterCriteria,legacyColors=false}={}) {
-  const w = '10000000-0000-0000-0000-000000000001', a = '00000000-0000-0000-0000-000000000001', b = '00000000-0000-0000-0000-000000000002';
+export function installMock(menuEstimate, {demoAccess,starterCriteria,legacyColors=false,customize,weddingId}={}) {
+  const w = weddingId ?? '10000000-0000-0000-0000-000000000001', a = '00000000-0000-0000-0000-000000000001', b = '00000000-0000-0000-0000-000000000002';
   const fixture = {
     wedding:{id:w,name:'Beya’s big day',currency:'USD',cap_cents:1000000,wedding_date:'2027-06-19',planning_headcount:90,time_zone:'America/New_York',version:1,aisle_step:null,aisle_paused:false,menu_service_style:'plated',menu_service_revision:0,primary_color:'#472f5b',accent_color:'#314641'},
     members:[{wedding_id:w,user_id:a,display_name:'Maya'},{wedding_id:w,user_id:b,display_name:'Ben'}],
@@ -74,30 +74,102 @@ export function installMock(menuEstimate, {sharedPreview=false,starterCriteria,l
     {id:'music-task',title:'Put together our first-dance shortlist',planning_window:'2_4',due_date:'2027-03-01',completed:false},
   ].map(t=>({wedding_id:w,assignee_id:null,due_date:null,notes:'',archived:false,version:1,...t}));
   if (legacyColors) { delete fixture.wedding.primary_color; delete fixture.wedding.accent_color; }
+  customize?.(fixture);
   const realFetch=globalThis.fetch;
   const pendingLinks=new Map();
+  const delegated={};
+  const partnerOverrides={};
+  let partnerActive=true;
   globalThis.fetch=async (url,options={})=>{
     if(!String(url).startsWith('https://fixture.supabase.co/'))return realFetch(url,options);
+    const bearer=options.headers?.Authorization?.slice(7);
+    const selectedGrants=demoAccess?.permissions(bearer);
+    const grants=selectedGrants && Object.fromEntries(Object.entries({...selectedGrants,...partnerOverrides})
+      .filter(([,level])=>level!=='none'));
+    const denied=()=>Response.json({message:'Feature access required'},{status:403});
+    if(demoAccess && !String(url).includes('/auth/') && !grants && bearer!=='fixture')return denied();
     if(String(url).includes('/storage/v1/object/')){
+      if(grants){
+        if(!partnerActive)return denied();
+        const feature=String(url).includes('/menu-photos/')?'menu':'vendors';
+        if(!grants[feature] || (options.method==='POST' && grants[feature]==='view'))return denied();
+      }
       const path=decodeURIComponent(String(url).split('/object/')[1].replace(/^authenticated\//,''));
       if(options.method==='POST'){files.set(path,options.body);return Response.json({Key:path});}
       return files.has(path)?new Response(files.get(path)):Response.json({message:'Missing fixture picture'},{status:404});
     }
-    const body=options.body ? JSON.parse(options.body):null;
+    let body=options.body ? JSON.parse(options.body):null;
     if(String(url).includes('/auth/')){
-      const viewer=sharedPreview && (body?.email==='partner@example.invalid' || options.headers?.Authorization==='Bearer fixture-partner');
-      const user=viewer ? {id:b,email:'partner@example.invalid'} : {id:a,email:'preview@example.invalid'};
+      const token=demoAccess && body?.email==='partner@example.invalid'
+        ? demoAccess.memberToken(body.demoGrants) : body?.refresh_token || bearer || 'fixture';
+      const user=demoAccess?.permissions(token) ? {id:b,email:'partner@example.invalid'} : {id:a,email:'preview@example.invalid'};
       if(new URL(url).pathname==='/auth/v1/user')return Response.json(user);
       if(new URL(url).pathname==='/auth/v1/recover')return Response.json({});
-      return Response.json({user,access_token:viewer?'fixture-partner':'fixture',refresh_token:viewer?'fixture-partner':'fixture',expires_in:3600});
+      return Response.json({user,access_token:token,refresh_token:token,expires_in:3600});
     }
-    const path=String(url).split('/rest/v1/')[1];
-    const viewer=sharedPreview && options.headers?.Authorization==='Bearer fixture-partner';
+    let path=String(url).split('/rest/v1/')[1];
     if(path==='rpc/planner_access')return Response.json({
-      operator:!viewer,weddings:[{id:w,name:fixture.wedding.name,...(sharedPreview?{is_owner:!viewer}:{})}],
-      ...(sharedPreview?{feature_permissions_ready:true}:{}),incoming:[],outgoing:[...pendingLinks.values()],accepted_wedding:null
+      operator:!grants,weddings:grants && !partnerActive ? [] : [{id:w,name:fixture.wedding.name,...(demoAccess?{
+        is_owner:!grants,can_manage_features:!grants || Object.values(grants).includes('manage')
+      }:{})}],
+      ...(demoAccess?{feature_permissions_ready:true}:{}),
+      ...(demoAccess?{available_feature_permissions:demoAccess.available}:{}),
+      incoming:[],outgoing:grants?[]:[...pendingLinks.values()],accepted_wedding:null
     });
-    if(viewer && path!=='rpc/shared_planner_snapshot') return Response.json({message:'Feature access required'},{status:403});
+    if (grants && !partnerActive) {
+      return path==='rpc/shared_planner_snapshot' ? Response.json(null) : denied();
+    }
+    if (demoAccess && !grants && ['rpc/feature_management','rpc/update_feature_grant','rpc/set_wedding_member_active'].includes(path)) {
+      if (body.w!==w || (path!=='rpc/feature_management' && body.recipient!==b)) return denied();
+      const roster=()=>Response.json({owner:true,members:[{
+        user_id:b,display_name:fixture.members.find(m=>m.user_id===b).display_name,is_active:partnerActive,
+        grants:partnerActive ? Object.fromEntries(Object.keys(demoAccess.available)
+          .map(feature=>[feature,partnerOverrides[feature] || (feature==='vendors'?'view':'none')])) : {}
+      }]});
+      if (path==='rpc/feature_management') return roster();
+      if (path==='rpc/set_wedding_member_active' && typeof body.active==='boolean') {
+        partnerActive=body.active;
+        return roster();
+      }
+      if (path==='rpc/update_feature_grant' && partnerActive && Object.hasOwn(demoAccess.available,body.feature) &&
+        (body.level==='none' || demoAccess.available[body.feature].includes(body.level))) {
+        partnerOverrides[body.feature]=body.level;
+        return Response.json(null);
+      }
+      return denied();
+    }
+    if(grants && path!=='rpc/shared_planner_snapshot'){
+      if(path==='rpc/feature_management' || path==='rpc/update_feature_grant'){
+        return demoAccess.manage(path,body,grants,delegated);
+      }
+      if(!demoAccess.allowed(path,body,fixture,grants))return denied();
+      if(path==='rpc/save_shared_board'){
+        fixture.wedding.pinterest_board_url=body.board_url;
+        fixture.wedding.version++;
+        return Response.json(null);
+      }
+      if(path==='rpc/save_shared_menu_link'){
+        fixture.wedding.menu_expense_id=body.next_expense;
+        return Response.json(null);
+      }
+      if(path==='rpc/shared_payment_history')return Response.json(fixture.record_history.filter(h=>h.record_id===body.payment));
+      if(path==='rpc/seed_shared_checklist'){
+        path='tasks';
+        body=body.records;
+      }
+      if(path==='rpc/save_planning_record' || path==='rpc/save_guest_record'){
+        if(path==='rpc/save_guest_record' && !['guests','invitations'].includes(body.kind))return denied();
+        path=body.kind;
+        if(body.expected===null){
+          body={...body.changes,id:body.record_id,wedding_id:w};
+        } else {
+          path+='?id=eq.'+encodeURIComponent(body.record_id)+'&version=eq.'+body.expected;
+          options={...options,method:'PATCH'};
+          body=body.changes;
+        }
+      }
+      path=path.replace(/^rpc\/(create|record)_shared_/,'rpc/$1_');
+    }
     if(path==='rpc/issue_planner_invite'){
       const email=body.recipient.trim().toLowerCase();
       const existing=[...pendingLinks.values()].find(i=>i.email===email && i.target===body.w);
@@ -117,7 +189,7 @@ export function installMock(menuEstimate, {sharedPreview=false,starterCriteria,l
       return Response.json(null);
     }
     if(path.startsWith('weddings?')&&(!options.method||options.method==='GET'))return Response.json([fixture.wedding]);
-    if(path==='rpc/budget_snapshot' || sharedPreview && path==='rpc/shared_planner_snapshot'){
+    if(path==='rpc/budget_snapshot' || demoAccess && path==='rpc/shared_planner_snapshot'){
       fixture.seating_placements=fixture.seating_placements.filter(p=>{
         const g=fixture.guests.find(g=>g.id===p.guest_id), h=fixture.invitations.find(h=>h.id===g?.invitation_id);
         return g && h && !g.deleted && !h.deleted && !g.archived && !h.archived && g.rsvp!=='no';
@@ -138,16 +210,8 @@ export function installMock(menuEstimate, {sharedPreview=false,starterCriteria,l
       }
       snapshot.menu_estimate=menuEstimate(snapshot);
       snapshot.expenses=snapshot.expenses.map(e=>e.id===snapshot.wedding.menu_expense_id?{...e,menu_linked:true,menu_estimate_cents:snapshot.menu_estimate.cents}:e);
-      if(viewer){
-        const {id,name,currency,time_zone,primary_color,accent_color}=snapshot.wedding;
-        const {vendors,vendor_photos,quotes,comparison_lists,comparison_criteria,comparison_options,comparison_answers,criterion_catalog}=snapshot;
-        return Response.json({wedding:{id,name,currency,time_zone,primary_color,accent_color},members:snapshot.members,permissions:{vendors:'view'},
-          vendor_packages_ready:true,vendor_criteria_ready:true,comparison_ready:true,
-          vendors,vendor_photos,quotes:quotes.map(({expense_id,...quote})=>quote),
-          comparison_lists,comparison_criteria,comparison_options,comparison_answers,criterion_catalog});
-      }
       snapshot.installments=snapshot.installments.filter(i=>snapshot.expenses.some(e=>e.id===i.expense_id&&e.agreed_cents!==null));
-      return Response.json(snapshot);
+      return Response.json(grants ? demoAccess.scopedSnapshot(snapshot,grants) : snapshot);
     }
     if(path.startsWith('record_history?'))return Response.json(fixture.record_history.filter(h=>h.record_id===new URLSearchParams(path.split('?')[1]).get('record_id')?.slice(3)));
     if(path==='rpc/change_reception_layout' || path==='rpc/resize_reception_room'){

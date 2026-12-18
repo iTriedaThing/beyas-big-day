@@ -24,13 +24,18 @@ export function renderFeatureManagement(wedding, management, available, selected
   const member = management.members.find(m=>m.user_id===selectedMember) || management.members[0];
   return `<div class="enrollment"><section class="panel"><h1>Manage feature access</h1>
     <p>${esc(wedding.name)}</p>
-    ${member ? select('feature-member','Wedding member',management.members.map(m=>[m.user_id,m.display_name]),member.user_id)
-      : '<p>There are no members whose feature access you can change.</p>'}
-    ${member ? plannerFeatures.filter(([feature])=>Object.hasOwn(member.grants,feature)).map(([feature,label])=>`
-      <form class="section-head" id="grant-${feature}">
-        <div>${select('grant-level-'+feature,esc(label),grantChoices(available[feature] || [],management.owner),member.grants[feature])}</div>
-        <button type="submit">Save ${esc(label)} access</button>
-      </form>`).join('') : ''}
+    ${member ? `<fieldset id="member-access-controls"><legend>Wedding members</legend>
+      ${select('feature-member','Wedding member',management.members.map(m=>
+        [m.user_id,m.display_name+(m.is_active===false?' (removed)':'')]),member.user_id)}
+      ${member.is_active===false
+        ? '<p>This member’s wedding access is removed. Restoring access brings back their previous permissions.</p>'
+        : `<p>Feature access saves when you change a selection.</p><div class="feature-grants">
+          ${plannerFeatures.filter(([feature])=>Object.hasOwn(member.grants,feature)).map(([feature,label])=>`
+            <div>${select('grant-level-'+feature,esc(label),grantChoices(available[feature] || [],management.owner),member.grants[feature])}</div>`).join('')}
+          </div>`}
+      ${management.owner && typeof member.is_active==='boolean'
+        ? `<p><button id="member-access-toggle" type="button">${member.is_active?'Remove from wedding':'Restore wedding access'}</button></p>` : ''}
+      </fieldset>` : '<p>There are no members whose feature access you can change.</p>'}
     ${button('access-refresh','Back to weddings & invitations',wedding.id)}</section></div>`;
 }
 

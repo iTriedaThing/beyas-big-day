@@ -9,7 +9,7 @@ const id='160da7f3-cdc5-4869-9401-4bf647eb85a7';
 const invite={attempt:'first',email:'recipient@example.invalid',sender:'Alex',wedding:'A & B <test>',
   expires:'2026-12-19T13:00:00Z',grants:{guests:'view',seating:'edit'}};
 const origin='https://example.invalid/';
-const env=name=>name==='SUPABASE_URL' ? 'https://example.invalid' : name;
+const env=name=>name==='PLANNER_URL' ? undefined : name==='SUPABASE_URL' ? 'https://example.invalid' : name;
 
 test('both email formats use the trusted planner URL and escape wedding details',()=>{
   const mail=message(invite,id);
@@ -172,4 +172,20 @@ test('manual mode and pending email controls',()=>{
   assert.match(html,/Send invitation/);
   assert.match(html,/Resend email/);
   assert.match(html,/Last sent/);
+});
+
+test('production domain controls preflight and mail links, unknown URLs fail closed',async()=>{
+  const planner='https://ourbigdayplanner.com/';
+  const settings=name=>name==='PLANNER_URL'?planner:env(name);
+  const preflight=await handleInvitation(new Request(origin,{method:'OPTIONS'}),settings);
+  assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),new URL(planner).origin);
+  assert.equal((await handleInvitation(request(),()=>origin)).status,503);
+  let mail;
+  await handleInvitation(request(),settings,async(url,options)=>{
+    if(url.endsWith('/user'))return Response.json({id:'verified'});
+    if(url.endsWith('claim_invitation_mail'))return Response.json(invite);
+    if(url.includes('resend.com'))mail=JSON.parse(options.body);
+    return Response.json({id:'sent'});
+  });
+  for(const body of [mail.text,mail.html])assert(body.includes(planner+'?invitation='+id));
 });

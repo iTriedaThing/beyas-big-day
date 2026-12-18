@@ -1,6 +1,9 @@
 // Read-only hosted smoke test. Uses only the public frontend configuration.
 import assert from 'node:assert/strict';
-import { config } from '../docs/config.js';
+import {target} from './environment.mjs';
+const {config}=target(process.argv[2]);
+assert(config,'Hosted target required');
+console.log('Checking anonymous access',process.argv[2],config.supabaseUrl);
 
 assert.match(config.supabaseUrl, /^https:\/\/[a-z0-9-]+\.supabase\.co$/);
 assert.ok(config.publishableKey.startsWith('sb_publishable_'), 'Configure the publishable key first');
@@ -19,7 +22,7 @@ let failures = 0;
 for (const check of checks) {
   try {
     const response = await fetch(`${config.supabaseUrl}/rest/v1/${check.path}`, {
-      method: check.method || 'GET',
+      redirect:'error', method: check.method || 'GET',
       headers: { apikey: config.publishableKey, 'Content-Type': 'application/json' },
       ...(check.body ? { body: JSON.stringify(check.body) } : {}),
       signal: AbortSignal.timeout(15000),

@@ -338,27 +338,60 @@ async function showFeatureManagement(id, selectedMember) {
     notify('Your permission to manage access changed.',true);
     return;
   }
+  renderMemberAccess(wedding,management,selectedMember);
+}
+function renderMemberAccess(wedding,management,selectedMember,focusId) {
+  const epoch = sessionEpoch;
   $('#main').innerHTML = renderFeatureManagement(wedding,management,access.available_feature_permissions,selectedMember);
-  const picker = $('#f-feature-member');
-  if (!picker) return;
-  picker.onchange = () => showFeatureManagement(id,picker.value).catch(error=>notify(error.message,true));
+  if (!management.members.length) return;
+  const controls = $('#member-access-controls'), picker = $('#f-feature-member');
+  picker.onchange = () => renderMemberAccess(wedding,management,picker.value,picker.id);
+  if (focusId) $('#'+focusId)?.focus();
   const member = management.members.find(m=>m.user_id===picker.value);
   if (!member) return;
-  for (const feature of Object.keys(member.grants)) {
-    const form = $('#grant-'+feature);
-    form.onsubmit = async event => {
-      event.preventDefault();
-      const submit = form.querySelector('button');
-      const level = new FormData(form).get('grant-level-'+feature);
-      submit.disabled=true;
-      try {
-        await api.request('rpc/update_feature_grant',{method:'POST',body:{w:id,recipient:member.user_id,feature,level}});
-        if (epoch!==sessionEpoch || !form.isConnected) return;
-        await showFeatureManagement(id,member.user_id);
-        if (epoch===sessionEpoch) notify('Feature access saved.');
-      } catch (error) {
-        if (epoch===sessionEpoch && form.isConnected) notify(error.message,true);
-      } finally { submit.disabled=false; }
+  const current = () => epoch===sessionEpoch && controls.isConnected;
+  async function saveAccess(command,changes,source,message,onSaved,onError) {
+    if (!current() || controls.disabled) return;
+    controls.disabled = true;
+    notify('Saving access…',true);
+    let result;
+    try {
+      result = await api.request('rpc/'+command,{method:'POST',body:{w:wedding.id,recipient:member.user_id,...changes}});
+    } catch (error) {
+      if (current()) {
+        controls.disabled = false;
+        onError?.();
+        source.focus();
+        notify(error.message,true);
+      }
+      return;
+    }
+    if (current()) {
+      controls.disabled = false;
+      onSaved(result);
+      notify(message);
+    }
+  }
+  if (member.is_active!==false) for (const feature of Object.keys(member.grants)) {
+    const select = $('#f-grant-level-'+feature);
+    select.onchange = () => {
+      const level = select.value;
+      if (level===member.grants[feature]) return;
+      return saveAccess('update_feature_grant',{feature,level},select,'Feature access saved.',()=>{
+        member.grants[feature] = level;
+        select.focus();
+      },()=>{ select.value = member.grants[feature]; });
+    };
+  }
+  if (management.owner && typeof member.is_active==='boolean') {
+    const toggle = $('#member-access-toggle');
+    toggle.onclick = async () => {
+      const active = !member.is_active;
+      if (!active && !window.confirm(`Remove ${member.display_name} from ${wedding.name}? You can restore their access here.`)) return;
+      await saveAccess('set_wedding_member_active',{active},toggle,
+        active?'Wedding access restored.':'Member removed from wedding.',updated=>{
+          renderMemberAccess(wedding,updated,member.user_id,toggle.id);
+        });
     };
   }
 }

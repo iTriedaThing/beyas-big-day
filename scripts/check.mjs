@@ -18,4 +18,13 @@ for(const name of (await readdir('docs')).filter(name=>name.endsWith('.html'))){
   assert.match(html,/name="viewport"/);assert.match(html,/Content-Security-Policy/);
 }
 assert.ok(!(await readFile('docs/config.js','utf8')).includes('sb_secret_'));
-console.log('JavaScript syntax, static entry assets and Pages-relative paths passed. No build step or production dependencies.');
+console.log('JavaScript syntax, static entry assets and Pages-relative paths passed. No production dependencies.');
+
+for(const name of await readdir('scripts')){
+  if(/\.m?js$/.test(name)) execFileSync(process.execPath,['--check','scripts/'+name],{stdio:'inherit'});
+}
+const {target}=await import('./environment.mjs');
+const {config}=target('production');
+assert.equal(config.supabaseUrl,'https://nennjenlgfkblsmpkzfr.supabase.co');
+assert.match(config.publishableKey,/^sb_publishable_[A-Za-z0-9_-]{20,}$/);
+console.log('Script syntax and production public configuration passed.');
