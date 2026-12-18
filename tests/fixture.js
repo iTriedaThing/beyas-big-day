@@ -78,14 +78,19 @@ export function installMock(menuEstimate, {demoAccess,starterCriteria,legacyColo
   const realFetch=globalThis.fetch;
   const pendingLinks=new Map();
   const delegated={};
+  const partnerOverrides={};
+  let partnerActive=true;
   globalThis.fetch=async (url,options={})=>{
     if(!String(url).startsWith('https://fixture.supabase.co/'))return realFetch(url,options);
     const bearer=options.headers?.Authorization?.slice(7);
-    const grants=demoAccess?.permissions(bearer);
+    const selectedGrants=demoAccess?.permissions(bearer);
+    const grants=selectedGrants && Object.fromEntries(Object.entries({...selectedGrants,...partnerOverrides})
+      .filter(([,level])=>level!=='none'));
     const denied=()=>Response.json({message:'Feature access required'},{status:403});
     if(demoAccess && !String(url).includes('/auth/') && !grants && bearer!=='fixture')return denied();
     if(String(url).includes('/storage/v1/object/')){
       if(grants){
+        if(!partnerActive)return denied();
         const feature=String(url).includes('/menu-photos/')?'menu':'vendors';
         if(!grants[feature] || (options.method==='POST' && grants[feature]==='view'))return denied();
       }
@@ -104,13 +109,35 @@ export function installMock(menuEstimate, {demoAccess,starterCriteria,legacyColo
     }
     let path=String(url).split('/rest/v1/')[1];
     if(path==='rpc/planner_access')return Response.json({
-      operator:!grants,weddings:[{id:w,name:fixture.wedding.name,...(demoAccess?{
-        is_owner:!grants,can_manage_features:Object.values(grants||{}).includes('manage')
+      operator:!grants,weddings:grants && !partnerActive ? [] : [{id:w,name:fixture.wedding.name,...(demoAccess?{
+        is_owner:!grants,can_manage_features:!grants || Object.values(grants).includes('manage')
       }:{})}],
       ...(demoAccess?{feature_permissions_ready:true}:{}),
-      ...(grants?{available_feature_permissions:demoAccess.available}:{}),
+      ...(demoAccess?{available_feature_permissions:demoAccess.available}:{}),
       incoming:[],outgoing:grants?[]:[...pendingLinks.values()],accepted_wedding:null
     });
+    if (grants && !partnerActive) {
+      return path==='rpc/shared_planner_snapshot' ? Response.json(null) : denied();
+    }
+    if (demoAccess && !grants && ['rpc/feature_management','rpc/update_feature_grant','rpc/set_wedding_member_active'].includes(path)) {
+      if (body.w!==w || (path!=='rpc/feature_management' && body.recipient!==b)) return denied();
+      const roster=()=>Response.json({owner:true,members:[{
+        user_id:b,display_name:fixture.members.find(m=>m.user_id===b).display_name,is_active:partnerActive,
+        grants:partnerActive ? Object.fromEntries(Object.keys(demoAccess.available)
+          .map(feature=>[feature,partnerOverrides[feature] || (feature==='vendors'?'view':'none')])) : {}
+      }]});
+      if (path==='rpc/feature_management') return roster();
+      if (path==='rpc/set_wedding_member_active' && typeof body.active==='boolean') {
+        partnerActive=body.active;
+        return roster();
+      }
+      if (path==='rpc/update_feature_grant' && partnerActive && Object.hasOwn(demoAccess.available,body.feature) &&
+        (body.level==='none' || demoAccess.available[body.feature].includes(body.level))) {
+        partnerOverrides[body.feature]=body.level;
+        return Response.json(null);
+      }
+      return denied();
+    }
     if(grants && path!=='rpc/shared_planner_snapshot'){
       if(path==='rpc/feature_management' || path==='rpc/update_feature_grant'){
         return demoAccess.manage(path,body,grants,delegated);
