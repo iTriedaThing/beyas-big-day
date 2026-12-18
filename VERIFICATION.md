@@ -46,6 +46,16 @@ The browser fixture and automated tests use synthetic sessions and never change 
 2. On both screens verify **one Wedding shoes expense**, **one $100 payment**, **$100 forecast**, **$100 paid**, and **$0 owed** for that purchase. No installment is necessary. Wedding paid increases by $100; Catering’s balance remains unchanged.
 3. Try a planned expense with a blank target: it must be flagged **Awaiting estimate**, with the overall forecast marked incomplete. An explicit zero target or zero agreed price must remain zero. A free paid-in-full purchase must create no zero-dollar payment.
 
+## Rendering during refresh
+
+Use a fictional wedding with enough guests and vendors to scroll. Repeat on desktop and a touch screen.
+
+1. In Budget, Guest list, Menu, Seating, reception floor and vendor comparisons, scroll down and across where possible. Focus a selector or select part of a search term. Wait through an idle refresh. Confirm the request completes and the same control, selection, scroll offsets and floor zoom remain. Repeat with a partially filled expense form.
+2. Have a second owner change the wedding name. Check that the new name appears once and search focus, selection, scroll position and the unsaved form survive. Check the next unchanged refresh leaves the new view intact.
+3. Hold a table move across a refresh and then across an unrelated partner edit. Release and verify one save in each case. Check the position as the second owner and in a fresh session. Cancel with Escape or touch cancellation and expect no save. On desktop, also drag an unassigned guest across a refresh.
+4. Repeat while another owner moves a table. Expect the newer floor plan and a conflict message with no stale write. Revoke a collaborator’s Seating Edit during a drag. When the permission response arrives, verify the controls disappear immediately and releasing cannot save.
+5. With unchanged data, verify a failed photo retries, loaded photos stay cached, a pending save can be retried and crossing midnight in the wedding time zone updates date-sensitive labels.
+
 ## Retry and simultaneous edits
 
 1. With test data, use browser network tools to interrupt a payment response after the request is sent. If you cannot time that accurately, use Offline before Save to verify the recoverable UI, and rely on the local retry tests for the lost-response case.

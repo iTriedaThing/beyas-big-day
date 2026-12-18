@@ -32,7 +32,8 @@ test('feedback flows render and save through the app; Forecast survives polling 
     querySelectorAll(){return [];}
     showModal(){this.open=true;}
     close(){this.open=false;this.listeners.get('close')?.();}
-    append(){}reset(){}scrollIntoView(){}focus(){}select(){}setSelectionRange(){}
+    append(){}reset(){}scrollIntoView(){}focus(options){this.focusOptions=options;}select(){}
+    setSelectionRange(...args){this.selection=args;}
     addEventListener(name,handler){this.listeners.set(name,handler);}
   }
   const el=id=>{if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);};
@@ -55,6 +56,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
     constructor(...args) { super(...args); sockets.push(this); }
   };
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline, rejectSeat;
+  let partnerVersion=0;
   const archiveRequests=[], grantRequests=[], membershipRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[], resizeRequests=[];
   let managesAsOwner=false, memberActive=true, moodboardGrant='view', rejectGrant=false;
   const management=()=>({owner:managesAsOwner,members:[{user_id:'third-member',display_name:'Third member',
@@ -134,6 +136,11 @@ test('feedback flows render and save through the app; Forecast survives polling 
     }
     if(historyDelay&&String(url).includes('/record_history?'))await historyDelay;
     if(snapshotDelay&&String(url).includes('/rpc/budget_snapshot'))await snapshotDelay;
+    if(partnerVersion && String(url).endsWith('/rpc/budget_snapshot')) {
+      const snapshot=await response.json();
+      snapshot.wedding.name='Updated wedding '+partnerVersion;
+      return Response.json(snapshot);
+    }
     return response;
   };
   const settle=async()=>{for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));};
@@ -146,6 +153,26 @@ test('feedback flows render and save through the app; Forecast survives polling 
   const checkFilter=(guestFilterGroup,value)=>listeners.get('change')({target:{checked:true,value,dataset:{guestFilterGroup}}});
   const clearFilters=async view=>listeners.get('click')({target:el(view+'-clear-guest-filters')});
   const submit=async (values,expectedError=/^$/)=>{el('edit-form').values=values;await el('edit-form').onsubmit({preventDefault(){},currentTarget:el('edit-form')});await settle();assert.match(el('form-error').textContent,expectedError);};
+  await t.test('identical owner reads keep the planner and editor mounted, but a new wedding day redraws',async()=>{
+    const writes=el('main').htmlWrites, accountWrites=el('account').htmlWrites;
+    await click('expense-new');
+    const field=el('f-title');
+    field.value='Unsaved draft';
+    await click('refresh');
+    assert.equal(el('main').htmlWrites,writes);
+    assert.equal(el('account').htmlWrites,accountWrites);
+    assert.equal(el('f-title'),field);
+    assert.equal(field.value,'Unsaved draft');
+    assert.equal(el('editor').open,true);
+    el('cancel').onclick();
+    scrollRestores.length=0;
+    const now=Date.now();
+    t.mock.timers.setTime(now+86400000);
+    await click('refresh');
+    assert.equal(el('main').htmlWrites,writes+1);
+    t.mock.timers.setTime(now);
+    await click('refresh');
+  });
   await click('task-new');
   assert.equal(el('editor').open,true);
   assert.equal(rootClasses.has('editor-open'),true);
@@ -155,6 +182,11 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.equal(focusedAction,'task-new');
   assert.match(el('main').innerHTML,/class="intro-note"[\s\S]*class="intro-countdown"/);
   assert.match(el('main').innerHTML,/class="forecast-link"/);
+  const chart=el('comparison');
+  await click('refresh');
+  assert.equal(el('comparison'),chart);
+  // Check that a partner change also preserves the selected chart.
+  partnerVersion++;
   listeners.get('change')({target:{id:'comparison',value:'forecast'}});
   const polls=()=>[...timeouts].filter(([,ms])=>ms===20000 || ms===120000);
   function poll() {
@@ -244,6 +276,22 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('unassigned-guest-results').innerHTML,/Sam Rivera/);
   assert.doesNotMatch(el('unassigned-guest-results').innerHTML,/Alex Rivera/);
   assert.equal(el('f-seating-search'),searchField);
+  await t.test('a guest drag keeps its source until release and then shows the latest partner edit',async()=>{
+    const source=el('reception-guest-sam');
+    source.dataset.id='sam';
+    listeners.get('dragstart')({target:{closest:()=>source},dataTransfer:{setData(){}}});
+    const writes=el('main').htmlWrites;
+    for (let i=0;i<2;i++) {
+      partnerVersion++;
+      await click('refresh');
+      assert.equal(el('main').htmlWrites,writes);
+      assert.equal(el('reception-guest-sam'),source);
+    }
+    source.listeners.get('dragend')();
+    assert.equal(el('main').htmlWrites,writes+1);
+    assert.ok(el('main').innerHTML.includes('Updated wedding '+partnerVersion));
+    assert.equal(seatingRequests.length,0);
+  });
   await t.test('exact-chair save preserves search and other event placements',async()=>{
     await click('reception-guest','sam');
     await click('reception-chair','head','1');
@@ -279,6 +327,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('tab-guests');
   assert.match(el('main').innerHTML,/id="guests-clear-guest-filters" hidden/);
   checkFilter('rsvp','no');
+  const results=el('guest-results');
+  await click('refresh');
+  assert.equal(el('guest-results'),results);
+  partnerVersion++;
   assert.match(el('guest-results').innerHTML,/Jules Chen/);
   assert.doesNotMatch(el('guest-results').innerHTML,/Morgan Chen/);
   poll();await settle();
@@ -304,7 +356,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
     assert.match(el('guest-results').innerHTML,/Morgan Chen/);
     assert.doesNotMatch(el('guest-results').innerHTML,/Jules Chen/);
     await click('refresh');
-    assert.match(el('main').innerHTML,/id="guests-clear-guest-filters">Clear Selection/);
+    assert.equal(el('guests-clear-guest-filters').hidden,false);
     await clearFilters('guests');
     assert.equal(el('f-guest-table').value,'');
     assert.equal(el('guests-clear-guest-filters').hidden,true);
@@ -315,6 +367,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
     checkFilter('rsvp','no');
     assert.match(el('guest-results').innerHTML,/No matches just yet/);
     await clearFilters('guests');
+    partnerVersion=0;
     await click('refresh');
     assert.match(el('main').innerHTML,/id="f-guest-search"[^>]*value="Chen"/);
     assert.match(el('main').innerHTML,/id="f-guest-view"[^>]*>[\s\S]*?<option value="all" selected>/);
@@ -439,6 +492,18 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.match(el('main').innerHTML,/Updated first look/);
   await click('itinerary-delete',itineraryId);await submit({confirm:'DELETE'});assert.ok(!el('main').innerHTML.includes('Updated first look'));assert.match(el('main').innerHTML,/Maya gets ready/);
   await click('tab-menu');assert.match(el('main').innerHTML,/A menu to remember/);assert.match(el('main').innerHTML,/Garden vegetable tart/);
+  await t.test('a partner edit restores menu search focus and backward selection without scrolling',async()=>{
+    const field=el('f-menu-search');
+    document.activeElement=Object.assign(field,{closest:()=>null,selectionStart:1,selectionEnd:3,selectionDirection:'backward'});
+    partnerVersion++;
+    await click('refresh');
+    document.activeElement=null;
+    assert.notEqual(el('f-menu-search'),field);
+    assert.deepEqual(el('f-menu-search').focusOptions,{preventScroll:true});
+    assert.deepEqual(el('f-menu-search').selection,[1,3,'backward']);
+    partnerVersion=0;
+    await click('refresh');
+  });
   await click('menu-course-new');await submit({name:'Desserts',sort_order:'3'});
   const dessertId=el('main').innerHTML.match(/<h3>Desserts<\/h3>[\s\S]*?data-action="menu-course-edit" data-id="([^"]+)"/)[1];
   await click('menu-dish-new');await submit({name:'Lemon cakes',course_id:dessertId,vendor_id:'vendor',pricing_basis:'per_quantity',price:'3.25',quantity:'90',unit:'cake',selected:'on',rating:'5',notes:'Lemon zest'});
@@ -581,6 +646,9 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('wedding-access');
   await click('open-wedding',secondWedding.id);
   assert.match(el('main').innerHTML,/tab-guests" aria-pressed="true"[\s\S]*Shared guest/);
+  const sharedWrites=el('main').htmlWrites;
+  await click('refresh');
+  assert.equal(el('main').htmlWrites,sharedWrites,'identical scoped data leaves the guest list intact');
   assert.doesNotMatch(el('main').innerHTML,/data-action="(?:tab-budget|tab-seating|guest-rsvp)"/);
   sharedSnapshot.permissions.guests='edit';
   poll();await settle();
@@ -823,6 +891,8 @@ test('feedback flows render and save through the app; Forecast survives polling 
     assert.equal(queued.weddingId,secondWedding.id);
     assert.deepEqual(queued.requiredGrants,{guests:'edit'});
     assert.match(storage.get(pendingKey),/Private dietary request/);
+    await refreshShared();
+    assert.match(el('main').innerHTML,/Retry pending save/,'new pending operation is visible even with an identical snapshot');
     sharedSnapshot.permissions.moodboard='none';
     await refreshShared();
     assert.deepEqual(JSON.parse(storage.get(pendingKey)),queued);

@@ -46,15 +46,17 @@ test('saved canvas bounds stay fixed with tables at the edge, moved inward or ab
   assert.equal(canResizeReceptionFloor(smallRoom,'narrower'),false);
 });
 
-test('dragging a table card saves the release position and leaves chair controls alone',()=>{
+test('table gestures finish once, ignore chairs and never save after cancellation or detachment',async()=>{
   const handlers=new Map(), saves=[];
-  let captures=0;
+  let captures=0, finishes=0, reject=false;
   const table={
+    isConnected:true,
     dataset:{floorTable:'head',floorX:'155',floorY:'230'},style:{},hasAttribute:()=>true,
     classList:{add(){},remove(){}},setPointerCapture(){captures++;}
   };
   const surface={dataset:{width:'1448',height:'788',revision:'7'},style:{setProperty(){}},children:[table]};
   const viewport={
+    isConnected:true,
     scrollLeft:0,scrollTop:0,clientWidth:800,clientHeight:500,focus(){},
     firstElementChild:{firstElementChild:surface,style:{}},parentElement:{querySelector:()=>({})},
     classList:{remove(){}},addEventListener:(name,handler)=>handlers.set(name,handler)
@@ -65,19 +67,44 @@ test('dragging a table card saves the release position and leaves chair controls
   const fire=(type,clientX,clientY,target=body)=>handlers.get(type)({
     type,clientX,clientY,target,isPrimary:true,button:0,pointerId:1,pointerType:'mouse',preventDefault(){}
   });
-  mountReceptionFloor(viewport,{zoom:2,x:0,y:0},{
-    canStartMove:()=>true,saveMove:async(...args)=>{saves.push(args);}
+  const controls=mountReceptionFloor(viewport,{zoom:2,x:0,y:0},{
+    canStartMove:()=>true,onGestureEnd:()=>finishes++,
+    saveMove:async(...args)=>{
+      if (reject) throw new Error('Stale revision');
+      saves.push(args);
+    }
   });
   fire('pointerdown',10,10,chair);
   assert.equal(captures,0);
+  assert.equal(controls.interacting,false);
   fire('pointerdown',10,10);
   fire('pointermove',70,90);
+  assert.equal(controls.interacting,true);
   assert.equal(captures,1);
   assert.equal(table.style.left,'185px');
   assert.equal(saves.length,0);
-  fire('pointerup',90,100);
+  await fire('pointerup',90,100);
+  await fire('lostpointercapture');
+  assert.equal(controls.interacting,false);
+  assert.equal(finishes,1);
   assert.equal(table.style.left,'195px');
   assert.deepEqual(saves,[['head',{x:195,y:275},7]]);
+  for (const end of ['pointercancel','lostpointercapture','pointerup']) {
+    reject=end==='pointerup';
+    fire('pointerdown',10,10);
+    fire('pointermove',70,90);
+    await fire(end,70,90);
+    assert.equal(controls.interacting,false);
+    assert.equal(table.style.left,'155px');
+  }
+  assert.equal(finishes,4);
+  reject=false;
+  fire('pointerdown',10,10);
+  fire('pointermove',70,90);
+  viewport.isConnected=false;
+  await fire('pointerup',70,90);
+  assert.equal(finishes,4);
+  assert.equal(saves.length,1);
 });
 
 test('floor plan uses the same available chair targets and keeps read-only layouts visible',()=>{

@@ -43,6 +43,7 @@ let taskFilter = 'all', comparison = 'paid', scheduleFilter = 'upcoming', itiner
 let seatingEvent='reception', seatingUnit='', seatingSearch='';
 let receptionSelection=null, receptionDrag=null, receptionSaving=false, receptionMessage='';
 let receptionView='grid', floorCamera=null, floorControls=null;
+let snapshotText, renderedContext, deferredRender=false;
 let aisleOpen=null;
 const budgetActions = () => btn('expense-new','+ Add expense','','') + btn('payment-new','Record payment');
 const plannerSections = {
@@ -117,6 +118,8 @@ function reconcileScopedSave(wedding,snapshot) {
 }
 const discardedSaveNotice = 'Access changed. The pending save was removed from this tab.';
 function resetPrivateUI() {
+  snapshotText=renderedContext=undefined;
+  deferredRender=false;
   setPlannerColors(null);
   vendorComparison.reset();
   access=null; hubOptions=null; document.title='Our Big Day';
@@ -459,6 +462,16 @@ async function loadSnapshot() {
       renderAccount();
       return;
     }
+    if (shared && reconcileScopedSave(weddingId,snapshot)) notify(discardedSaveNotice,true);
+    // Compare the complete server response before adding defaults or derived
+    // meal estimates. A different order is safe to treat as a change.
+    const incoming = JSON.stringify(snapshot);
+    if (incoming===snapshotText && renderedContext===renderContext()) {
+      displayCurrentPhotos();
+      if (data.archive_files_pending) void cleanupArchiveFiles();
+      return true;
+    }
+    snapshotText=undefined;
     if (shared) {
       const grantChanged = data?.shared && Object.keys({...data.permissions,...snapshot.permissions})
         .some(feature=>data.permissions[feature] !== snapshot.permissions[feature]);
@@ -471,7 +484,6 @@ async function loadSnapshot() {
         clearReceptionSelection();
         receptionSaving=false;
       }
-      if (reconcileScopedSave(weddingId,snapshot)) notify(discardedSaveNotice,true);
       data = {
         guests:[],invitations:[],tasks:[],events:[],itinerary_items:[],vendors:[],expenses:[],
         categories:[],quotes:[],payments:[],installments:[],amendments:[],vendor_photos:[],
@@ -493,7 +505,8 @@ async function loadSnapshot() {
       if (menuFilters.vendor && !data.vendors.some(vendor=>vendor.id===menuFilters.vendor)) menuFilters.vendor='';
       menuPhotos.retain(new Set((data.menu_options||[]).map(dish=>dish.photo_path)));
       vendorPhotoCache.retain(new Set(data.vendor_photos.map(photo=>photo.storage_path)));
-      render();
+      renderSnapshot(grantChanged);
+      snapshotText=incoming;
       if (restoreComparison) restoreComparison();
       if (data.archive_files_pending) void cleanupArchiveFiles();
       return true;
@@ -505,7 +518,9 @@ async function loadSnapshot() {
     if(selectedCategory&&!data.categories.some(c=>c.id===selectedCategory))selectedCategory='';
     if(itineraryTrack&&!itineraryTracks(data).includes(itineraryTrack))itineraryTrack='';
     const restoreComparison = vendorComparison.open && rememberComparisonViewport();
-    totals = summarize(data); render();
+    totals = summarize(data);
+    renderSnapshot();
+    snapshotText=incoming;
     if (data.archive_files_pending) void cleanupArchiveFiles();
     if (restoreComparison) restoreComparison();
     if (subscriptionsChanged) connectLive();
@@ -584,11 +599,34 @@ function renderSharedWedding() {
       : tab==='seating' ? renderSeatingChart()
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>';
   renderPlanner(chrome,content);
-  if (tab==='menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
-  if (tab==='vendors') void displayPhotos(data.vendor_photos,'storage_path','data-photo',vendorPhotoCache);
   updateBackToTop();
 }
+function renderContext() {
+  return JSON.stringify([today(), Boolean(api.pending), api.session.user.email]);
+}
+
+// Keep the latest authorized data for version checks, but don't detach the
+// pointer capture or native drag source. Access changes always take priority.
+function renderSnapshot(grantChanged=false) {
+  if (!grantChanged && (floorControls?.interacting || receptionDrag)) {
+    deferredRender=true;
+    return;
+  }
+  const section=tab;
+  const scrollers='.table-wrap, .table-scroll';
+  const left=Array.from(document.querySelectorAll(scrollers),element=>element.scrollLeft);
+  render();
+  if (tab===section && left.some(Boolean)) {
+    document.querySelectorAll(scrollers).forEach((element,index)=>{
+      if (left[index]) element.scrollLeft=left[index];
+    });
+  }
+}
+function finishReceptionGesture() {
+  if (deferredRender) renderSnapshot();
+}
 function render() {
+  deferredRender=false;
   setPlannerColors(data.wedding);
   if (floorControls) floorCamera=floorControls.camera();
   floorControls=null;
@@ -598,7 +636,8 @@ function render() {
     guestFilters.table='';
   }
   const field = document.activeElement;
-  const searchFocused = ['f-seating-search','f-guest-search'].includes(field?.id);
+  const searchFocused = ['f-seating-search','f-guest-search','f-menu-search'].includes(field?.id);
+  const selectFocused = field?.tagName==='SELECT' && field.id && field.closest('#main');
   const searchSelection = searchFocused && [field.selectionStart,field.selectionEnd,field.selectionDirection];
   const dropdown = $('[data-guest-filter][open]');
   const filterFocus = field?.closest('[data-guest-filter], .clear-guest-filters') ? field.id : '';
@@ -616,7 +655,8 @@ function render() {
   if (isReceptionOverview() && data.reception_layout && receptionView==='floor') {
     const viewport = $('#reception-floor-viewport');
     if (viewport) floorControls=mountReceptionFloor(viewport,floorCamera,{
-      canStartMove:()=>canEditFeature(data,'seating') && !api.pending, saveMove:dragReceptionTable
+      canStartMove:()=>canEditFeature(data,'seating') && !api.pending, saveMove:dragReceptionTable,
+      onGestureEnd:finishReceptionGesture
     });
   }
   if (offsets && tab==='seating') {
@@ -631,6 +671,7 @@ function render() {
     nextSearch.focus({preventScroll:true});
     nextSearch.setSelectionRange(...searchSelection);
   }
+  if (selectFocused) document.getElementById(field.id)?.focus({preventScroll:true});
   if (focusId && tab==='seating') {
     const next = document.getElementById(focusId);
     const table = field.dataset.id;
@@ -640,6 +681,8 @@ function render() {
   const nextDropdown = dropdown && $('#'+dropdown.id);
   if (nextDropdown) nextDropdown.open=true;
   if (filterFocus) $('#'+filterFocus)?.focus({preventScroll:true});
+  displayCurrentPhotos();
+  renderedContext=renderContext();
 }
 function renderFullWedding() {
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
@@ -656,6 +699,8 @@ function renderFullWedding() {
     <nav class="planner-nav" id="planner-sections" aria-label="Planner sections">${plannerFeatures.filter(([id])=>id!=='archive'||Array.isArray(data.archive_entries)).map(([id,label],index)=>`<button type="button" data-action="tab-${id}" class="secondary" aria-pressed="${tab===id}"><span aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${label}</button>`).join('')}</nav>`;
   renderPlanner(chrome,section.render());
   updateBackToTop();
+}
+function displayCurrentPhotos() {
   if (tab === 'vendors') void displayPhotos(data.vendor_photos,'storage_path','data-photo',vendorPhotoCache);
   if (tab === 'menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
 }
@@ -1373,8 +1418,11 @@ async function cleanupArchiveFiles() {
     if (epoch!==sessionEpoch || w!==weddingId) return;
     const remaining=await api.request('rpc/pending_archive_files',{method:'POST',body:{w}});
     if (epoch===sessionEpoch && w===weddingId && data) {
-      data.archive_files_pending=remaining.length>0;
-      if (tab==='archive') render();
+      if (data.archive_files_pending !== (remaining.length>0)) {
+        data.archive_files_pending=remaining.length>0;
+        snapshotText=undefined;
+        if (tab==='archive') render();
+      }
     }
   } catch {
     if (epoch===sessionEpoch && w===weddingId) notify('Picture cleanup is pending. Retry it from the Archive.',true);
@@ -1616,11 +1664,14 @@ async function displayPhotos(records, pathField, attribute, cache) {
     if (!record[pathField]) return;
     // Bind to this render's nodes. A later render may show a replacement for the same record.
     const image = document.querySelector(`[${attribute}="${record.id}"]`);
-    if (!image) return;
+    if (!image || image.src) return;
     const error = document.querySelector(`[${attribute}-error="${record.id}"]`);
     try {
       const url = await cache.get(record[pathField]);
-      if (url && image.isConnected) image.src = url;
+      if (url && image.isConnected) {
+        image.src = url;
+        if (error) error.textContent='';
+      }
     } catch {
       if (error?.isConnected) error.textContent = 'Photo unavailable. Refresh to retry.';
     }
@@ -1866,7 +1917,7 @@ document.addEventListener('input',event=>{
     updateSeatingGuestResults();
     return;
   }
-  if(event.target.id==='f-menu-search'){menuFilters.search=event.target.value;const cursor=event.target.selectionStart;render();$('#f-menu-search').focus();$('#f-menu-search').setSelectionRange(cursor,cursor);return;}
+  if(event.target.id==='f-menu-search'){menuFilters.search=event.target.value;render();return;}
   if(event.target.id!=='f-guest-search')return;
   guestFilters.search=event.target.value;
   updateGuestResults();
@@ -1878,14 +1929,16 @@ document.addEventListener('dragstart',event=>{
   try {
     if (!selectReceptionGuest(source.dataset.id)) { event.preventDefault(); return; }
     const selection = receptionSelection;
-    receptionDrag=selection;
     event.dataTransfer.setData(receptionDragType,selection.guestId);
     event.dataTransfer.effectAllowed='move';
+    receptionDrag=selection;
     source.addEventListener('dragend',()=>{
       if (receptionDrag===selection) cancelReceptionSelection();
+      finishReceptionGesture();
     },{once:true});
     updateReceptionControls();
   } catch (error) {
+    clearReceptionSelection();
     event.preventDefault();
     notify(errorMessage(error),true);
   }

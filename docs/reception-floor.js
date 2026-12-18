@@ -69,7 +69,7 @@ export function zoomFloorCamera(camera,zoom,width,height,room) {
   };
 }
 
-export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove}) {
+export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove,onGestureEnd}) {
   const spacer=viewport.firstElementChild, surface=spacer.firstElementChild;
   const room={width:Number(surface.dataset.width),height:Number(surface.dataset.height)};
   const revision=Number(surface.dataset.revision), zoomLabel=viewport.parentElement.querySelector('output');
@@ -136,22 +136,27 @@ export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove})
       viewport.scrollTop=gesture.view.y-dy;
     }
   });
-  function finish(event) {
+  async function finish(event) {
     if (gesture?.pointerId!==event.pointerId) return;
     const active=gesture;
-    const {table,origin,moved}=active;
     gesture=null;
-    viewport.classList.remove('panning');
-    if (!table) return;
-    table.classList.remove('moving');
-    blockClick=!!moved;
-    if (!moved) return;
-    const point=event.type==='pointerup' ? positionAt(active,event) : origin;
-    setTablePosition(table,point);
-    if (point.x===origin.x && point.y===origin.y) return;
-    saveMove(table.dataset.floorTable,point,revision).catch(()=>{
-      if (table.isConnected) setTablePosition(table,origin);
-    });
+    if (!viewport.isConnected) return;
+    const {table,origin,moved}=active;
+    try {
+      viewport.classList.remove('panning');
+      if (!table) return;
+      table.classList.remove('moving');
+      blockClick=!!moved;
+      if (!moved) return;
+      const point=event.type==='pointerup' ? positionAt(active,event) : origin;
+      setTablePosition(table,point);
+      if (point.x===origin.x && point.y===origin.y) return;
+      await saveMove(table.dataset.floorTable,point,revision).catch(()=>{
+        if (table.isConnected) setTablePosition(table,origin);
+      });
+    } finally {
+      if (viewport.isConnected) onGestureEnd?.();
+    }
   }
   for (const event of ['pointerup','pointercancel','lostpointercapture']) viewport.addEventListener(event,finish);
   viewport.addEventListener('keydown',event=>{
@@ -169,7 +174,7 @@ export function mountReceptionFloor(viewport, previous, {canStartMove,saveMove})
     event.stopPropagation();
   },true);
 
-  return {camera,zoom(action) {
+  return {camera,get interacting(){return !!gesture;},zoom(action) {
     if (gesture) return;
     if (action==='fit') showCamera(fitCamera());
     else {

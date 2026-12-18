@@ -102,6 +102,12 @@ Hosted Supabase recorded the [wedding colors migration](supabase/migrations/2026
 - `docs/api.js` owns sessions, authenticated requests, live subscriptions, and pending saves. `supabase/migrations/` contains the corresponding database contracts in application order.
 - `scripts/` contains the local preview servers and checks. `tests/fixture.js` supplies the in-memory wedding shared by the mock preview and the app wiring test.
 
+### Refreshing an open planner
+
+The browser compares each complete snapshot with the previous response for the open wedding. It keeps one serialized copy in memory and clears it when leaving the wedding. An identical response skips budget calculations and leaves the current controls in place unless the wedding-local date, pending-save status or signed-in email changed. Refresh still checks access, retries missing photos and continues pending archive cleanup. A different response order can cause an extra redraw.
+
+During a reception drag or mouse pan, the planner accepts updated data and waits for the gesture to end before replacing the board. A changed floor revision blocks a stale move. Changes to feature permissions or loss of access take effect as soon as the response arrives.
+
 ### Visual seating
 
 **09 · Seating chart** opens on the reception. On desktop, the unassigned guest list sits beside the tables in saved display order. Drag one guest to an open, numbered chair, or select the guest and click a chair. **Choose chair by number** works with a keyboard or touch and supports tables of any size. Use **Cancel selection** or Escape to stop choosing a chair. A full table has no open chairs even if one or more occupants have **Any seat** assignments.
