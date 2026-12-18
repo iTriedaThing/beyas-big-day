@@ -54,6 +54,8 @@ The [vendor photo upload migration](supabase/migrations/20261128154300_fix_vendo
 
 The feature permissions release lets owners invite members with View, Edit, Delete or Manage on each planner card. Existing memberships become owners in their own weddings at cutover. See the [feature boundaries and access tests](FEATURE-PERMISSIONS.md) and the [hosted smoke test](BETA-ENROLLMENT-RUNBOOK.md#smoke-test-after-the-feature-permissions-rollout).
 
+In **Weddings & invitations → Manage feature access**, changing a dropdown saves that feature’s permission immediately. Wedding owners can select a collaborator and choose **Remove from wedding**. The collaborator loses all access to that wedding. Select the removed member and choose **Restore wedding access** to restore their previous grants. Planning records retain the member’s attribution. The member controls require the [wedding member access migration](supabase/migrations/20261218000000_wedding_member_access.sql).
+
 ### Vendor and package comparisons
 
 Use **Add note** on a vendor card to append tour observations, questions, or follow-ups. Use **Edit details** to revise an earlier note.

@@ -39,7 +39,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   const storage=new Map(), rootClasses=new Set(), scrollRestores=[];
   Object.assign(globalThis,{
     document:{hidden:false,body:{style:el('body').style,classList:{toggle(){}}},documentElement:{classList:{add:name=>rootClasses.add(name),remove:name=>rootClasses.delete(name)}},querySelector:s=>s.startsWith('#')&&s!=='#reception-floor-viewport'?el(s.slice(1)):null,querySelectorAll:()=>[],addEventListener:(name,handler)=>listeners.set(name,handler)},
-    window:{location:new URL('http://localhost/'),history:{replaceState(){}},scrollY:420,scrollTo:options=>scrollRestores.push(options),addEventListener:(name,handler)=>windowListeners.set(name,handler)},
+    window:{location:new URL('http://localhost/'),history:{replaceState(){}},confirm:()=>true,scrollY:420,scrollTo:options=>scrollRestores.push(options),addEventListener:(name,handler)=>windowListeners.set(name,handler)},
     sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     FormData:class extends Map{constructor(form){super(Object.entries(form.values||{}));}},
     setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length;},clearInterval(){},setTimeout:()=>1,clearTimeout(){},
@@ -47,7 +47,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
   });
   installMock(menuEstimate,{legacyColors:true});const mockFetch=globalThis.fetch;
   let historyDelay, snapshotDelay, secondWedding, archiveEntries, sharedSnapshot, archivePreviewDelay, guestSaveOffline, rejectSeat;
-  const archiveRequests=[], grantRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[], resizeRequests=[];
+  const archiveRequests=[], grantRequests=[], membershipRequests=[], guestRequests=[], planningRequests=[], seatingRequests=[], layoutRequests=[], resizeRequests=[];
+  let managesAsOwner=false, memberActive=true, moodboardGrant='view', rejectGrant=false;
+  const management=()=>({owner:managesAsOwner,members:[{user_id:'third-member',display_name:'Third member',
+    is_active:memberActive,grants:memberActive?{moodboard:moodboardGrant}:{}}]});
   globalThis.fetch=async(url,options)=>{
     if (String(url).endsWith('/rpc/change_reception_layout')) layoutRequests.push(JSON.parse(options.body));
     if (String(url).endsWith('/rpc/resize_reception_room')) resizeRequests.push(JSON.parse(options.body));
@@ -56,11 +59,20 @@ test('feedback flows render and save through the app; Forecast survives polling 
       if (rejectSeat) return Response.json({message:'The seating plan changed. Refresh and reopen it before saving.'},{status:400});
     }
     if (sharedSnapshot && String(url).endsWith('/rpc/feature_management')) {
-      return Response.json({owner:false,members:[{user_id:'third-member',display_name:'Third member',grants:{moodboard:'view'}}]});
+      return Response.json(management());
     }
     if (sharedSnapshot && String(url).endsWith('/rpc/update_feature_grant')) {
-      grantRequests.push(JSON.parse(options.body));
+      const change=JSON.parse(options.body);
+      grantRequests.push(change);
+      if (rejectGrant) return Response.json({message:'Feature grant unavailable'},{status:403});
+      moodboardGrant=change.level;
       return Response.json(null);
+    }
+    if (sharedSnapshot && String(url).endsWith('/rpc/set_wedding_member_active')) {
+      const change=JSON.parse(options.body);
+      membershipRequests.push(change);
+      memberActive=change.active;
+      return Response.json(management());
     }
     if (sharedSnapshot && String(url).endsWith('/rpc/save_guest_record')) {
       const body=JSON.parse(options.body);
@@ -794,10 +806,25 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('feature-management',secondWedding.id);
   assert.match(el('main').innerHTML,/Manage feature access[\s\S]*Third member/);
   assert.doesNotMatch(el('main').innerHTML,/value="manage"/);
-  const grantForm=el('grant-moodboard');
-  grantForm.values={'grant-level-moodboard':'edit'};
-  await grantForm.onsubmit({preventDefault(){},currentTarget:grantForm});
+  assert.doesNotMatch(el('main').innerHTML,/Save Mood board access|Remove from wedding/);
+  const grantSelect=el('f-grant-level-moodboard');
+  grantSelect.value='edit';
+  await grantSelect.onchange();
   assert.deepEqual(grantRequests,[{w:secondWedding.id,recipient:'third-member',feature:'moodboard',level:'edit'}]);
+  rejectGrant=true;
+  grantSelect.value='delete';
+  await grantSelect.onchange();
+  assert.equal(grantSelect.value,'edit');
+  assert.match(el('notice').textContent,/Feature grant unavailable/);
+  managesAsOwner=true;
+  await click('feature-management',secondWedding.id);
+  await el('member-access-toggle').onclick();
+  assert.match(el('main').innerHTML,/Third member \(removed\)[\s\S]*Restore wedding access/);
+  assert.doesNotMatch(el('main').innerHTML,/f-grant-level-moodboard/);
+  await click('feature-management',secondWedding.id);
+  await el('member-access-toggle').onclick();
+  assert.equal(el('f-grant-level-moodboard').value,'edit');
+  assert.deepEqual(membershipRequests,[false,true].map(active=>({w:secondWedding.id,recipient:'third-member',active})));
   await click('logout');
   assert.equal(document.title,'Our Big Day');
   assert.doesNotMatch(el('main').innerHTML,/Second wedding|Second-only guest/);
