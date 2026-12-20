@@ -46,6 +46,18 @@ test('grant pickers show supported levels and limit manager delegation',()=>{
   assert.doesNotMatch(managerMarkup,/value="manage"|grant-guests/);
 });
 
+test('feature access identifies members by account email when available',()=>{
+  const members=[
+    {user_id:'first',display_name:'Sam',email:'sam&team@example.invalid',grants:{}},
+    {user_id:'second',display_name:'Sam',email:'sam@example.invalid',is_active:false,grants:{}},
+    {user_id:'third',display_name:'Morgan',grants:{}}
+  ];
+  const markup=renderFeatureManagement(single.weddings[0],{owner:true,members},{},'second');
+  assert.match(markup,/<option value="first" >Sam • sam&amp;team@example\.invalid<\/option>/);
+  assert.match(markup,/<option value="second" selected>Sam • sam@example\.invalid \(removed\)<\/option>/);
+  assert.match(markup,/<option value="third" >Morgan<\/option>/);
+});
+
 test('shared invitation URL retains the app path and removes previous auth parameters',()=>{
   const created=invitationURL(base+'?code=private#access_token=private',id);
   assert.equal(created,base+'?invitation='+id);

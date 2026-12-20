@@ -122,7 +122,7 @@ export function installMock(menuEstimate, {demoAccess,starterCriteria,legacyColo
     if (demoAccess && !grants && ['rpc/feature_management','rpc/update_feature_grant','rpc/set_wedding_member_active'].includes(path)) {
       if (body.w!==w || (path!=='rpc/feature_management' && body.recipient!==b)) return denied();
       const roster=()=>Response.json({owner:true,members:[{
-        user_id:b,display_name:fixture.members.find(m=>m.user_id===b).display_name,is_active:partnerActive,
+        user_id:b,display_name:fixture.members.find(m=>m.user_id===b).display_name,email:'partner@example.invalid',is_active:partnerActive,
         grants:partnerActive ? Object.fromEntries(Object.keys(demoAccess.available)
           .map(feature=>[feature,partnerOverrides[feature] || (feature==='vendors'?'view':'none')])) : {}
       }]});

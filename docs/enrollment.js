@@ -26,7 +26,7 @@ export function renderFeatureManagement(wedding, management, available, selected
     <p>${esc(wedding.name)}</p>
     ${member ? `<fieldset id="member-access-controls"><legend>Wedding members</legend>
       ${select('feature-member','Wedding member',management.members.map(m=>
-        [m.user_id,m.display_name+(m.is_active===false?' (removed)':'')]),member.user_id)}
+        [m.user_id,m.display_name+(m.email?' • '+m.email:'')+(m.is_active===false?' (removed)':'')]),member.user_id)}
       ${member.is_active===false
         ? '<p>This member’s wedding access is removed. Restoring access brings back their previous permissions.</p>'
         : `<p>Feature access saves when you change a selection.</p><div class="feature-grants">
