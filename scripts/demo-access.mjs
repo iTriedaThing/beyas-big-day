@@ -76,7 +76,7 @@ export function manage(path,body,grants,delegated){
   const user_id='00000000-0000-0000-0000-000000000003';
   if(features.length && path==='rpc/feature_management'){
     const editable=Object.fromEntries(features.map(key=>[key,delegated[key] || 'none']));
-    return Response.json({owner:false,members:[{user_id,display_name:'Taylor (demo)',grants:editable}]});
+    return Response.json({owner:false,members:[{user_id,display_name:'Taylor (demo)',email:'taylor@example.invalid',grants:editable}]});
   }
   if(features.includes(body.feature) && body.recipient===user_id && ['none','view','edit','delete'].includes(body.level)){
     delegated[body.feature]=body.level;
