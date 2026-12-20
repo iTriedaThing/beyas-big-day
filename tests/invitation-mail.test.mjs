@@ -175,17 +175,27 @@ test('manual mode and pending email controls',()=>{
 });
 
 test('production domain controls preflight and mail links, unknown URLs fail closed',async()=>{
-  const planner='https://ourbigdayplanner.com/';
+  const planner='https://app.ourbigdayplanner.com/';
   const settings=name=>name==='PLANNER_URL'?planner:env(name);
   const preflight=await handleInvitation(new Request(origin,{method:'OPTIONS'}),settings);
   assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),new URL(planner).origin);
-  assert.equal((await handleInvitation(request(),()=>origin)).status,503);
+  for(const bad of [origin,'https://ourbigdayplanner.com/',planner+'other','https://app.ourbigdayplanner.com.evil.invalid/']){
+    assert.equal((await handleInvitation(request(),()=>bad)).status,503);
+  }
+  const old=request();
+  old.headers.set('Origin','https://itriedathing.github.io');
+  assert.equal((await handleInvitation(old,settings)).status,403);
+  assert.equal((await handleInvitation(new Request(origin,{method:'OPTIONS'}),env))
+    .headers.get('Access-Control-Allow-Origin'),'https://itriedathing.github.io');
   let mail;
-  await handleInvitation(request(),settings,async(url,options)=>{
+  const current=request();
+  current.headers.set('Origin',new URL(planner).origin);
+  await handleInvitation(current,settings,async(url,options)=>{
     if(url.endsWith('/user'))return Response.json({id:'verified'});
     if(url.endsWith('claim_invitation_mail'))return Response.json(invite);
     if(url.includes('resend.com'))mail=JSON.parse(options.body);
     return Response.json({id:'sent'});
   });
   for(const body of [mail.text,mail.html])assert(body.includes(planner+'?invitation='+id));
+  assert(mail.html.includes(planner+'brand.svg'));
 });

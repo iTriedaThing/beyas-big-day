@@ -39,10 +39,14 @@ export function message(invite, id, copy = invitationCopy, planner = legacy) {
 
 export async function handleInvitation(request, env, send = fetch) {
   const planner = env('PLANNER_URL') ?? legacy;
-  if (![legacy,'https://ourbigdayplanner.com/'].includes(planner)) {
+  if (![legacy,'https://app.ourbigdayplanner.com/'].includes(planner)) {
     return Response.json({status:'invalid_planner_url'}, {status:503});
   }
   const headers = cors(planner);
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== headers['Access-Control-Allow-Origin']) {
+    return new Response(null,{status:403});
+  }
   function reply(status, code = 200) {
     return Response.json({status}, {headers, status:code});
   }

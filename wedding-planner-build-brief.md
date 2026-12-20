@@ -319,3 +319,9 @@ Staging now has a dedicated branch based on main with the environment foundation
 [PR #63](https://github.com/iTriedaThing/beyas-big-day/pull/63) (`482937c`) added the launcher and local-only shortcuts. Browser checks covered mixed permissions, reload, switching to owner and opening the second wedding. The mock simulates common edits and delegation. Verify database permissions with the SQL suite and hosted isolation during staging acceptance.
 
 **Staging remains paused.** The owner confirmed Cloudflare preview deployments are set to **None**. Keep the placeholder live and both existing Supabase projects running. Resume with a read-only capacity check, then follow [the staging steps above](#next-steps-once-capacity-is-available) once independent capacity is available and approved.
+
+## December 18, 2026 - Production hosting preparation
+
+The [release procedure](docs/deployment.md) supersedes the earlier apex and staging-first proposals. Keep the authenticated planner on `app.ourbigdayplanner.com` with the same Supabase project and Resend sender. Reserve the apex for an independent marketing release. Use the local demos, disposable PostgreSQL, reviewed PR and a separately approved Direct Upload while integrated staging is deferred. The staging placeholder stays live.
+
+The public Pages URL returned 404 during a repository visibility change despite a successful deployment. Preserving existing links is required. Prepare a fixed redirect separately from the application and test it at the original path. F06 adaptive sync and stable rendering reached main. Production multi-session acceptance is pending. F05 remains separate. The hosting milestone stays open until [operations checks](docs/production-operations.md) pass, old links work and main no longer publishes the planner.
