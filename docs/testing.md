@@ -17,6 +17,17 @@ The local server cannot establish real email delivery, hook and template wiring,
 4. For F06 open two authorized sessions. Confirm an edit appears after reopening as the same user and in the partner session. Check batching (150 ms), one trailing read on overlapping changes, hidden-tab pause and foreground catch-up, healthy owner reconciliation (120 s), restricted or disconnected fallback (20 s) and stable controls on identical snapshots. Allow request time. Check revocation after refresh and reconnect. See VERIFICATION.md.
 5. Compare live DNS and mail status with the baseline. Record version, test time and exceptions privately. Verify the redirect with old bookmarks, a previously installed shortcut and controlled pre-switch links. Check both 302 aliases. Monitor errors before resuming invitations.
 
+## Mobile keyboard acceptance
+
+Use a physical phone on a fictional-data preview. Record the device, OS, browser and whether the planner is open in a tab or installed. Check both modes separately where available. Start with Guest list search, then try Seating and Menu search and text, number and multiline fields in editor dialogs.
+
+- Open at the normal fit-to-screen scale. Tap a search field and confirm it and the caret stay visible above the keyboard without a scale change. Type, move the caret, then dismiss the keyboard and tap the same field again.
+- In Seating, tap **Search unassigned guests** with the field low on the screen. Check that the whole field clears the iPhone keyboard toolbar on the first tap. With the caret still in the field, swipe up and down past it and check that the page follows the gesture without snapping back.
+- Switch between fields with the keyboard open. In a long editor, scroll to a field near the bottom and confirm the field and caret are visible, including while typing multiple lines. Close the dialog and verify page scroll and opener focus return.
+- Pinch zoom before focusing and while editing. Check that the app preserves your scale and lets you scroll away from a focused field. Repeat with larger system or browser text settings. Check desktop layout and reception dragging as regressions.
+
+Emulation can check layout, selection and simulated viewport changes. It does not verify the system keyboard or installed-app behavior.
+
 ## Hosted acceptance
 
 Run `node scripts/smoke-test.mjs staging` after upload. The explicit alternatives are legacy (current Pages) and production (app subdomain after cutover). These check assets, configuration and anonymous database permission denials without account writes. For broader coverage run `node scripts/check-public-access.mjs staging --menu`. A 401 alone is insufficient. Expect Postgres 42501. Stop on unexpected results.

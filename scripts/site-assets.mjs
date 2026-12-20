@@ -10,7 +10,7 @@ const assets = `
   colors.css comparison.css seating.css styles.css tokens.css
   aisle.js api.js app.js archive.js budget.js colors.js comparison-editor.js
   comparison-view.js config.js criterion-catalog.js editor.js enrollment.js features.js
-  guest-filters.js guest-import.js itinerary.js menu.js permissions.js photo-cache.js
+  guest-filters.js guest-import.js itinerary.js keyboard.js menu.js permissions.js photo-cache.js
   planner-views.js planner.js reception-floor.js seating-editor.js seating.js sync.js
   ui.js vendor-comparison.js vendor-packages.js
 `.trim().split(/\s+/);

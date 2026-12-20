@@ -22,13 +22,14 @@ import {openPackageForm, packagePrice, renderPackageTerms} from './vendor-packag
 import {criterionCatalogForm} from './criterion-catalog.js';
 import {rememberComparisonViewport} from './comparison-view.js';
 import {setupEditor} from './editor.js';
+import {setupPageKeyboard} from './keyboard.js';
 import {createPhotoCache} from './photo-cache.js';
 import {djSongsTitle,djSongsTask,TASK_WINDOWS,DIETARY_FLAGS,GUEST_TAGS,STARTER_TASKS,householdGuests,guestSummary} from './planner.js';
 import {renderGuests,renderGuestHouseholds,renderPlanning,renderSpendingBreakdown,plannerOverview,displayDate} from './planner-views.js';
 import {guestFilterDefaults,hasClearableGuestFilters,selectionSummary} from './guest-filters.js';
 import {websiteLink,timeZones,countdown,attributionOptions,renderSchedule,upcomingVendorTours,renderMoodboard,pinterestBoard,validatePhoto} from './features.js';
 import {renderItinerary,itineraryTracks,itineraryRecord} from './itinerary.js';
-import {renderMenu,menuService,menuCourses,menuChoiceCourses,activeDishes,menuDiners,guestMeal,menuOptionRecord,menuEstimate,menuCSV,PRICE_BASES,MENU_SERVICE_STYLES} from './menu.js';
+import {renderMenu,renderMenuDishes,menuService,menuCourses,menuChoiceCourses,activeDishes,menuDiners,guestMeal,menuOptionRecord,menuEstimate,menuCSV,PRICE_BASES,MENU_SERVICE_STYLES} from './menu.js';
 
 const $ = s => document.querySelector(s);
 const initialAuthRedirect = takeAuthRedirect(window.location, window.history);
@@ -36,6 +37,7 @@ let inviteLink=invitationId(window.location.href), access=null, hubOptions=null;
 const amount = (name, label, value = null, required = false) => input(name, label, value === null ? '' : (value / 100).toFixed(2), 'text', `inputmode="decimal" ${required ? 'required' : ''} maxlength="14"`);
 const dialog = $('#editor');
 const editor = setupEditor(dialog, $('#editor-body'));
+setupPageKeyboard();
 let api, data, totals, weddingId, tab = 'budget', selectedExpense = '', selectedCategory = '', stopLive, sync, syncStatus = 'Connecting…', noticeTimer;
 let sessionEpoch = 0, handlingAuthRedirect = false;
 let guestFilters, seatingFilters, menuFilters;
@@ -1917,7 +1919,14 @@ document.addEventListener('input',event=>{
     updateSeatingGuestResults();
     return;
   }
-  if(event.target.id==='f-menu-search'){menuFilters.search=event.target.value;render();return;}
+  if (event.target.id==='f-menu-search') {
+    menuFilters.search=event.target.value;
+    $('#menu-dish-results').innerHTML=renderMenuDishes(data,menuFilters,data.shared ? {
+      readOnly:!canEditFeature(data,'menu'),canDelete:canDeleteFeature(data,'menu'),canSeeGuests:canViewGuestMeals(data)
+    } : undefined);
+    displayCurrentPhotos();
+    return;
+  }
   if(event.target.id!=='f-guest-search')return;
   guestFilters.search=event.target.value;
   updateGuestResults();
