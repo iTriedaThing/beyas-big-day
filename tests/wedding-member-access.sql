@@ -1,7 +1,7 @@
 -- Continue in the disposable wedding-colors transaction with the full permission stack.
 reset role;
 \ir ../supabase/migrations/20261218000000_wedding_member_access.sql
-\ir ../supabase/migrations/20261220174339_feature_access_member_email.sql
+\ir ../supabase/migrations/20261220174818_feature_access_member_email.sql
 
 create function pg_temp.assert_denied(statement text) returns void language plpgsql as $$
 begin
