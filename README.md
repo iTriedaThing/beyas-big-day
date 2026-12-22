@@ -2,13 +2,13 @@
 
 Beya is Ben + Maya’s couple name. The individual partners are Ben and Maya.
 
-Our Big Day is a private wedding planner. Beya’s Big Day is the original couple’s wedding. GitHub Pages serves the browser app from `docs/`. Supabase provides authentication, Postgres, row-level security, live updates, and private photo storage. The planner covers budgeting, vendors, guests and RSVPs, checklists, scheduling, inspiration, the day-of itinerary, menus, and seating. See the [build brief](wedding-planner-build-brief.md) and [beta enrollment runbook](BETA-ENROLLMENT-RUNBOOK.md).
+Our Big Day is a private wedding planner. Beya’s Big Day is the original couple’s wedding. Cloudflare Pages serves the packaged browser app at [app.ourbigdayplanner.com](https://app.ourbigdayplanner.com/). Supabase provides authentication, Postgres, row-level security, live updates, and private photo storage. The planner covers budgeting, vendors, guests and RSVPs, checklists, scheduling, inspiration, the day-of itinerary, menus, and seating. See the [build brief](wedding-planner-build-brief.md) and [beta enrollment runbook](BETA-ENROLLMENT-RUNBOOK.md).
 
 ## Production hosting transition
 
 [Operations and recovery](docs/production-operations.md) · [Release steps](docs/deployment.md) · [Validation](docs/testing.md)
 
-Target `https://app.ourbigdayplanner.com/` on Cloudflare Pages Direct Upload. Activation requires approval and live acceptance. Keep the existing Supabase project. Hosted staging is a notice only and does not gate this release. Verify the old URL and Pages source after any visibility change. Treat main as publishing until verified otherwise. The original Pages instructions below apply only while it serves the planner.
+Production uses Cloudflare Pages Direct Upload and the existing Supabase project. Hosted staging is a notice only. The apex and www are reserved for the landing page. See [legacy link maintenance](#github-pages).
 
 ## What ships
 
@@ -183,7 +183,7 @@ node scripts/setup.mjs
 node scripts/serve.mjs
 ```
 
-On Windows you can double-click **Start Local Planner.cmd** to run both commands. The first wedding opens automatically. Choose **Open as owner** or customize **Restricted member permissions** and open as that member. Use **Switch demo wedding** for the second site. Close the launcher window to stop both. Both are isolated local demos. See [contributing](CONTRIBUTING.md), [environment selection](docs/environments.md), [testing](docs/testing.md) and [release and rollback](docs/deployment.md). The Pages instructions below describe the current live system until an approved cutover.
+On Windows you can double-click **Start Local Planner.cmd** to run both commands. The first wedding opens automatically. Choose **Open as owner** or customize **Restricted member permissions** and open as that member. Use **Switch demo wedding** for the second site. Close the launcher window to stop both. Both are isolated local demos. See [contributing](CONTRIBUTING.md), [environment selection](docs/environments.md), [testing](docs/testing.md) and [release and rollback](docs/deployment.md).
 
 ## Set up Supabase (administrative, review before applying)
 
@@ -225,16 +225,9 @@ Private photos upload through authenticated Storage, then save metadata using th
 
 ## GitHub Pages
 
-**Legacy configuration.** Never re-enable main publication after the redirect is in service.
+The [old planner address](https://itriedathing.github.io/beyas-big-day/) is reserved for existing bookmarks and email links. A [separate public user site](https://github.com/iTriedaThing/itriedathing.github.io) provides the redirect after project Pages is disabled. Do not re-enable publication from this repository after the switch. Follow the [transition and verification steps](docs/deployment.md#preserve-old-links) before changing repository visibility.
 
-The repository remote is [iTriedaThing/beyas-big-day](https://github.com/iTriedaThing/beyas-big-day). The release source is **main → /docs**, and the app URL is [Beya’s big day](https://itriedathing.github.io/beyas-big-day/). Continue normal development on feature branches; promotion to `main` publishes the Pages frontend and requires release authorization.
-
-After reviewing the feature branch and authorizing its promotion to `main` and Pages publishing:
-
-1. Start a meaningful typed branch from current `main`, commit verified units there, push related commits together, and open a PR into `main`. Do not commit or push implementation directly to `main`. Merge only with approval; merging into `main` triggers Pages publication. Do not publish private wedding data, exports, or credentials in Git.
-2. Under **Settings → Pages → Deploy from a branch**, select **main → /docs**. All entry assets use relative paths; there is no SPA route rewrite or build action to configure.
-3. Set Supabase’s production Site URL and allowed redirect URL to the exact Pages project URL, including repository path and trailing slash: `https://itriedathing.github.io/beyas-big-day/`. Email links return to this page. The app validates the returned session with Supabase before using it, immediately removes tokens from the URL, and shows a new-password form for recovery/invite links. Confirmation links restore a normal session. Expired, malformed, or unsupported PKCE-code links show an actionable error; use the default implicit-flow email templates. Consult [Supabase redirect configuration](https://supabase.com/docs/guides/auth/redirect-urls).
-4. Open the published URL in a signed-out browser before signing in. Run the checks in [VERIFICATION.md](VERIFICATION.md) with test data before entering real prices or payments.
+Use `https://app.ourbigdayplanner.com/` as the Supabase Site URL. Keep the exact legacy callback on the allowlist during the transition. The app validates sessions with Supabase, removes credentials from the URL and supports implicit email callbacks. See [release instructions](docs/deployment.md#initial-cutover) and [verification](VERIFICATION.md).
 
 Routine completed units of work are committed and related commits are pushed together under the user’s standing Git workflow preference. No hosted migration, account provisioning, release promotion, or deployment is implied by a commit or push; those actions need separate authorization.
 
