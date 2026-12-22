@@ -1,6 +1,6 @@
 # Release and recovery
 
-**Legacy production URL** is https://itriedathing.github.io/beyas-big-day/ and the existing Supabase project. Check Settings → Pages after any visibility change. Treat main /docs as live until decoupled. Every merge requires approval. CI only validates. No change to hosting, accounts, DNS, shared data, SMTP or functions is authorized by this guide.
+**Legacy production URL** is https://itriedathing.github.io/beyas-big-day/ and the existing Supabase project. Check Settings → Pages after any visibility change. Treat main /docs as live until decoupled. Every merge requires approval. Cloudflare production publication requires separate approval. No change to hosting, accounts, DNS, shared data, SMTP or functions is authorized by this guide.
 
 GitHub Pages supports relative assets, query and fragment callbacks, custom domains and HTTPS. Its [usage limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) discourage password transactions and exclude commercial SaaS. A second Pages repository would also share browser origin on the same account. Use a separate [Cloudflare Pages Git project](https://developers.cloudflare.com/pages/get-started/git-integration/) for staging. The steps below use a separate production Direct Upload project. See [operations and prerequisites](production-operations.md).
 
@@ -23,6 +23,14 @@ Already connected in placeholder mode. Keep the notice running. These steps are 
 ## Production cutover after explicit approval
 
 Record the [recovery baseline](production-operations.md) first. Require the approved code review, successful CI, verified rollback route and separate approvals for merge, publication, DNS, Auth, function and mail. No migration or re-provisioning. Do not publish staging. Keep the previous app available until acceptance. If already offline, record the outage and agree on recovery before switching.
+
+### Routine Cloudflare releases through GitHub Actions
+
+Before enabling the workflow, configure the GitHub `cloudflare-production` environment with required reviewers, deployments from the `main` branch only, and administrator bypass disabled. Store `CLOUDFLARE_API_TOKEN` as an environment secret with Account → Cloudflare Pages → Edit on the account that owns `ourbigdayplanner-app`. Set the environment variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PAGES_PRODUCTION_BRANCH` to the confirmed account ID and the existing project's production branch.
+
+Each push to `main` runs validation and attaches the packaged frontend to the workflow run. To authorize publication, review the SHA and validation results in Actions, confirm any separately approved schema prerequisites and rollback target, then approve the `cloudflare-production` deployment. Verify the live smoke result and record the Cloudflare deployment ID. For rollback, hold pending approvals and follow [production operations](production-operations.md#rollback-with-approval).
+
+### Initial cutover
 
 1. Validate and package the approved commit per [operations](production-operations.md). In Cloudflare → Workers & Pages → Create application → Pages → Get started → Drag and drop your files, name the new project `ourbigdayplanner-app`. Use [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/). Upload only the printed production folder with index.html at its root. Review the file list → Save and Deploy. Record the assigned pages.dev hostname and deployment ID. Check `/release.json` and assets there. The origin guard deliberately blocks startup there. Never add it to Auth.
 2. Cloudflare → ourbigdayplanner.com → Overview must be Active. Compare DNS → Records to the export. In the new Pages project → [Custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/) → Set up a domain → `app.ourbigdayplanner.com`. Review and approve only the proposed `app` CNAME to the actual project pages.dev hostname. Stop on conflicts. Associate the hostname through Pages first. Wait for Active and a trusted certificate. Check CAA if pending. Test `curl.exe -I http://app.ourbigdayplanner.com/` and HTTPS. If needed, use a scoped Redirect Rule for HTTP on this host to HTTPS with the same path and query. Avoid changing zone-wide SSL behavior. Leave caching at Pages defaults, no Cache Everything or HTML/script rewriting. Disable injected analytics on callbacks. Run the production smoke command.

@@ -5,12 +5,22 @@ on:
   push:
     branches: [staging]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      upload-production-package:
+        type: boolean
+        default: false
+    outputs:
+      production-artifact-id:
+        value: ${{ jobs.validate.outputs.production-artifact-id }}
 permissions:
   contents: read
 jobs:
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      production-artifact-id: ${{ steps.production-artifact.outputs.artifact-id }}
     services:
       postgres:
         image: postgres:16
@@ -51,3 +61,28 @@ jobs:
           npm run reset-demo -- development
           npm run smoke-test -- development
       - run: psql -X -h 127.0.0.1 -U postgres -d planner_test -v ON_ERROR_STOP=1 -f tests/all.sql
+      - name: Identify the verified production package
+        if: inputs.upload-production-package
+        id: production-package
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(.local/production-*/)
+          if [[ ${#packages[@]} -ne 1 ]]; then
+            echo "::error::Expected exactly one generated production package"
+            exit 1
+          fi
+          package="${packages[0]%/}"
+          test -f "$package/index.html"
+          test -f "$package/_headers"
+          jq -e --arg sha "$GITHUB_SHA" \
+            '.environment == "production" and .commit == $sha' "$package/release.json"
+          echo "path=$package" >> "$GITHUB_OUTPUT"
+      - name: Upload the verified production package
+        if: inputs.upload-production-package
+        id: production-artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-production-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.production-package.outputs.path }}
+          if-no-files-found: error
