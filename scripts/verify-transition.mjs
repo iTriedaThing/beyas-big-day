@@ -17,7 +17,7 @@ for (const [path,file,type] of [
   ['', 'transition/index.html', /^text\/html\b/i],
   ['index.html', 'transition/index.html', /^text\/html\b/i],
   [invitation, 'transition/index.html', /^text\/html\b/i],
-  ['move.js', 'transition/move.js', /^(text|application)\/javascript\b/i],
+  ['move-v2.js', 'transition/move.js', /^(text|application)\/javascript\b/i],
   ['brand.svg', 'docs/brand.svg', /^image\/svg\+xml\b/i]
 ]) {
   const served=await get(legacy+path,type);
