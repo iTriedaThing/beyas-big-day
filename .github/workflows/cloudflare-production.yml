@@ -1,0 +1,82 @@
+name: Cloudflare Pages production
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/validation.yml
+    with:
+      upload-production-package: true
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: cloudflare-production
+      url: https://app.ourbigdayplanner.com/
+    concurrency:
+      group: cloudflare-pages-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.production-artifact-id }}
+          path: ${{ runner.temp }}/cloudflare-site
+          merge-multiple: true
+      - name: Verify release and install Wrangler
+        shell: bash
+        run: |
+          test -f "$RUNNER_TEMP/cloudflare-site/index.html"
+          test -f "$RUNNER_TEMP/cloudflare-site/_headers"
+          jq -e --arg sha "$GITHUB_SHA" \
+            '.environment == "production" and .commit == $sha' "$RUNNER_TEMP/cloudflare-site/release.json"
+          npm install --prefix "$RUNNER_TEMP/cloudflare-tools" --no-audit --no-fund wrangler@4.176.0
+      - name: Publish to Cloudflare Pages
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PAGES_PRODUCTION_BRANCH: ${{ vars.CLOUDFLARE_PAGES_PRODUCTION_BRANCH }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Configure the Cloudflare environment secret}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Configure the Cloudflare account ID}"
+          : "${PAGES_PRODUCTION_BRANCH:?Configure the Pages production branch}"
+          project=ourbigdayplanner-app
+          project_url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$project"
+          curl --fail --silent --show-error --max-time 30 \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$project_url" |
+            jq -e --arg branch "$PAGES_PRODUCTION_BRANCH" \
+              '.success and .result.production_branch == $branch'
+
+          main_ref=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main)
+          if [[ "${main_ref%%$'\t'*}" != "$GITHUB_SHA" ]]; then
+            echo "::error::This release was superseded by a newer main commit. Review that run instead."
+            exit 1
+          fi
+          "$RUNNER_TEMP/cloudflare-tools/node_modules/.bin/wrangler" pages deploy "$RUNNER_TEMP/cloudflare-site" \
+            --project-name "$project" --branch "$PAGES_PRODUCTION_BRANCH" --commit-hash "$GITHUB_SHA"
+      - name: Verify live revision and public access
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if node scripts/smoke-test.mjs production --menu; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              sleep 10
+            fi
+          done
+          exit 1
