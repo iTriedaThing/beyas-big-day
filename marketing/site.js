@@ -20,12 +20,14 @@ document.addEventListener('keydown', event => {
 });
 
 const links = [...document.querySelectorAll('#features nav a')];
+let updateDemo;
 function showFeature(selected) {
   for (const link of links) {
     document.querySelector(link.hash).hidden = link !== selected;
     if (link === selected) link.setAttribute('aria-current', 'true');
     else link.removeAttribute('aria-current');
   }
+  updateDemo?.(selected.hash.slice(1));
 }
 showFeature(links.find(link => link.hash === location.hash) || links[0]);
 for (const link of links) {
@@ -60,3 +62,10 @@ if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: re
   }, {threshold: 0.08});
   document.querySelectorAll('.paper, #how li, #faq h2, #beta .wrap').forEach(item => observer.observe(item));
 }
+
+// Keep the static gallery and navigation usable even if a sample asset fails.
+import('./demo.js').then(({installDemo}) => {
+  updateDemo = installDemo();
+}).catch(() => {
+  console.warn('The interactive sample could not load. Screenshots remain available.');
+});

@@ -9,6 +9,10 @@
   Cache-Control: public, max-age=0, must-revalidate
 /images/*
   Cache-Control: public, max-age=86400
+/demo*
+  Cache-Control: public, max-age=0, must-revalidate
+/sample.js
+  Cache-Control: public, max-age=0, must-revalidate
 /site.css
   Cache-Control: public, max-age=0, must-revalidate
 /site.js
