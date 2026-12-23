@@ -4,6 +4,10 @@ Beya is Ben + Maya’s couple name. The individual partners are Ben and Maya.
 
 Our Big Day is a private wedding planner. Beya’s Big Day is the original couple’s wedding. GitHub Pages serves the browser app from `docs/`. Supabase provides authentication, Postgres, row-level security, live updates, and private photo storage. The planner covers budgeting, vendors, guests and RSVPs, checklists, scheduling, inspiration, the day-of itinerary, menus, and seating. See the [build brief](wedding-planner-build-brief.md) and [beta enrollment runbook](BETA-ENROLLMENT-RUNBOOK.md).
 
+## Public landing page
+
+Run `node scripts/serve-marketing.mjs` to preview the independent public site. See [marketing review and release notes](MARKETING.md) for verified routes, assets, testing, closed beta status and deployment boundaries.
+
 ## Production hosting transition
 
 [Operations and recovery](docs/production-operations.md) · [Release steps](docs/deployment.md) · [Validation](docs/testing.md)
