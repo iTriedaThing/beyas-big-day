@@ -2,6 +2,16 @@ name: Cloudflare Pages production
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'marketing/**'
+      - 'MARKETING.md'
+      - 'README.md'
+      - 'tests/marketing*.test.mjs'
+      - 'scripts/serve-marketing.mjs'
+      - 'scripts/verify-marketing.mjs'
+      - 'scripts/sync-demo-core.mjs'
+      - 'beta-interest/**'
+      - '.github/workflows/cloudflare-marketing.yml'
 
 permissions:
   contents: read
@@ -61,9 +71,19 @@ jobs:
             jq -e --arg branch "$PAGES_PRODUCTION_BRANCH" \
               '.success and .result.production_branch == $branch'
 
-          main_ref=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main)
-          if [[ "${main_ref%%$'\t'*}" != "$GITHUB_SHA" ]]; then
-            echo "::error::This release was superseded by a newer main commit. Review that run instead."
+          # Marketing can ship while this planner release awaits approval.
+          git fetch --no-tags --depth=1 origin refs/heads/main
+          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- . \
+            ':(exclude,glob)marketing/**' \
+            ':(exclude,glob)MARKETING.md' \
+            ':(exclude,glob)README.md' \
+            ':(exclude,glob)tests/marketing*.test.mjs' \
+            ':(exclude,glob)scripts/serve-marketing.mjs' \
+            ':(exclude,glob)scripts/verify-marketing.mjs' \
+            ':(exclude,glob)scripts/sync-demo-core.mjs' \
+            ':(exclude,glob)beta-interest/**' \
+            ':(exclude,glob).github/workflows/cloudflare-marketing.yml'; then
+            echo "::error::Planner changes on main superseded this release. Review the newer run."
             exit 1
           fi
           "$RUNNER_TEMP/cloudflare-tools/node_modules/.bin/wrangler" pages deploy "$RUNNER_TEMP/cloudflare-site" \
