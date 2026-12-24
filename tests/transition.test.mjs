@@ -25,6 +25,7 @@ test('legacy bookmarks and invitations have one destination and no open redirect
   assert.equal(follow('?invitation=bad&access_token=ignored#//evil.invalid'),site);
   assert.equal(follow('?invitation='+id+'&return_to=https://evil.invalid/'),site+'?invitation='+id);
   const html=readFileSync('transition/index.html','utf8');
+  assert(html.includes('src="./move-v2.js"'));
   assert(html.includes('href="'+site+'"'));
   assert.match(html,/no-referrer/);
   assert.match(html,/default-src 'none'/);
