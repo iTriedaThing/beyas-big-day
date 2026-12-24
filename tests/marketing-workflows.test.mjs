@@ -43,3 +43,13 @@ test('marketing deploys only reviewed main content to its separate project', () 
   assert.match(marketing, /pages deploy "\$GITHUB_WORKSPACE\/marketing"/);
   assert.doesNotMatch(marketing, /ourbigdayplanner-app|cloudflare-production|secrets\.CLOUDFLARE_API_TOKEN/);
 });
+
+test('planner checks main in the checkout before publishing from runner temp', () => {
+  const steps = planner.split(/^      - /m);
+  const check = steps.findIndex(step => step.includes('git fetch '));
+  const deploy = steps.findIndex(step => step.includes('pages deploy '));
+  assert.ok(check > 0 && check < deploy);
+  assert.match(steps[check], /working-directory: \$\{\{ github\.workspace \}\}/);
+  assert.match(steps[check], /git diff --quiet "\$GITHUB_SHA" FETCH_HEAD/);
+  assert.match(steps[deploy], /working-directory: \$\{\{ runner\.temp \}\}/);
+});

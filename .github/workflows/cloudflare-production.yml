@@ -53,6 +53,25 @@ jobs:
           jq -e --arg sha "$GITHUB_SHA" \
             '.environment == "production" and .commit == $sha' "$RUNNER_TEMP/cloudflare-site/release.json"
           npm install --prefix "$RUNNER_TEMP/cloudflare-tools" --no-audit --no-fund wrangler@4.176.0
+      - name: Check for superseding planner releases
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          # Marketing can ship while this planner release awaits approval.
+          git fetch --no-tags --depth=1 origin refs/heads/main
+          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- . \
+            ':(exclude,glob)marketing/**' \
+            ':(exclude,glob)MARKETING.md' \
+            ':(exclude,glob)README.md' \
+            ':(exclude,glob)tests/marketing*.test.mjs' \
+            ':(exclude,glob)scripts/serve-marketing.mjs' \
+            ':(exclude,glob)scripts/verify-marketing.mjs' \
+            ':(exclude,glob)scripts/sync-demo-core.mjs' \
+            ':(exclude,glob)beta-interest/**' \
+            ':(exclude,glob).github/workflows/cloudflare-marketing.yml'; then
+            echo "::error::Planner changes on main superseded this release. Review the newer run."
+            exit 1
+          fi
       - name: Publish to Cloudflare Pages
         shell: bash
         working-directory: ${{ runner.temp }}
@@ -70,22 +89,6 @@ jobs:
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$project_url" |
             jq -e --arg branch "$PAGES_PRODUCTION_BRANCH" \
               '.success and .result.production_branch == $branch'
-
-          # Marketing can ship while this planner release awaits approval.
-          git fetch --no-tags --depth=1 origin refs/heads/main
-          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- . \
-            ':(exclude,glob)marketing/**' \
-            ':(exclude,glob)MARKETING.md' \
-            ':(exclude,glob)README.md' \
-            ':(exclude,glob)tests/marketing*.test.mjs' \
-            ':(exclude,glob)scripts/serve-marketing.mjs' \
-            ':(exclude,glob)scripts/verify-marketing.mjs' \
-            ':(exclude,glob)scripts/sync-demo-core.mjs' \
-            ':(exclude,glob)beta-interest/**' \
-            ':(exclude,glob).github/workflows/cloudflare-marketing.yml'; then
-            echo "::error::Planner changes on main superseded this release. Review the newer run."
-            exit 1
-          fi
           "$RUNNER_TEMP/cloudflare-tools/node_modules/.bin/wrangler" pages deploy "$RUNNER_TEMP/cloudflare-site" \
             --project-name "$project" --branch "$PAGES_PRODUCTION_BRANCH" --commit-hash "$GITHUB_SHA"
       - name: Verify live revision and public access
