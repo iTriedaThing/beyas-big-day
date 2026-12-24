@@ -1,0 +1,121 @@
+.feature-actions { display: flex; align-items: center; gap: 10px 24px; flex-wrap: wrap; margin-top: 27px }
+.feature-actions .text-link { margin: 0 }
+.feature-actions .try { padding: 13px 20px }
+.feature:has(.sample) .try { color: var(--plum); background: transparent; border: 1px solid #b9aac1 }
+.feature:has(.sample) .try:hover { background: #f6f3f7 }
+.feature:has(.sample) { padding-block: clamp(36px,4vw,64px) }
+.sample {
+  --lavender: #eee8f2;
+  background: #fffefc;
+  border: 1px solid #e2dce5;
+  border-radius: 15px;
+  box-shadow: 0 20px 48px #3c264316;
+  font-size: 15px;
+  padding: clamp(20px,2.4vw,36px);
+  min-width: 0;
+  width: 100%;
+  scroll-margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+.sample-head, .table-bar, .sample-save, .line, .figures div, .summary, .waiting, .roster, .steps {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.sample-head, .table-bar, .figures div { justify-content: space-between }
+.sample-head { margin-bottom: 13px }
+.sample-head h3 { font-size: clamp(24px,2vw,30px) }
+.sample button { touch-action: manipulation; font: 600 14px/1.4 system-ui, sans-serif; min-height: 40px; padding: 6px 2px }
+.sample button:not(.button) { color: var(--plum); text-underline-offset: 4px }
+.sample button:not(.button):hover { text-decoration: underline }
+.sample button[data-reset] { font-size: 13px; font-weight: 500; color: var(--sage); flex: none }
+.sample button[data-reset]::before { content: '↺'; margin-right: 5px; font-size: 16px }
+.sample .sample-note, .sample small, .sample .hint, .sample .limit {
+  display: block;
+  color: var(--sage);
+  font-size: 13px;
+  line-height: 1.55;
+  max-width: none;
+}
+.sample .sample-note { font-size: 12px; margin-top: 14px }
+.sample .limit { margin-top: 12px; font-style: italic }
+.sample .feedback:not(:empty) { color: var(--plum); margin-top: 10px; font-size: 14px; font-weight: 550 }
+.sample .summary { background: #f6f3f7; padding: 14px 5%; border-radius: 10px; gap: 7% }
+.sample .chart { position: relative; width: min(34%,132px); flex: none }
+#features .sample svg { display: block; width: 100%; stroke: none; stroke-linecap: butt }
+.sample .chart span { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font: 26px var(--serif) }
+.sample .chart small { font: 600 10px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .12em }
+.sample .figures { flex: 1; font-variant-numeric: tabular-nums }
+.sample .figures div { padding: 4px 0 }
+.sample .figures div:last-child { margin-top: 4px; border-top: 1px solid #ddd4e1; padding-top: 8px; color: var(--plum) }
+.sample .key { display: grid; gap: 6px }
+.sample .key span::before { content: ''; width: 9px; height: 9px; background: var(--ink); border-radius: 50%; display: inline-block; margin-right: 10px }
+.sample .key .pending::before { background: #9077a3 }
+.sample .key .no::before { background: #d4ced9 }
+.sample .lines { margin: 14px 0 }
+.sample .line { padding-block: 7px; border-bottom: var(--rule) }
+.sample .line span:first-of-type { flex: 1; font-weight: 550 }
+.sample .line span:nth-of-type(2) { text-align: right; font-variant-numeric: tabular-nums }
+.sample .line small { font-weight: 400 }
+.sample .line time { flex: 0 0 100px; color: var(--plum); font: 18px var(--serif); font-variant-numeric: tabular-nums }
+.sample .moments .line { padding-block: 15px }
+.sample label { font-size: 14px; display: block; font-weight: 550; min-width: 0 }
+.sample select, .sample input { background: white; border: 1px solid #b7adb9; color: var(--ink); font: 16px system-ui,sans-serif; min-width: 0; border-radius: 7px; padding: 8px; min-height: 42px }
+.sample label :is(select,input) { display: block; margin: 4px 0 14px; width: 100% }
+.sample .field-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.sample-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 14px; gap: 4px 12px }
+.sample-controls .limit { margin: 0; flex: 1 1 160px }
+.sample .add { display: block; padding: 10px 17px; border: 1px solid #b9aac1; border-radius: 8px }
+.sample .add:hover { background: #f6f3f7 }
+.sample .sample-save { gap: 22px; margin-top: 14px }
+.sample .button { padding: 12px 20px }
+.table-bar select { flex: 1 }
+.table-bar { margin-bottom: 10px }
+.waiting,.roster { min-height: 40px; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--sage) }
+.waiting { margin-top: 12px; justify-content: center }
+.sample .waiting button { background: #f6f3f7; border: 1px solid #d7cddd; padding: 7px 12px; border-radius: 7px; touch-action: none; user-select: none; cursor: grab }
+.sample .waiting button[aria-pressed="true"] { color: white; background: var(--plum) }
+.sample .roster { justify-content: center; gap: 0 14px }
+.sample .roster button { font-size: 13px; font-weight: 500 }
+.sample .table-map { max-width: 350px; margin: 10px auto 0; fill: #e9efe9; user-select: none }
+.table-map .surface { stroke: var(--ink); stroke-width: 1.5 }
+.table-map text { text-anchor: middle; fill: var(--ink); font: 600 14px system-ui, sans-serif }
+.table-map .count { font: 16px var(--serif) }
+.table-map .place { cursor: pointer; fill: white; outline: none }
+.place circle { stroke: var(--sage); stroke-width: 1.5 }
+.place.taken circle { fill: var(--ink) }
+.place.taken text { fill: white }
+.place:hover circle, .place.over circle, .place[aria-pressed="true"] circle { stroke: var(--plum); stroke-width: 3.5; fill: #dfd2e7 }
+.place:hover text, .place.over text, .place[aria-pressed="true"] text { fill: var(--plum) }
+.place.taken:hover circle, .place.taken.over circle { fill: var(--ink) }
+.place.taken:hover text, .place.taken.over text { fill: white }
+.place:focus-visible circle { stroke: #994383; stroke-width: 4; stroke-dasharray: 5 2 }
+.sample .arranger svg { touch-action: none }
+.sample .arranger .place { cursor: grab }
+.arranger .place:active { cursor: grabbing }
+.steps { gap: 6px; justify-content: center; margin-block: 8px; flex-wrap: wrap }
+.steps select { flex: 1; min-width: 110px }
+.steps [data-step] { min-width: 40px; font-size: 21px; border: var(--rule); border-radius: 7px }
+.steps [data-space] { font-size: 13px }
+.sample .position { text-align: center }
+.drag-label { position: fixed; z-index: 2; pointer-events: none; padding: 4px 10px; font-size: 13px; color: white; background: var(--plum); border-radius: 6px; transform: translate(-50%,-145%); max-width: 165px }
+@media (max-width: 520px), (min-width:741px) and (max-width:1000px) {
+  .feature-actions { gap: 10px 15px }
+  .feature-actions .try, .feature-actions .text-link { font-size: 14px }
+  .feature-actions .try { padding: 12px }
+  .sample { font-size: 14px; padding: 18px 15px }
+  .sample .summary { gap: 12px; padding: 12px 10px }
+  .sample .figures div { flex-wrap: wrap; gap: 0 4px }
+  .sample .chart span { font-size: 20px }
+  .sample .line { gap: 8px }
+  .sample .line time { flex-basis: 76px; font-size: 16px }
+  .sample .line select { padding-inline: 4px }
+  .sample .line span:nth-of-type(2) { max-width: 42% }
+  .sample .sample-note { text-align: center }
+  .sample .steps [data-space] { width: 100% }
+  .sample .sample-head { gap: 6px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sample-body { animation: appear .4s ease-out }
+  .place circle, .waiting button { transition: fill .16s, background .16s }
+}
