@@ -28,7 +28,9 @@ Record the [recovery baseline](production-operations.md) first. Require the appr
 
 Before enabling the workflow, configure the GitHub `cloudflare-production` environment with required reviewers, deployments from the `main` branch only, and administrator bypass disabled. Store `CLOUDFLARE_API_TOKEN` as an environment secret with Account → Cloudflare Pages → Edit on the account that owns `ourbigdayplanner-app`. Set the environment variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PAGES_PRODUCTION_BRANCH` to the confirmed account ID and the existing project's production branch.
 
-Each push to `main` runs validation and attaches the packaged frontend to the workflow run. To authorize publication, review the SHA and validation results in Actions, confirm any separately approved schema prerequisites and rollback target, then approve the `cloudflare-production` deployment. Verify the live smoke result and record the Cloudflare deployment ID. For rollback, hold pending approvals and follow [production operations](production-operations.md#rollback-with-approval).
+Marketing-only pushes skip the planner production workflow. See [marketing releases](../MARKETING.md#publication-and-rollback) for the separate automatic www deployment. PR validation still runs for all changes. A pending planner release can proceed after intervening marketing-only changes. Other changes to the planner release inputs require a newer run.
+
+Each remaining push to `main` runs validation and attaches the packaged frontend to the workflow run. To authorize publication, review the SHA and validation results in Actions, confirm any separately approved schema prerequisites and rollback target, then approve the `cloudflare-production` deployment. Verify the live smoke result and record the Cloudflare deployment ID. For rollback, hold pending approvals and follow [production operations](production-operations.md#rollback-with-approval).
 
 ### Initial cutover
 

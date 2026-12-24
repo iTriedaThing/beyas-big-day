@@ -56,11 +56,18 @@ Keep OPEN unset until approval. Check behavior with fictional addresses in an is
 
 ## Publication and rollback
 
-1. Obtain explicit merge, publication, infrastructure, DNS and any cost approvals. Validate the reviewed SHA, record existing DNS and redirect rules privately, and retain the previous working release. A main merge can affect the planner pipeline. Neither a merge nor an app release publishes this folder automatically.
-2. Use an independent Cloudflare Pages Direct Upload project. Upload **only the contents of marketing/** with index.html at the root, including _headers and 404.html. Do not upload the repository, documentation, previews, proposed intake or planner. Verify assets, cache headers, CSP, unknown paths and social image. Give images new filenames on replacement or purge only affected URLs after approval. HTML, CSS and JS revalidate. Images cache for one day.
-3. Associate www via [Pages custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/) before approving its DNS record. Remove only conflicting temporary aliases after confirming ownership. Configure a proxied apex and a host-scoped redirect to the fixed HTTPS www root, initially temporary, then permanent after acceptance. Drop query strings. Make HTTP upgrade to HTTPS. Never route Auth callbacks through marketing. Preserve all app, staging, legacy and mail records. Keep alternate preview hosts out of search by redirecting the project hostname to www after verification.
-4. Confirm the root, both protocols and apex, exact canonical, robots, sitemap, direct image URLs, 404, member sign-in destination, keyboard use and mobile layout. Recheck app release JSON, legacy and staging. No hosted sign-ins, mail or writes without separate approval.
-5. For rollback, hold further publications and restore the prior successful marketing deployment or upload its retained folder. On a first launch failure, restore just the changed DNS and rules to the captured baseline with approval. Confirm TLS, redirects, app access and mail records again. No planner database rollback is involved.
+The live site uses the separate Cloudflare Pages Direct Upload project `ourbigdayplanner-marketing`. The bare domain redirects to https://www.ourbigdayplanner.com/ with a 301. Routine releases require no DNS changes.
+
+### One-time setup
+
+In GitHub Settings > Environments, create `cloudflare-marketing`. Allow deployments only from the branch `main` and leave required reviewers off for automatic releases. Add the environment variable `CLOUDFLARE_ACCOUNT_ID` and the environment secret `MARKETING_CLOUDFLARE_API_TOKEN`. Use a dedicated token with Cloudflare Pages Edit on the owning account. This permission spans Pages projects in that account. Protect workflow changes through PR review and keep the planner's environment and credentials separate. Never put a token in the repository.
+
+### Routine releases
+
+- Review the PR and its validation before merging. A merge changing `marketing/**` authorizes automatic publication of that directory. The [marketing workflow](.github/workflows/cloudflare-marketing.yml) runs the marketing tests and syntax checks, verifies the current project production branch, uploads only the static site and checks the live homepage, files and 404 against the checkout. The first deployment needs the environment above.
+- Marketing tests, tooling, this guide and the separate beta intake code alone do not publish the site. The workflow never deploys the beta Worker or configures email. A mixed change also starts the separately approved planner release. Planner approval does not delay marketing, so coordinate dependencies before merging.
+- For a first run or retry, select Actions > Cloudflare Pages marketing > Run workflow > main. Check the deployment result and record the commit and deployment ID. A failed live check occurs after publication and does not undo the deployment. Check cache headers, interactive previews, sign-in links and mobile layout. Use new names for changed cached assets.
+- For an authorized rollback, pause new releases, restore the previous successful production deployment in the marketing project's Pages dashboard, verify www and revert the affected source through a PR. A manual workflow run republishes current main. Do not redeploy the planner or change DNS to roll back marketing.
 
 ## Initial landing page validation on December 23, 2026
 
