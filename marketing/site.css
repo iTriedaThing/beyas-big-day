@@ -69,7 +69,7 @@ nav { gap: clamp(20px,3vw,52px) }
 .feature { min-height: min(46vw,660px) }
 .feature p,.split>div:first-child p { max-width: 440px }
 .feature .text-link { display: inline-block; margin-top: 22px }
-.shot { display: block; background: white; box-shadow: 0 20px 48px #3c264316; border-radius: 15px; overflow: hidden; cursor: zoom-in }
+.shot { display: block; background: white; box-shadow: 0 20px 48px #3c264316; border-radius: 15px; overflow: hidden }
 .shot img { width: 100% }
 #example { background: #293f39; color: #fffaf2 }
 #example em,#example .kicker { color: #e4d1ec }
@@ -185,8 +185,7 @@ footer small { font-weight: 400 }
 }
 @media(prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth }
-  a,.button,summary,.shot { transition: transform .25s, color .2s, background-color .2s }
-  .shot:hover { transform: translateY(-4px) }
+  a,.button,summary { transition: transform .25s, color .2s, background-color .2s }
   .arrive,.feature:not([hidden]) .shot { animation: appear .55s ease-out }
   @keyframes appear { from { opacity: .25; transform: translateY(16px) } }
 }

@@ -4,7 +4,7 @@
 
 Run `node scripts/serve-marketing.mjs` from this checkout with Node 22+ and open http://127.0.0.1:4176/. Pass a free port as the first argument if needed. Stop with Ctrl+C. Restart for header changes. No build, account, environment variables or package installation. The server reads only public assets. Keep the separate planner demos on their automatic ports.
 
-[The HTML](marketing/index.html) is the source of truth for customer copy. The browser loads local images, CSS and a deferred script. The feature selector progressively enhances ordinary links. With scripts disabled, all four articles remain readable, navigation stays expanded and the example gives both balances. FAQ disclosures use native details elements. Each screenshot links to its larger version. Test keyboard navigation, phone menu and Escape, venue selection, all links, reduced motion and JavaScript disabled before release.
+[The HTML](marketing/index.html) is the source of truth for customer copy. The browser loads local images, CSS and a deferred script. The feature selector progressively enhances ordinary links. With scripts disabled, all four articles remain readable, navigation stays expanded and the example gives both balances. FAQ disclosures use native details elements. Feature screenshots are static. Use the Try buttons for interactive examples. Test keyboard navigation, phone menu and Escape, venue selection, all links, reduced motion and JavaScript disabled before release.
 
 ## Interactive feature samples
 
