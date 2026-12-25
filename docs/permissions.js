@@ -136,7 +136,7 @@ export function scopedSaveRequirements(path, body, snapshot) {
       const grants = {[feature]:'edit'};
       if (body.kind==='guest_meals') grants.guests='view';
       if (body.kind==='quotes' && body.expected===null) grants.budget='view';
-      if (Object.hasOwn(body.changes,'vendor_id') && feature!=='vendors') grants.vendors='view';
+      if ((Object.hasOwn(body.changes,'vendor_id') || Object.hasOwn(body.changes,'extra_vendor_ids')) && feature!=='vendors') grants.vendors='view';
       if (body.kind==='expenses') {
         const expense = snapshot.expenses?.find(item=>item.id===body.record_id);
         const clearsQuote = body.changes.agreed_cents===null && (expense?.preferred_quote_id || expense?.booked_quote_id);

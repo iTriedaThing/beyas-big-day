@@ -219,6 +219,18 @@ footer{text-align:center;font:italic 17px Georgia,serif;color:var(--plum);paddin
 #moodboard-details > p:last-child{margin-bottom:16px}
 @media(min-width:701px) and (max-width:1050px){.cards{grid-template-columns:1fr 1fr}}
 .card .amount{overflow-wrap:anywhere}
+.activity-group{min-width:0;border:0;margin:16px 0 0;padding:0}
+.activity-group legend{font-size:12px;font-weight:600;color:var(--sage);padding:0;margin-bottom:6px}
+.activity-clock,.activity-options{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.activity-clock>input{max-width:4rem;min-width:0;flex:1;text-align:center;padding:8px 2px}
+.activity-clock label,.activity-options label{margin:0;cursor:pointer;position:relative}
+.activity-clock label input{position:absolute;opacity:0;inset:0;cursor:pointer;margin:0}
+.activity-clock label span,.activity-options label{padding:10px;border:1px solid var(--line);border-radius:8px;min-height:44px;overflow-wrap:anywhere}
+.activity-clock label span{display:grid;place-items:center}
+.activity-clock input:focus-visible+span{outline:2px solid var(--purple);outline-offset:2px}
+.activity-clock input:checked+span,.activity-options label:has(:checked){background:var(--purple);color:white}
+.activity-options input{margin:0;padding:0}
+.activity-vendors{max-height:13rem;overflow:auto;padding:2px}
 .itinerary-list{list-style:none;padding:0;margin:0}.itinerary-item{display:grid;grid-template-columns:140px minmax(0,1fr) auto;gap:20px;padding:24px 0;border-top:1px solid var(--line);align-items:start}.itinerary-time time{font:24px Georgia,serif;color:var(--purple)}.itinerary-time small{display:block;margin-top:6px}.itinerary-copy h4{font:22px Georgia,serif;margin:10px 0;overflow-wrap:anywhere}.itinerary-copy p{margin:8px 0;overflow-wrap:anywhere}.itinerary-copy .badge{max-width:100%;overflow-wrap:anywhere}.itinerary-day{margin-top:30px}.itinerary-print-meta{display:none}
 @media(max-width:700px){.itinerary-item{grid-template-columns:90px minmax(0,1fr);gap:12px}.itinerary-item>.actions{grid-column:2}.itinerary-time time{font-size:19px}.itinerary-copy h4{font-size:20px}.itinerary-time small{font-size:11px}}
 @media print{

@@ -16,7 +16,7 @@ test('itinerary validates required fields and minute times without changing loca
 });
 test('combined itinerary allows parallel preparations, sorts next-day items last, and filters tracks',()=>{
   assert.deepEqual(itineraryRows(data).map(i=>i.id),['ben','maya','ceremony','late']);
-  assert.deepEqual(itineraryRows(data,'Maya').map(i=>i.id),['maya']);
+  assert.deepEqual(itineraryRows(data,'Maya').map(i=>i.id),['maya','ceremony','late']);
   assert.deepEqual(itineraryTracks(data),['Ben','Maya','Together']);
   assert.equal(itineraryRows(data).filter(i=>i.id==='ceremony').length,1);
 });

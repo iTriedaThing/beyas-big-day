@@ -189,8 +189,14 @@ export function itineraryRecord(fields) {
   return {title,track,start_time:fields.start_time.slice(0,5),end_time:fields.end_time?fields.end_time.slice(0,5):null,
     day_offset:Number(fields.day_offset),location,notes,vendor_id:fields.vendor_id||null};
 }
+export function itineraryPartners(data) {
+  const names=data.itinerary_partners??(data.members||[]).filter(m=>m.is_owner!==false&&m.is_active!==false).map(m=>m.display_name);
+  const unique=[...new Set(names.filter(name=>name&&name!=='Together'))];
+  return [unique[0]||'Partner 1',unique[1]||(unique[0]==='Partner 2'?'Partner 1':'Partner 2')];
+}
 export function itineraryRows(data,track='') {
-  return (data.itinerary_items||[]).filter(i=>!i.deleted&&(!track||i.track===track))
+  const partner=itineraryPartners(data).includes(track);
+  return (data.itinerary_items||[]).filter(i=>!i.deleted&&(!track||i.track===track||i.custom_track===track||(partner&&i.track==='Together')))
     .sort((a,b)=>a.day_offset-b.day_offset||timeMinutes(a.start_time)-timeMinutes(b.start_time)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
 }
 export function formatTime(value) {

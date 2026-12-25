@@ -305,7 +305,10 @@ export function installMock(menuEstimate, {demoAccess,starterCriteria,legacyColo
           fixture.expenses.filter(e=>e.vendor_id===row.id).forEach(e=>remove('expenses',e));
           for(const t of ['quotes','vendor_photos'])fixture[t].filter(r=>r.vendor_id===row.id).forEach(r=>remove(t,r));
           fixture.events.filter(e=>e.vendor_id===row.id).forEach(e=>e.vendor_id=null);
-          fixture.itinerary_items.filter(e=>e.vendor_id===row.id).forEach(e=>e.vendor_id=null);
+          for(const activity of fixture.itinerary_items){
+            if(activity.vendor_id===row.id)activity.vendor_id=null;
+            if(activity.extra_vendor_ids)activity.extra_vendor_ids=activity.extra_vendor_ids.filter(id=>id!==row.id);
+          }
           fixture.menu_options.filter(e=>e.vendor_id===row.id).forEach(e=>e.vendor_id=null);
         }
         if(table==='expenses')for(const t of ['quotes','payments','installments'])fixture[t].filter(r=>r.expense_id===row.id).forEach(r=>remove(t,r));

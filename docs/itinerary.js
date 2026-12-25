@@ -18,11 +18,21 @@ export function itineraryRecord(fields) {
   return {title,track,start_time:fields.start_time.slice(0,5),end_time:fields.end_time?fields.end_time.slice(0,5):null,
     day_offset:Number(fields.day_offset),location,notes,vendor_id:fields.vendor_id||null};
 }
+export function itineraryPartners(data) {
+  const names=data.itinerary_partners??(data.members||[]).filter(m=>m.is_owner!==false&&m.is_active!==false).map(m=>m.display_name);
+  const unique=[...new Set(names.filter(name=>name&&name!=='Together'))];
+  return [unique[0]||'Partner 1',unique[1]||(unique[0]==='Partner 2'?'Partner 1':'Partner 2')];
+}
+export function vendorIds(item) {
+  return [item?.vendor_id,...(item?.extra_vendor_ids||[])].filter(Boolean);
+}
 export function itineraryTracks(data) {
-  return [...new Set(['Together',...(data.members||[]).map(m=>m.display_name),...(data.itinerary_items||[]).filter(i=>!i.deleted).map(i=>i.track)])].sort((a,b)=>a.localeCompare(b));
+  const tracks=(data.itinerary_items||[]).filter(i=>!i.deleted).flatMap(i=>[i.track,i.custom_track]).filter(Boolean);
+  return [...new Set(['Together',...itineraryPartners(data),...tracks])].sort((a,b)=>a.localeCompare(b));
 }
 export function itineraryRows(data,track='') {
-  return (data.itinerary_items||[]).filter(i=>!i.deleted&&(!track||i.track===track))
+  const partner=itineraryPartners(data).includes(track);
+  return (data.itinerary_items||[]).filter(i=>!i.deleted&&(!track||i.track===track||i.custom_track===track||(partner&&i.track==='Together')))
     .sort((a,b)=>a.day_offset-b.day_offset||timeMinutes(a.start_time)-timeMinutes(b.start_time)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
 }
 export function itineraryDate(date,offset) {
@@ -46,8 +56,8 @@ export function renderItinerary(data,track='',{readOnly=false,canDelete=!readOnl
       const entries=rows.filter(i=>i.day_offset===day);if(!entries.length)return '';
       const actualDate=itineraryDate(date,day);
       return `<section class="itinerary-day"><h3>${day?'After midnight · following day':'Wedding day'}${actualDate?` · ${esc(displayDate(actualDate))}`:''}</h3><ol class="itinerary-list">${entries.map(item=>{
-        const vendor=data.vendors.find(v=>v.id===item.vendor_id),endOffset=endDayOffset(item);
-        return `<li class="itinerary-item"><div class="itinerary-time"><time datetime="${esc(item.start_time.slice(0,5))}">${esc(formatTime(item.start_time))}</time>${item.end_time?`<small>to ${esc(formatTime(item.end_time))}${endOffset>item.day_offset?` · ${date?esc(displayDate(itineraryDate(date,endOffset))):'next day'}`:''}</small>`:''}</div><div class="itinerary-copy"><span class="badge">${esc(item.track)}</span><h4>${esc(item.title)}</h4>${item.location?`<p><strong>Where:</strong> ${esc(item.location)}</p>`:'<p class="muted">Location to be decided</p>'}${vendor?`<p>${esc(vendor.name)}</p>`:''}${item.notes?`<p class="preline">${esc(item.notes)}</p>`:''}</div><div class="actions itinerary-controls">${readOnly?'':btn('itinerary-edit','Edit',item.id)}${canDelete?btn('itinerary-delete','Delete',item.id):''}</div></li>`;
+        const vendors=data.vendors.filter(v=>vendorIds(item).includes(v.id)),endOffset=endDayOffset(item);
+        return `<li class="itinerary-item"><div class="itinerary-time"><time datetime="${esc(item.start_time.slice(0,5))}">${esc(formatTime(item.start_time))}</time>${item.end_time?`<small>to ${esc(formatTime(item.end_time))}${endOffset>item.day_offset?` · ${date?esc(displayDate(itineraryDate(date,endOffset))):'next day'}`:''}</small>`:''}</div><div class="itinerary-copy">${[item.track,item.custom_track].filter(Boolean).map(t=>`<span class="badge">${esc(t)}</span>`).join(" ")}<h4>${esc(item.title)}</h4>${item.location?`<p><strong>Where:</strong> ${esc(item.location)}</p>`:'<p class="muted">Location to be decided</p>'}${vendors.length?`<p>${vendors.map(v=>esc(v.name)).join(" \u00b7 ")}</p>`:''}${item.notes?`<p class="preline">${esc(item.notes)}</p>`:''}</div><div class="actions itinerary-controls">${readOnly?'':btn('itinerary-edit','Edit',item.id)}${canDelete?btn('itinerary-delete','Delete',item.id):''}</div></li>`;
       }).join('')}</ol></section>`;
     }).join(''):`<div class="empty-state"><h3>${track?'No activities for this track yet.':'Give your day a little shape.'}</h3><p>Add getting ready, photos, the ceremony, dinner, and the moments you want to remember.</p><div class="itinerary-controls">${readOnly?'':btn('itinerary-new','Add our first activity','','')}</div></div>`}</section>`;
 }

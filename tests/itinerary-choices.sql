@@ -1,6 +1,6 @@
 -- Continue in the disposable member access transaction.
 reset role;
-\ir ../supabase/migrations/20261225000000_itinerary_choices.sql
+\ir ../supabase/migrations/20261225182209_itinerary_choices.sql
 insert into public.vendors(wedding_id,name) values(:'w','Venue') returning id as hall \gset
 insert into public.vendors(wedding_id,name) values(:'w','Photographer') returning id as photo \gset
 insert into public.vendors(wedding_id,name) values(:'other','Other venue') returning id as foreign_vendor \gset
