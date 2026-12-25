@@ -13,7 +13,7 @@ const types = {
 
 export function renderArchive(data, kind) {
   const entries = (data.archive_entries || []).filter(entry => !kind || entry.kind === kind);
-  return `<section class="panel"><h2>${kind === 'tasks' ? 'Archived checklist items' : 'Archive'}</h2>
+  return `<section class="panel"><h2>${kind === 'tasks' ? 'Archived checklist items' : 'Our Archive'}</h2>
     ${entries.length ? entries.map(entry => {
       const actor = data.members.find(member => member.user_id === entry.archived_by)?.display_name;
       const date = entry.archived_at && new Date(entry.archived_at).toLocaleDateString(undefined,{timeZone:data.wedding.time_zone});

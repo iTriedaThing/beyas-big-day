@@ -1,3 +1,4 @@
+import {plannerFeatures} from './permissions.js';
 import {colorsReady} from './colors.js';
 import {button, select} from './ui.js';
 import {guestSummary} from './planner.js';
@@ -13,12 +14,14 @@ export function firstActions(data) {
   return {vendors, followedUp, guests: guestSummary(data.invitations, data.guests).invited};
 }
 
+const labels = Object.fromEntries(plannerFeatures);
+
 function nextSuggestion(data, progress) {
-  if (!progress.followedUp) return ['tab-vendors','Vendors & quotes','Record the next step with a vendor you’ve spoken to. Use Schedule for a tour or call with a date.'];
-  if (!progress.guests) return ['tab-guests','Guest list','Add your households so you can track replies and get a headcount.'];
-  if (!data.expenses.length) return ['tab-budget','Budget','Add an expense to start tracking what you plan to spend.'];
-  if (!data.tasks.length) return ['tab-planning','Our checklist','Add a planning task or use the starter checklist to plan the next few months.'];
-  return ['tab-planning','Our checklist','Review what’s due next and adjust the plan as dates or priorities change.'];
+  if (!progress.followedUp) return ['tab-vendors',labels.vendors,'Record the next step with a vendor you’ve spoken to. Use Our Schedule for a tour or call with a date.'];
+  if (!progress.guests) return ['tab-guests',labels.guests,'Add your households so you can track replies and get a headcount.'];
+  if (!data.expenses.length) return ['tab-budget',labels.budget,'Add an expense to start tracking what you plan to spend.'];
+  if (!data.tasks.length) return ['tab-planning',labels.planning,'Add a planning task or use the starter checklist to plan the next few months.'];
+  return ['tab-planning',labels.planning,'Review what’s due next and adjust the plan as dates or priorities change.'];
 }
 
 export function renderAisle(data, selectedVendor) {
@@ -30,13 +33,13 @@ export function renderAisle(data, selectedVendor) {
       + button('aisle-resume','Resume setup','','');
   } else if (step === 'first_action' || completed) {
     const progress = firstActions(data);
-    const vendorActions = progress.followedUp ? button('tab-vendors','View vendors')
+    const vendorActions = progress.followedUp ? button('tab-vendors','View Our Vendors & Quotes')
       : progress.vendors.length
         ? select('aisle-vendor','Choose a vendor',progress.vendors.map(vendor=>[vendor.id,vendor.name]),selectedVendor)
           + button('aisle-vendor','Record a next step','selected') + button('aisle-vendor','Add another vendor')
         : button('aisle-vendor','Add a vendor','','');
-    const guestAction = progress.guests ? button('tab-guests','View guest list')
-      : data.guest_import_ready ? button('aisle-import','Import guest CSV','','') : button('tab-guests','Open guest list');
+    const guestAction = progress.guests ? button('tab-guests','View Our Guests')
+      : data.guest_import_ready ? button('aisle-import','Import guest CSV','','') : button('tab-guests','Open Our Guests');
     const [action,label,description] = nextSuggestion(data, progress);
     content = `<p>${completed ? 'Review your setup and pick up wherever you’re ready.' : 'Choose one way to get started. Work you save in the planner counts here too.'}</p>
       <div class="aisle-options">

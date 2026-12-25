@@ -38,9 +38,9 @@ export function formatTime(value) {
   return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',timeZone:'UTC'}).format(new Date(Date.UTC(2000,0,1,Math.floor(minutes/60),minutes%60)));
 }
 export function renderItinerary(data,track='',{readOnly=false,canDelete=!readOnly}={}) {
-  if(!data.itinerary_ready)return '<section class="panel empty-state"><h2>Day-of itinerary</h2><p>This section is being prepared. Your existing wedding planner is ready to use.</p></section>';
+  if(!data.itinerary_ready)return '<section class="panel empty-state"><h2>Our Day-of</h2><p>This section is being prepared. Your existing wedding planner is ready to use.</p></section>';
   const rows=itineraryRows(data,track),date=data.wedding.wedding_date;
-  return `<section class="page-heading itinerary-heading"><div><span class="eyebrow">THE DAY, ONE MOMENT AT A TIME</span><h2>Our wedding-day itinerary</h2><p class="itinerary-print-meta">${esc(data.wedding.name)} · ${esc(track||'All tracks')}</p><p>${date?esc(displayDate(date)):'Date to be decided'} · Times in ${esc(data.wedding.time_zone)}</p><p>Parallel preparations can share the same time.</p></div><div class="actions itinerary-controls">${btn('itinerary-print','Print itinerary')}${readOnly?'':btn('itinerary-new','+ Add activity','','')}</div></section>
+  return `<section class="page-heading itinerary-heading"><div><span class="eyebrow">THE DAY, ONE MOMENT AT A TIME</span><h2>Our Day-of</h2><p class="itinerary-print-meta">${esc(data.wedding.name)} · ${esc(track||'All tracks')}</p><p>${date?esc(displayDate(date)):'Date to be decided'} · Times in ${esc(data.wedding.time_zone)}</p><p>Parallel preparations can share the same time.</p></div><div class="actions itinerary-controls">${btn('itinerary-print','Print itinerary')}${readOnly?'':btn('itinerary-new','+ Add activity','','')}</div></section>
     <section class="panel itinerary-panel"><div class="itinerary-controls">${select('itinerary-track','Show track',[['','All tracks'],...itineraryTracks(data).map(t=>[t,t])],track)}<p class="muted">Use All tracks for the combined plan. Printing follows this selection.</p></div>
     ${rows.length?[0,1].map(day=>{
       const entries=rows.filter(i=>i.day_offset===day);if(!entries.length)return '';

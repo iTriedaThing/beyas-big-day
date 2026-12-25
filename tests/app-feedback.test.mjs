@@ -220,7 +220,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   });
   poll();await settle();
   assert.match(el('main').innerHTML,/<option value="forecast" selected>/);
-  await click('tab-seating');assert.match(el('main').innerHTML,/<h2>Seating chart<\/h2>/);
+  await click('tab-seating');assert.match(el('main').innerHTML,/<h2>Our Seating Chart<\/h2>/);
   assert.match(el('main').innerHTML,/data-action="tab-seating"[^>]*aria-pressed="true"/);
   await t.test('move a reception table through the position editor and recover a stale draft',async()=>{
     await click('reception-floor-view','floor');
@@ -381,7 +381,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.doesNotMatch(el('unassigned-guest-results').innerHTML,/Alex Rivera/);
   listeners.get('input')({target:{id:searchField.id,value:''}});
   assert.match(el('unassigned-guest-results').innerHTML,/Alex Rivera/);
-  await click('tab-planning');assert.match(el('main').innerHTML,/<h2>Your road to/);
+  await click('tab-planning');assert.match(el('main').innerHTML,/<h2>Our Checklist/);
   await click('tab-vendors');assert.match(el('main').innerHTML,/<a href="https:\/\/example.invalid\//);
   assert.ok(el('main').innerHTML.includes('<p class="preline">Seasonal menu.\nIncludes service.\n\nAsk about &lt;rain&gt; &amp; wind.</p>'));
   await click('vendor-note','vendor');
@@ -483,7 +483,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   windowListeners.get('focus')();await settle();
   assert.equal(el('main').querySelector('#moodboard-preview'),ownerPreview);
   assert.equal(ownerPreview.htmlWrites,ownerPreviewWrites,'owner sync leaves the preview DOM untouched');
-  await click('tab-itinerary');assert.match(el('main').innerHTML,/Day-of itinerary/);assert.match(el('main').innerHTML,/Ben gets ready/);assert.match(el('main').innerHTML,/Maya gets ready/);
+  await click('tab-itinerary');assert.match(el('main').innerHTML,/<h2>Our Day-of/);assert.match(el('main').innerHTML,/Ben gets ready/);assert.match(el('main').innerHTML,/Maya gets ready/);
   await click('itinerary-new');await submit({title:'Shared first look',track:'Wedding party',start_time:'10:30',end_time:'11:00',day_offset:'0',location:'Courtyard',vendor_id:'',notes:'Bring flowers'});
   listeners.get('change')({target:{id:'f-itinerary-track',value:'Wedding party'}});
   assert.match(el('main').innerHTML,/Shared first look/);assert.ok(!el('main').innerHTML.includes('Maya gets ready'));
@@ -491,7 +491,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('itinerary-edit',itineraryId);await submit({title:'Updated first look',track:'Wedding party',start_time:'10:15',end_time:'11:00',day_offset:'0',location:'Courtyard',vendor_id:'',notes:'Bring flowers'});
   assert.match(el('main').innerHTML,/Updated first look/);
   await click('itinerary-delete',itineraryId);await submit({confirm:'DELETE'});assert.ok(!el('main').innerHTML.includes('Updated first look'));assert.match(el('main').innerHTML,/Maya gets ready/);
-  await click('tab-menu');assert.match(el('main').innerHTML,/A menu to remember/);assert.match(el('main').innerHTML,/Garden vegetable tart/);
+  await click('tab-menu');assert.match(el('main').innerHTML,/<h2>Our Menu/);assert.match(el('main').innerHTML,/Garden vegetable tart/);
   const menuSearch = el('f-menu-search');
   menuSearch.value = 'vegetable';
   listeners.get('input')({target:menuSearch});
@@ -715,10 +715,10 @@ test('feedback flows render and save through the app; Forecast survives polling 
   poll();await settle();
   await click('tab-budget');
   assert.match(el('main').innerHTML,/Shared expense/);
-  assert.doesNotMatch(el('main').innerHTML,/planning-glance|Open guest list|Open checklist|data-action="(?:expense-new|expense-edit|expense-delete|quote-new|payment-new|settings)"/);
+  assert.doesNotMatch(el('main').innerHTML,/planning-glance|Open Our Guests|Open Our Checklist|data-action="(?:expense-new|expense-edit|expense-delete|quote-new|payment-new|settings)"/);
   await click('expense-open','shared-expense');
   assert.match(el('main').innerHTML,/Visible expense notes/);
-  assert.doesNotMatch(el('main').innerHTML,/quote-grid|Review menu|data-action="(?:book|expense-edit|expense-delete)"/);
+  assert.doesNotMatch(el('main').innerHTML,/quote-grid|Review Our Menu|data-action="(?:book|expense-edit|expense-delete)"/);
   const budgetExports=new Map();
   globalThis.document.createElement=()=>({click(){budgetExports.set(this.download,this.href);}});
   await click('export');
@@ -729,8 +729,8 @@ test('feedback flows render and save through the app; Forecast survives polling 
   sharedSnapshot.permissions.planning='view';
   sharedSnapshot.tasks=[{id:'shared-task',title:'Visible next task',planning_window:'12_plus',due_date:'2099-01-02',completed:false}];
   poll();await settle();
-  assert.match(el('main').innerHTML,/Open checklist/);
-  assert.doesNotMatch(el('main').innerHTML,/Open guest list/);
+  assert.match(el('main').innerHTML,/Open Our Checklist/);
+  assert.doesNotMatch(el('main').innerHTML,/Open Our Guests/);
   sharedSnapshot.permissions.budget='edit';
   poll();await settle();
   assert.match(el('main').innerHTML,/<button type="button" class="" data-action="expense-new"[^>]*>\+ Add expense<\/button>/);
@@ -926,7 +926,7 @@ test('feedback flows render and save through the app; Forecast survives polling 
   await click('feature-management',secondWedding.id);
   assert.match(el('main').innerHTML,/Manage feature access[\s\S]*Third member/);
   assert.doesNotMatch(el('main').innerHTML,/value="manage"/);
-  assert.doesNotMatch(el('main').innerHTML,/Save Mood board access|Remove from wedding/);
+  assert.doesNotMatch(el('main').innerHTML,/Save Our Aesthetic access|Remove from wedding/);
   const grantSelect=el('f-grant-level-moodboard');
   grantSelect.value='edit';
   await grantSelect.onchange();

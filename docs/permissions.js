@@ -2,9 +2,9 @@ const levels = ['none','view','edit','delete','manage'];
 
 // Display order and labels are shared by navigation and invitation forms.
 export const plannerFeatures = [
-  ['budget','Budget'], ['vendors','Vendors & quotes'], ['guests','Guest list'],
-  ['planning','Our checklist'], ['schedule','Schedule'], ['moodboard','Mood board'],
-  ['itinerary','Day-of itinerary'], ['menu','Our menu'], ['archive','Archive'], ['seating','Seating chart']
+  ['budget','Our Budget'], ['vendors','Our Vendors & Quotes'], ['guests','Our Guests'],
+  ['planning','Our Checklist'], ['schedule','Our Schedule'], ['moodboard','Our Aesthetic'],
+  ['itinerary','Our Day-of'], ['menu','Our Menu'], ['archive','Our Archive'], ['seating','Our Seating Chart']
 ];
 const featureIds = new Set(plannerFeatures.map(([id])=>id));
 

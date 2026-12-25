@@ -3,10 +3,10 @@ import {sampleWedding, budget, repliesSummary, schedule, saveRow, limits, replie
 import {seatingView, mountSeating, tableFields, arrangeSeats} from './demo-seating.js';
 
 const sections = {
-  payments: {title:'Wedding budget', item:'expense', action:'Try the budget', placeholder:'Flowers'},
-  rsvp: {title:'Guest list', item:'guest', action:'Try the guest list', placeholder:'Taylor Reed'},
-  seats: {title:'Reception seating', item:'table', action:'Try seating', placeholder:'Olive table'},
-  timeline: {title:'Wedding day', item:'activity', action:'Try the itinerary', placeholder:'First dance'}
+  payments: {title:'Our Budget', item:'expense', action:'Try the budget', placeholder:'Flowers'},
+  rsvp: {title:'Our Guests', item:'guest', action:'Try the guest list', placeholder:'Taylor Reed'},
+  seats: {title:'Our Seating Chart', item:'table', action:'Try seating', placeholder:'Olive table'},
+  timeline: {title:'Our Day-of', item:'activity', action:'Try the itinerary', placeholder:'First dance'}
 };
 const usd = cents => money(cents, 'USD');
 
@@ -136,7 +136,7 @@ export function installDemo() {
         ${full ? '<p class="limit">Sample full. Edit an entry or reset to start again.</p>' :
           '<button type="button" class="add" data-add>+ Add '+item+'</button>'}
         ${section === 'rsvp' ? '<button type="button" data-jump="seats">Seat guests →</button>' : ''}
-        ${section === 'seats' ? '<button type="button" data-jump="rsvp">Guest list →</button>' : ''}
+        ${section === 'seats' ? '<button type="button" data-jump="rsvp">Our Guests →</button>' : ''}
       </div>`;
     if (section === 'seats') {
       const board = body.firstElementChild;
