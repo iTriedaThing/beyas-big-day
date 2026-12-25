@@ -21,7 +21,7 @@ test('scoped invitations submit explicit grants and list them for the recipient'
   const owner={...restricted,weddings:[{...restricted.weddings[0],is_owner:true}]};
   assert.match(renderAccess(owner,{origin:base}),/name="access-guests"><option value="none" selected>/);
   const joining={...restricted,incoming:[{id,wedding:'Big Day',feature_grants:{guests:'view',moodboard:'view'}}]};
-  assert.match(renderAccess(joining,{origin:base}),/Guest list · View[\s\S]*Mood board · View/);
+  assert.match(renderAccess(joining,{origin:base}),/Our Guests · View[\s\S]*Our Aesthetic · View/);
 });
 
 test('grant pickers show supported levels and limit manager delegation',()=>{

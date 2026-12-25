@@ -954,7 +954,7 @@ function renderExpense(id) {
   const e = data.expenses.find(e => e.id === id); if (!e) return '';
   const quotes = data.quotes.filter(q => q.expense_id === id);
   return `<section class="panel" id="expense-detail"><div class="section-head"><h2>${esc(e.title)}</h2><div class="actions">${canEditBudget()?btn('expense-edit', 'Edit expense', id)+(e.agreed_cents!==null?btn('amend','Amend agreement',id)+(data.feedback_ready?btn('unbook','Unbook agreement',id):'')+btn('installment-new','Add installment',id):btn('book','Book expense',id)):''}${canAddQuote(data)?btn('quote-new','Add quote',id):''}</div></div><p>${esc(e.notes)}</p>
-    ${e.menu_linked?`<p class="good">Linked menu estimate: <strong>${fmt(e.menu_estimate_cents)}</strong>. ${e.agreed_cents!==null?'The booked agreement remains the Forecast.':'The menu supplies Forecast while linked, ahead of quotes or the budgeted amount.'} ${btn('tab-menu','Review menu')}</p>`:''}
+    ${e.menu_linked?`<p class="good">Linked menu estimate: <strong>${fmt(e.menu_estimate_cents)}</strong>. ${e.agreed_cents!==null?'The booked agreement remains the Forecast.':'The menu supplies Forecast while linked, ahead of quotes or the budgeted amount.'} ${btn('tab-menu','Review Our Menu')}</p>`:''}
     ${e.agreed_cents !== null ? `<p>Agreed price: <strong>${fmt(e.agreed_cents)}</strong>. Quote and menu edits do not change this agreement.</p>` : canSeeVendors()?`<p class="muted">Compare offers below. ${e.menu_linked?'Unlink the menu to use the preferred quote or budgeted amount in Forecast.':'Prefer one to use its total in the forecast.'}</p>`:''}
     ${canSeeVendors()?`<div class="quote-grid">${quotes.map(q => renderQuote(q,e)).join('') || '<p class="empty">No quotes yet. Add offers for this job to compare packages side by side.</p>'}</div>`:''}
     ${canSelectQuote(data)&&e.agreed_cents===null&&e.preferred_quote_id?btn('clear-preferred',e.menu_linked?'Clear preferred quote (menu stays linked)':'Use budgeted amount instead',e.id):''}
@@ -980,7 +980,7 @@ function renderVendors() {
   const canSchedule = data.feedback_ready && canScheduleVendorVisit(data);
   const tours = seeSchedule ? upcomingVendorTours(data.events,today()) : [];
   const budget = canViewVendorExpense(data);
-  return `<section class="panel"><div class="section-head"><h2>Your vendors</h2><div class="actions">${data.comparison_ready?btn('compare-home','Compare vendors'):''}
+  return `<section class="panel"><div class="section-head"><h2>Our Vendors &amp; Quotes</h2><div class="actions">${data.comparison_ready?btn('compare-home','Compare vendors'):''}
     ${canEditVendors()?btn('vendor-new','Add vendor','',''):''}
     ${data.vendor_criteria_ready&&data.quotes.length&&canEditVendors()?btn('package-criteria','Apply criteria to packages'):''}</div></div>
     ${[...data.vendors].sort((a,b)=>(b.rating||0)-(a.rating||0)||a.name.localeCompare(b.name)).map(v => {

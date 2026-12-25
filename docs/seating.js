@@ -247,10 +247,10 @@ export function unassignedGuests(plan) {
 
 export function renderSeating(data, event, selectedId,
   {readOnly=false,canDelete=!readOnly,canSeeGuests=true,canAssign=!readOnly&&canSeeGuests,search='',selectedGuest='',filters=guestFilterDefaults(),view='grid'}={}) {
-  if (!data.seating_ready) return '<section class="panel"><h2>Seating chart</h2><p>Shared seating will be available once the seating database update is applied.</p></section>';
+  if (!data.seating_ready) return '<section class="panel"><h2>Our Seating Chart</h2><p>Shared seating will be available once the seating database update is applied.</p></section>';
   const plan = seatingPlan(data,event), ceremony = event === 'ceremony';
   const selected = plan.units.find(u=>u.id===selectedId);
-  const controls = `<section class="page-heading"><div><h2>Seating chart</h2><p>${ceremony?'Reserve the family rows, assign every seat, or leave the ceremony open.':'Arrange tables and assign reception guests.'}</p></div><div class="actions" role="group" aria-label="Seating plan">${['reception','ceremony'].map(key=>`<button type="button" class="secondary" data-action="seating-event" data-id="${key}" aria-pressed="${event===key}">${key==='reception'?'Reception':'Ceremony'}</button>`).join('')}</div></section>`;
+  const controls = `<section class="page-heading"><div><h2>Our Seating Chart</h2><p>${ceremony?'Reserve the family rows, assign every seat, or leave the ceremony open.':'Arrange tables and assign reception guests.'}</p></div><div class="actions" role="group" aria-label="Seating plan">${['reception','ceremony'].map(key=>`<button type="button" class="secondary" data-action="seating-event" data-id="${key}" aria-pressed="${event===key}">${key==='reception'?'Reception':'Ceremony'}</button>`).join('')}</div></section>`;
   if (selected) return controls+detailPanel(plan,selected,{readOnly,canDelete,canSeeGuests,canAssign});
   const unassigned = unassignedGuests(plan);
   const assigned = plan.units.reduce((n,u)=>n+plan.byUnit.get(u.id).length,0);

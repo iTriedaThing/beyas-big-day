@@ -49,7 +49,7 @@ export function setupComparison({getData,openForm,insert,update,operation,show,r
       ['v:'+v.id,v.name+' · Vendor details'],
       ...data.quotes.filter(q => q.vendor_id===v.id).map(q => ['q:'+q.id,v.name+' · '+q.package_name])
     ]).filter(([key]) => !selected.has(key));
-    if (!choices.length) throw new Error('Add a vendor or package quote in Vendors & quotes to have more options here.');
+    if (!choices.length) throw new Error('Add a vendor or package quote in Our Vendors & Quotes to have more options here.');
     openForm('Add a comparison column',select('option','Vendor or package',choices),f => {
       const [kind,id] = f.option.split(':');
       const quote = kind==='q' && data.quotes.find(q => q.id===id);
