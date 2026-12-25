@@ -55,6 +55,7 @@ export function scopedSnapshot(data,grants){
     for(const table of ['expenses','events','itinerary_items','menu_options']){
       for(const row of result[table] || []){
         delete row.vendor_id;
+        delete row.extra_vendor_ids;
         delete row.preferred_quote_id;
         delete row.booked_quote_id;
       }

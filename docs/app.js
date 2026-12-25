@@ -28,7 +28,8 @@ import {djSongsTitle,djSongsTask,TASK_WINDOWS,DIETARY_FLAGS,GUEST_TAGS,STARTER_T
 import {renderGuests,renderGuestHouseholds,renderPlanning,renderSpendingBreakdown,plannerOverview,displayDate} from './planner-views.js';
 import {guestFilterDefaults,hasClearableGuestFilters,selectionSummary} from './guest-filters.js';
 import {websiteLink,timeZones,countdown,attributionOptions,renderSchedule,upcomingVendorTours,renderMoodboard,pinterestBoard,validatePhoto} from './features.js';
-import {renderItinerary,itineraryTracks,itineraryRecord} from './itinerary.js';
+import {activityFields,activityRecord,bindActivityFields} from './itinerary-form.js';
+import {renderItinerary,itineraryTracks,itineraryPartners} from './itinerary.js';
 import {renderMenu,renderMenuDishes,menuService,menuCourses,menuChoiceCourses,activeDishes,menuDiners,guestMeal,menuOptionRecord,menuEstimate,menuCSV,PRICE_BASES,MENU_SERVICE_STYLES} from './menu.js';
 
 const $ = s => document.querySelector(s);
@@ -1622,21 +1623,11 @@ function downloadMenu() {
 function itineraryForm(id) {
   if(!data.itinerary_ready)throw new Error('The day-of itinerary is being prepared. Your existing planner is ready to use.');
   const item=data.itinerary_items.find(i=>i.id===id);
-  const canLinkVendor = canViewFeature(data,'vendors');
-  openForm(item?'Edit day-of activity':'Add a day-of activity',input('title','Activity',item?.title||'','text','required maxlength="160"')
-    +select('day_offset','Day',[['0','Wedding day'],['1','Following day (after midnight)']],String(item?.day_offset||0))
-    +input('start_time','Start time',item?.start_time?.slice(0,5)||'','time','required')+input('end_time','End time (optional)',item?.end_time?.slice(0,5)||'','time')
-    +'<p class="muted">Times follow the wedding time zone. An end time earlier than the start means the activity ends the next day.</p>'
-    +input('track','Who / track',item?.track||'Together','text','required maxlength="100" list="itinerary-tracks"')
-    +`<datalist id="itinerary-tracks">${itineraryTracks(data).map(t=>`<option value="${esc(t)}"></option>`).join('')}</datalist>`
-    +'<p class="muted">Choose a planner member, Together, or a custom track such as Wedding party.</p>'
-    +input('location','Location',item?.location||'','text','maxlength="500"')
-    +(canLinkVendor?select('vendor_id','Vendor / venue (optional)',[['','No vendor linked'],...opts(data.vendors)],item?.vendor_id||''):'')
-    +area('notes','Notes',item?.notes||''),f=>{
-      const record=itineraryRecord(f);
-      if (!canLinkVendor) delete record.vendor_id;
-      return savePlanningRecord('itinerary_items',item,record);
-    });
+  const partners=itineraryPartners(data), vendors=canViewFeature(data,'vendors')?data.vendors:null;
+  openForm(item?'Edit day-of activity':'Add a day-of activity',
+    '<div id="activity-fields">'+activityFields(item,partners,vendors,itineraryTrack)+'</div>',
+    fields=>savePlanningRecord('itinerary_items',item,activityRecord(fields,partners,vendors)));
+  bindActivityFields($('#activity-fields'));
 }
 function moodboardForm() {
   requireFeedback();

@@ -10,7 +10,7 @@ const include = {
   planner: ['DIETARY_FLAGS','guestSummary'],
   'planner-views': ['ring'],
   seating: ['seatingPlan','receptionAssignment','dimensions','seatOffset','seatPoint','surfaces','unassignedGuests'],
-  itinerary: ['timeMinutes','itineraryRecord','itineraryRows','formatTime']
+  itinerary: ['timeMinutes','itineraryRecord','itineraryPartners','itineraryRows','formatTime']
 };
 
 export async function demoCore() {

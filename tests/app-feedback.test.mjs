@@ -484,11 +484,11 @@ test('feedback flows render and save through the app; Forecast survives polling 
   assert.equal(el('main').querySelector('#moodboard-preview'),ownerPreview);
   assert.equal(ownerPreview.htmlWrites,ownerPreviewWrites,'owner sync leaves the preview DOM untouched');
   await click('tab-itinerary');assert.match(el('main').innerHTML,/<h2>Our Day-of/);assert.match(el('main').innerHTML,/Ben gets ready/);assert.match(el('main').innerHTML,/Maya gets ready/);
-  await click('itinerary-new');await submit({title:'Shared first look',track:'Wedding party',start_time:'10:30',end_time:'11:00',day_offset:'0',location:'Courtyard',vendor_id:'',notes:'Bring flowers'});
+  await click('itinerary-new');await submit({title:'Shared first look',custom:'on',custom_name:'Wedding party',start_hour:'10',start_minute:'30',start_period:'AM',end_hour:'11',end_minute:'00',end_period:'AM',location:'Courtyard',vendor_id:'',notes:'Bring flowers'});
   listeners.get('change')({target:{id:'f-itinerary-track',value:'Wedding party'}});
   assert.match(el('main').innerHTML,/Shared first look/);assert.ok(!el('main').innerHTML.includes('Maya gets ready'));
   const itineraryId=el('main').innerHTML.match(/data-action="itinerary-edit" data-id="([^"]+)"/)[1];
-  await click('itinerary-edit',itineraryId);await submit({title:'Updated first look',track:'Wedding party',start_time:'10:15',end_time:'11:00',day_offset:'0',location:'Courtyard',vendor_id:'',notes:'Bring flowers'});
+  await click('itinerary-edit',itineraryId);await submit({title:'Updated first look',custom:'on',custom_name:'Wedding party',start_hour:'10',start_minute:'15',start_period:'AM',end_hour:'11',end_minute:'00',end_period:'AM',location:'Courtyard',vendor_id:'',notes:'Bring flowers'});
   assert.match(el('main').innerHTML,/Updated first look/);
   await click('itinerary-delete',itineraryId);await submit({confirm:'DELETE'});assert.ok(!el('main').innerHTML.includes('Updated first look'));assert.match(el('main').innerHTML,/Maya gets ready/);
   await click('tab-menu');assert.match(el('main').innerHTML,/<h2>Our Menu/);assert.match(el('main').innerHTML,/Garden vegetable tart/);
