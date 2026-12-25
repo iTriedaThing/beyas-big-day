@@ -52,9 +52,9 @@ test('only confirmed writes or existing addresses receive the same acknowledgeme
   const env = {
     OPEN:'yes',THROTTLE:{limit:async()=>({success:true})},
     INTEREST:{prepare:sql=>({bind:(id,email)=>({run:async()=>{
-      if (!sql.endsWith('ON CONFLICT(email) DO NOTHING')) throw Error();
+      assert.match(sql,/ON CONFLICT\(email\)/);
       emails.add(email);
-      return {success:true};
+      return {success:true,meta:{changes:1}};
     }})})}
   };
   const first = await send(env);

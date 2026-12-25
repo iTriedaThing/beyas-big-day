@@ -39,14 +39,21 @@ export async function intake(request, env) {
     const email = data.get('email')?.trim().toLowerCase() || '';
     const [ritual,detail] = ['ritual','detail'].map(k=>(data.get(k)||'').replaceAll('\r\n','\n').trim());
     if ((!ritual && !detail) || [ritual,detail].some(s=>s.length>300 || /[\x00-\x08\x0b-\x1f\x7f]/.test(s))
-        || email.length>254 || email.includes('..') || email.startsWith('.') || email.includes('.@')
+        || email.endsWith('@ourbigdayplanner.com') || email.length>254 || email.includes('..') || email.startsWith('.') || email.includes('.@')
         || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(email)) {
       return reply(400,invalid);
     }
     const result = await env.INTEREST.prepare(
-      "INSERT INTO interest(id,email,ritual,detail,consent_version) VALUES (?,?,?,?,'v1') ON CONFLICT(email) DO NOTHING"
+      // A single write serializes the capacity check. The no-op update reports the
+      // same change count as a new row, preserving answers, age and delivery flags.
+      `INSERT INTO interest(id,email,ritual,detail,consent_version)
+       SELECT ?,?,?,?,'v2'
+       WHERE (SELECT count(*) FROM interest WHERE requested_at>datetime('now','-24 hours')) < 10
+       ON CONFLICT(email) DO UPDATE SET email=excluded.email`
     ).bind(crypto.randomUUID(),email,ritual,detail).run();
-    return result.success === true ? reply(200,accepted) : reply(503);
+    if (!result.success || !result.meta) return reply(503);
+    if (result.meta.changes === 0) return reply(429,'We’re at capacity for today. Please try again tomorrow.');
+    return result.meta.changes === 1 ? reply(200,accepted) : reply(503);
   } catch {
     return reply(503);
   }

@@ -1,19 +1,22 @@
-﻿<p>We’re inviting a few couples at a time. Mind if we get a little curious first?</p>
+<p>We’re inviting a few couples at a time. Mind if we get a little curious first?</p>
 <details class="request">
   <summary class="button">Request beta access</summary>
   <form method="post" action="/beta-interest">
-    <h3>So, what’s very <em>you two?</em></h3>
+    <h3>Tell us about <em>you two.</em></h3>
     <p id="hint">Pick either question, or both if you’re on a roll! A few words will do. Skip names and anything private. Up to 300 characters each.</p>
     <label for="ritual">What little ritual makes an ordinary day feel like yours?</label>
     <small id="idea">Maybe it’s the long way home so you can finish the song.</small>
     <textarea id="ritual" name="ritual" rows="2" maxlength="300" aria-describedby="hint idea"></textarea>
-    <label for="detail">Your friends walk in and say, “That’s so you two!” What did they spot?</label>
+    <label for="detail">Your friends walk into your wedding and say, “That’s so you two!” What did they spot?</label>
     <small id="idea2">A crossword on every table? Your usual Friday night takeaway at midnight?</small>
     <textarea id="detail" name="detail" rows="2" maxlength="300" aria-describedby="hint idea2"></textarea>
-    <label for="email">Where can we write back?</label>
+    <label for="email">What email should we write to?</label>
     <input id="email" type="email" name="email" autocomplete="email" required maxlength="254">
     <label hidden>Leave empty <input name="website" autocomplete="off" tabindex="-1"></label>
-    <p>We read each request ourselves. You’ll still need an invitation to join. We keep requests for up to 90 days. For earlier deletion, write to beta@ourbigdayplanner.com.</p>
+    <p>We read each request ourselves. You’ll still need an invitation to join. We keep your application for up to 90 days. For earlier deletion, write to beta@ourbigdayplanner.com.</p>
+    <details class="privacy"><summary>Who sees our answers?</summary>
+      <p>Our reviewers read your answers in a private database hosted by Cloudflare. We use Resend for email and leave your answers out of it. Email conversations are stored separately. Resend uses Anthropic to sort incoming messages, so please keep replies free of sensitive details.</p>
+    </details>
     <label class="permission"><input type="checkbox" name="consent" value="yes" required> I agree to Our Big Day using my answers and email to review this request and email me about the beta.</label>
     <p role="alert"></p>
     <button class="button" type="submit">Send our request</button>

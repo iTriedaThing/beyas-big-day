@@ -1,6 +1,6 @@
-﻿#beta .request { border: 0; padding: 0 }
+#beta .request { border: 0; padding: 0 }
 .request summary::after { color: inherit }
-.request summary:hover { color: white }
+.request > summary:hover { color: white }
 .request form { margin: 24px auto; padding: clamp(18px,4vw,40px); max-width: 580px; text-align: left; background: #fffefa; border-radius: 16px; box-shadow: 0 8px 30px #472f5b12 }
 .request h3 { font: 32px/1.15 var(--serif) }
 .request label:not([hidden]) { display: block; font-weight: 600; margin-top: 24px }
@@ -14,3 +14,8 @@
   .request[open] form { animation: hello .32s ease-out }
   @keyframes hello { from { opacity: 0; transform: translateY(10px) } }
 }
+
+.request .privacy { font: 15px/1.5 system-ui,sans-serif; padding-block: 14px }
+.request .privacy summary { color: var(--plum) }
+.request [role=status]:not(:empty) { max-width: 520px; margin: 24px auto; background: #fffefa; padding: 22px; border-radius: 16px }
+.request button:disabled { cursor: wait }
