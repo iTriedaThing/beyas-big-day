@@ -62,3 +62,4 @@ select pg_temp.assert(public.set_wedding_member_active(:'w',:'editor',true) @> j
 select set_config('request.jwt.claim.sub',:'editor',true);
 select pg_temp.assert(public.shared_planner_snapshot(:'w')->'permissions'->>'vendors'='manage','restored session can read with its original grants');
 select public.update_feature_grant(:'w',:'viewer','vendors','view');
+\ir itinerary-choices.sql
