@@ -1,6 +1,12 @@
 # Day-of itinerary migration
 
-[20261225000000_itinerary_choices.sql](migrations/20261225000000_itinerary_choices.sql) extends day-of activities. Apply in timestamp order after the member access and feature access email migrations, before enabling the new activity editor. The migration does not change Schedule or create activities.
+[20261225182209_itinerary_choices.sql](migrations/20261225182209_itinerary_choices.sql) extends day-of activities. Apply in timestamp order after the member access and feature access email migrations, before enabling the new activity editor. The migration does not change Schedule or create activities.
+
+## Production record
+
+On December 25, 2026 (UTC), Supabase applied the SQL from [PR #79](https://github.com/iTriedaThing/beyas-big-day/pull/79) to `beyas-big-day` after `20261220174818_feature_access_member_email`. Supabase assigned version `20261225182209` to `itinerary_choices`. [PR #80](https://github.com/iTriedaThing/beyas-big-day/pull/80) renames the original file from version `20261225000000` to the recorded version without changing the SQL. These are the same migration. Do not apply it again on production.
+
+Read-only checks confirmed that the activity count was unchanged and that existing rows had a null custom track and an empty list of extra vendors. Both new triggers were enabled, row-level security remained on, and a snapshot request for an unrelated wedding returned null. Authenticated users retained access to the current save and snapshot functions. Neither anonymous nor authenticated users had direct execution rights on the previous implementations.
 
 ## Data and compatibility
 

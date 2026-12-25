@@ -164,6 +164,10 @@ The [menu service style migration](supabase/migrations/20261213054923_menu_servi
 
 The buffet caterer report lists shared dishes once, with one row per attending guest for dietary requests, caterer confirmation and any individual choices. Use **Download caterer CSV** or **Print caterer report** in Our menu. The report requires Guest list View, and reception table names require Seating View.
 
+### Our Day-of activity choices — database applied December 25, 2026
+
+Production Supabase recorded the [itinerary choices migration](supabase/itinerary-choices.md) from [PR #79](https://github.com/iTriedaThing/beyas-big-day/pull/79) as `20261225182209_itinerary_choices`. It adds an optional custom track alongside a partner selection and allows multiple vendors per activity. The database is ready for the [PR #80 editor](https://github.com/iTriedaThing/beyas-big-day/pull/80). Do not rerun the SQL on production.
+
 ### Day-of itinerary — deployed November 14, 2026
 
 The new **07 · Day-of itinerary** implements the original brief's wedding-day timeline as a separate section. Activities have start/optional end times, editable track labels (Ben, Maya, Together, or custom), location, notes, and an optional vendor link. The combined plan allows parallel activities and shared milestones, supports after-midnight starts/finishes, and follows the wedding date without changing saved clock times. A track filter and print layout provide combined or individual-track copies. Entries use membership RLS, Realtime, optimistic versions, and the existing confirmed deletion/audit workflow. No sample rows are inserted into the live wedding.
