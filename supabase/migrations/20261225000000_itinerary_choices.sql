@@ -20,7 +20,7 @@ create trigger activity_links before insert or update on public.itinerary_items
 
 -- Archive hides vendors through the snapshot, so restoring a vendor retains its links.
 -- Permanent deletion follows the same edit permission as the primary vendor FK.
-create function private.purge_activity_vendor() returns trigger language plpgsql set search_path='' as $
+create function private.purge_activity_vendor() returns trigger language plpgsql set search_path='' as $$
 begin
   if exists(select from public.itinerary_items where wedding_id=old.wedding_id and old.id=any(extra_vendor_ids)) then
     if private.feature_permission_for(old.wedding_id,'itinerary') < 'edit' then
@@ -30,7 +30,7 @@ begin
       where wedding_id=old.wedding_id and old.id=any(extra_vendor_ids);
   end if;
   return old;
-end $;
+end $$;
 revoke all on function private.purge_activity_vendor() from public,anon,authenticated;
 create trigger purge_activity_vendor after delete on public.vendors
   for each row execute function private.purge_activity_vendor();
