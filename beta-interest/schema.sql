@@ -1,0 +1,10 @@
+CREATE TABLE interest (
+  id TEXT PRIMARY KEY NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  ritual TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  consent_version TEXT NOT NULL,
+  requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  notified INTEGER NOT NULL DEFAULT 0,
+  acknowledged INTEGER NOT NULL DEFAULT 0
+);

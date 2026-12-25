@@ -30,9 +30,9 @@ test('public page has local assets, real anchors and no active enrollment',async
 
 const send = (env,body='email=test%40example.invalid',origin=canonical.slice(0,-1)) =>
   worker.fetch(new Request(canonical+'beta-interest',{
-    method:'POST',body,headers:{
+    method:'POST',body:body+'&ritual=tea&consent=yes',headers:{
       Origin:origin, 'Content-Type':'application/x-www-form-urlencoded',
-      'Content-Length':String(body.length),'CF-Connecting-IP':'192.0.2.1'
+      'Content-Length':String(body.length+'&ritual=tea&consent=yes'.length),'CF-Connecting-IP':'192.0.2.1'
     }
   }),env);
 
@@ -51,7 +51,7 @@ test('only confirmed writes or existing addresses receive the same acknowledgeme
   const emails = new Set();
   const env = {
     OPEN:'yes',THROTTLE:{limit:async()=>({success:true})},
-    INTEREST:{prepare:sql=>({bind:email=>({run:async()=>{
+    INTEREST:{prepare:sql=>({bind:(id,email)=>({run:async()=>{
       if (!sql.endsWith('ON CONFLICT(email) DO NOTHING')) throw Error();
       emails.add(email);
       return {success:true};

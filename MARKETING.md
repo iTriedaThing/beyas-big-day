@@ -41,18 +41,7 @@ No sign-in, invitation, token or query forwarding on the marketing origin. All m
 
 ## Enrollment is closed
 
-Existing operator invitations, account creation hooks and authenticated feedback cannot serve as anonymous interest intake. No monitored public mailbox was confirmed. The site explains the current status and offers member sign-in. **Do not upload beta-interest/**. Its proposed form and server handler are unconnected. They collect only email, do not call the planner and do not send mail.
-
-Opening enrollment requires separate approval of purpose, privacy copy, retention and deletion, operator access, abuse controls, infrastructure, cost and deployment. If approved for a separate Cloudflare Worker, limit the route to `https://www.ourbigdayplanner.com/beta-interest`, disable alternate public endpoints, bind an isolated [D1 database](https://developers.cloudflare.com/d1/worker-api/prepared-statements/) as INTEREST and an [approximate rate limiter](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) as THROTTLE (initial suggestion, 5 requests per minute per client address). Never bind production Supabase credentials. The proposed isolated schema has not been applied.
-
-```sql
-CREATE TABLE interest (
-  email TEXT PRIMARY KEY NOT NULL,
-  requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-```
-
-Keep OPEN unset until approval. Check behavior with fictional addresses in an isolated harness, including concurrent duplicates, invalid input, honeypot, limits and storage failure. Require the edge to supply the real client IP. Avoid request body logging. Review limits and stronger bot controls before a campaign. With approval set OPEN to yes, allow only same-origin form posts in the public CSP, integrate [the form](beta-interest/form.html) into the closing section, update all enrollment wording and verify end to end. A successful insert or conflict is acknowledged identically. If unavailable, restore closed copy and CSP, unset OPEN, and preserve accepted records per the approved retention plan.
+The public folder stays invitation-only. Do not upload beta-interest/. The separate [request proposal and approval checklist](beta-interest/README.md) covers a local preview, isolated storage, receiving mail and optional scheduled delivery. None of these are connected to the public page or planner.
 
 ## Publication and rollback
 
