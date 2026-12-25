@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {localDatabase,preview} from '../beta-interest/local.mjs';
 import {once} from 'node:events';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import worker,{maintain} from '../beta-interest/worker.mjs';
 
 function fixture() {
@@ -39,8 +43,9 @@ test('concurrent duplicates preserve original, no echo, two private mail jobs, e
   const sent=[];
   const fake=async(url,options)=>{
     assert.equal(url,'https://api.resend.com/emails');
-    assert.doesNotMatch(options.body,/tea|changed/);
+    assert.doesNotMatch(options.body,/\btea\b|changed/);
     const message = JSON.parse(options.body);
+    assert.ok(message.text && message.html.includes('<h1'));
     assert.equal(message.reply_to,'beta@ourbigdayplanner.com');
     if (!sent.length) assert.doesNotMatch(options.body,/a@example.invalid/);
     else assert.equal(message.from,'Our Big Day <beta@ourbigdayplanner.com>');
@@ -50,6 +55,8 @@ test('concurrent duplicates preserve original, no echo, two private mail jobs, e
   await maintain(env,fake);
   await maintain(env,fake);
   assert.deepEqual(sent,['beta@ourbigdayplanner.com','a@example.invalid']);
+  assert.deepEqual({...db.prepare('SELECT notified_id,acknowledged_id FROM interest').get()},
+    {notified_id:'fake',acknowledged_id:'fake'});
   db.exec("UPDATE interest SET requested_at=datetime('now','-90 days')");
   await maintain({...env,MAIL:'no'});
   assert.equal(db.prepare('SELECT count(*) AS n FROM interest').get().n,0);
@@ -128,4 +135,51 @@ test('preview includes the demos, isolates local POSTs, supports native form and
   assert.equal(native.status,200);
   assert.match(await native.text(),/invitation/);
   assert.equal((await (await send(origin,'application/json')).json()).accepted,true);
+});
+
+test('form responses survive a database reopen, preserving original answers and separate mail receipts',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'obd-request-'));
+  const path=join(dir,'test.sqlite');
+  const storage=localDatabase(path);
+  const server=preview(storage);
+  t.after(async()=>{
+    if(server.listening) await new Promise(resolve=>server.close(resolve));
+    rmSync(dir,{recursive:true,force:true});
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const origin='http://127.0.0.1:'+server.address().port;
+  const ritual='Sunday waffles 🧇';
+  const detail='An old photo booth';
+  const submit=async fields=>fetch(origin+'/beta-interest',{method:'POST',
+    headers:{Origin:origin,Accept:'application/json'},
+    body:new URLSearchParams({email:'River@Example.invalid',ritual,detail,consent:'yes',website:'',...fields})});
+  assert.equal((await submit({consent:''})).status,400);
+  assert.equal(storage.db.prepare('SELECT count(*) n FROM interest').get().n,0);
+  assert.equal((await submit({})).status,200);
+  const sent=[];
+  const env={INTEREST:storage.INTEREST,BETA_KEY:'fiction',MAIL:'yes'};
+  const capture=async(url,options)=>{
+    assert.ok(!options.body.includes(ritual) && !options.body.includes(detail));
+    sent.push(JSON.parse(options.body).to[0]);
+    return Response.json({id:'receipt-'+sent.length});
+  };
+  await maintain(env,capture);
+  assert.equal((await submit({email:'river@example.invalid',ritual:'changed'})).status,200);
+  await maintain(env,capture);
+  assert.deepEqual(sent,['beta@ourbigdayplanner.com','river@example.invalid']);
+  await new Promise(resolve=>server.close(resolve));
+  const reopened=new DatabaseSync(path,{readOnly:true});
+  try {
+    const rows=reopened.prepare('SELECT * FROM interest').all();
+    assert.equal(rows.length,1);
+    const stored=rows[0];
+    assert.equal(stored.ritual,ritual);
+    assert.equal(stored.detail,detail);
+    assert.equal(stored.email,'river@example.invalid');
+    assert.equal(stored.consent_version,'v2');
+    assert.ok(stored.requested_at);
+    assert.equal(stored.notified_id,'receipt-1');
+    assert.equal(stored.acknowledged_id,'receipt-2');
+  } finally {reopened.close();}
 });

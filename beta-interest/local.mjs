@@ -6,8 +6,8 @@ import {pathToFileURL} from 'node:url';
 import {intake} from './intake.mjs';
 
 const read = path => readFileSync(new URL(path,import.meta.url));
-export function localDatabase() {
-  const db = new DatabaseSync(':memory:');
+export function localDatabase(path=':memory:') {
+  const db = new DatabaseSync(path);
   db.exec(read('schema.sql').toString());
   const INTEREST = {prepare(sql) {
     const query = db.prepare(sql);
@@ -19,8 +19,8 @@ export function localDatabase() {
 
 const types = {html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',
   png:'image/png',webp:'image/webp',jpg:'image/jpeg'};
-export function preview() {
-  const {db,INTEREST} = localDatabase();
+export function preview(storage=localDatabase()) {
+  const {db,INTEREST} = storage;
   const env = {OPEN:'yes',INTEREST,THROTTLE:{limit:()=>({success:true})}};
   const page = read('../marketing/index.html').toString()
     .replace('content="no-referrer"','content="same-origin"')

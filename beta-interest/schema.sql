@@ -7,6 +7,8 @@ CREATE TABLE interest (
   requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   notified INTEGER NOT NULL DEFAULT 0,
   acknowledged INTEGER NOT NULL DEFAULT 0,
+  notified_id TEXT,
+  acknowledged_id TEXT,
   last_attempt TEXT,
   attempts INTEGER NOT NULL DEFAULT 0
 );

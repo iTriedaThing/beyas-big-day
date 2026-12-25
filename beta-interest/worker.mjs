@@ -1,6 +1,6 @@
 import {intake} from './intake.mjs';
 
-const inbox = 'beta@ourbigdayplanner.com';
+import {betaMessage} from './mail.mjs';
 
 // Only the scheduled handler has a delivery path. Never send from a public request.
 export async function maintain(env, send) {
@@ -26,14 +26,7 @@ export async function maintain(env, send) {
       const slot = await db.prepare(`INSERT INTO mail_attempt(at) SELECT CURRENT_TIMESTAMP
         WHERE (SELECT count(*) FROM mail_attempt WHERE at>datetime('now','-24 hours')) < 20`).run();
       if (slot.meta.changes !== 1) throw Error('Beta mail budget reached');
-      const internal = flag === 'notified';
-      const message = {
-        from:internal ? 'Our Big Day Requests <requests@ourbigdayplanner.com>' : 'Our Big Day <'+inbox+'>',
-        to:[internal ? inbox : row.email], reply_to:inbox,
-        subject:internal ? 'A beta request is ready for review' : 'We got your beta request!',
-        text:internal ? 'A couple has requested beta access. Please check the private review list.'
-          : 'Thanks for telling us a little about you two! We read each request ourselves. If a spot opens up for you, we’ll send a separate invitation. No account has been created. If this wasn’t you or you’d like us to delete your request, just reply to this email.'
-      };
+      const message = betaMessage(flag==='notified',row.email);
       try {
         const response = await send('https://api.resend.com/emails',{
           method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
@@ -41,8 +34,9 @@ export async function maintain(env, send) {
             'Idempotency-Key':row.id+'-'+flag},
           body:JSON.stringify(message)
         });
-        if (!response.ok || !(await response.json()).id) throw Error('Beta delivery pending');
-        await db.prepare('UPDATE interest SET '+flag+'=1 WHERE id=?').bind(row.id).run();
+        const id = response.ok && (await response.json()).id;
+        if (typeof id!=='string' || !id) throw Error('Beta delivery pending');
+        await db.prepare('UPDATE interest SET '+flag+'=1, '+flag+'_id=? WHERE id=?').bind(id,row.id).run();
       } catch {
         failed = true;
       }
