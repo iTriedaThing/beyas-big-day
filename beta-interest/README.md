@@ -2,7 +2,17 @@
 
 The live site remains invitation-only. This directory is separate from marketing, the planner and their deployment workflows. No Worker, email configuration or schedule is deployed by merging this directory. Keep the entire directory out of static uploads.
 
+## Private Cloudflare setup
+
+The separate D1 database `ourbigday-beta-requests` was initialized from schema.sql and verified empty. The production binding on `ourbigday-beta-intake` is named `INTEREST`. Cloudflare showed version `0f8e7591` active, both production and preview URLs disabled, and no custom domains or routes. There is no schedule, secret or operator endpoint in this setup. Keep the database empty until a controlled test is approved.
+
+Run `node beta-interest/closed-build.mjs` from the worktree root to reproduce the single module in `.local/closed-worker.txt` for the dashboard editor. This is a local build only. It forces OPEN to no and omits the scheduler, mail and review functions. Changing environment variables cannot open this build. A later release requires separate approval and the full Worker with its imports and safeguards. Recheck the binding and both URL switches after any deployment.
+
 ## Local review
+
+Run `node beta-interest/review-local.mjs` with Node 24 for a connected form and operator preview. Open both printed addresses on this computer. Submit fictional details, refresh the operator list and select the new email. Six sample applications include simulated delivery states. Both pages share one in-memory database on separate local ports. Stopping the process discards everything. No credentials, hosted reads, live mail or real invitations are involved.
+
+Approve, waitlist or decline after reviewing the answers. A stale decision is rejected. Approval only changes the queue. Mark invited only after verifying the separate planner invitation. Before any hosted review, require authenticated, explicitly authorized reviewers on every read and write, enforce same-origin writes, and test that unauthorized and revoked access fails. Never publish the local preview or expose review routes on the public intake Worker.
 
 With Node 24, run `node beta-interest/local.mjs` from the worktree. Open the printed loopback URL. This composes the current marketing page and all four demos in memory, disables member navigation, and exercises the real validation and SQL against temporary SQLite. It simulates edge throttling as allowed and never invokes the scheduler. Stop with Ctrl+C to discard fictional submissions. For a standalone mock, use `node beta-interest/preview.mjs ../preview.html`. That version only simulates success. Test with `node --test tests/marketing*.test.mjs`.
 

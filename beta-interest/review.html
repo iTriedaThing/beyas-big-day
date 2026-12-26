@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beta applications · Our Big Day</title>
+<link rel="stylesheet" href="/review.css">
+<script defer src="/review.js"></script>
+</head>
+<body>
+<header><div><img src="/brand.svg" alt="" width="38" height="38">Our Big Day</div><span>Operator preview</span></header>
+<main>
+  <div class="title"><h1>Beta applications</h1><span class="closed">Public requests closed</span></div>
+  <p class="intro">Fictional applications. Decisions last until the preview server stops. No emails or invitations are sent.</p>
+  <div class="tools">
+    <label>Find an applicant<input type="search" id="search" placeholder="Search by email" autocomplete="off"></label>
+    <label>Review status<select id="filter">
+      <option value="">All applications</option>
+      <option value="pending">Needs review</option>
+      <option value="waitlisted">Waitlisted</option>
+      <option value="approved">Approved</option>
+      <option value="invited">Invited</option>
+      <option value="declined">Declined</option>
+    </select></label>
+    <button id="refresh">Refresh</button>
+  </div>
+  <p id="notice" role="status"></p>
+  <div class="columns">
+    <section class="queue" aria-label="Applications"><h2 id="total">Loading…</h2><div id="rows"></div></section>
+    <article aria-label="Selected application" tabindex="-1" id="detail"></article>
+  </div>
+</main>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2><p id="consequence"></p>
+  <div class="actions"><button id="cancel" autofocus>Cancel</button><button class="primary" id="save">Confirm</button></div>
+</dialog>
+</body></html>
