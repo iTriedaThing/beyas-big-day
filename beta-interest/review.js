@@ -33,6 +33,10 @@ function draw(){
   }
   const panel=$('detail');
   panel.replaceChildren();
+  if(!records.length){
+    panel.append(el('h2','No applications yet'),el('p','New applications will appear here after requests open.','help'));
+    return;
+  }
   if(!current){
     panel.append(el('h2','No matches'),el('p','Try another email or review status.','help'));
     return;
@@ -67,11 +71,28 @@ function draw(){
   }
   panel.append(actions);
 }
+// Only fetch our own API. An expired Access session must never forward a decision.
+const readOptions={redirect:'error',mode:'same-origin',cache:'no-store',headers:{'X-Review-Request':'1'}};
 let version=0;
+function clearPrivateView(){
+  version++;
+  records=[];
+  selected=change=undefined;
+  $('confirm').close();
+  $('consequence').textContent='';
+  $('search').value='';
+  $('rows').replaceChildren();
+  $('detail').replaceChildren();
+  $('total').textContent='Refresh to view applications';
+  $('notice').textContent='';
+}
+window.addEventListener('pagehide',clearPrivateView);
+window.addEventListener('pageshow',event=>{if(event.persisted)load();});
+
 async function load(message=''){
   const token=++version;
   try{
-    const res=await fetch('/reviews');
+    const res=await fetch('/reviews',readOptions);
     if(!res.ok)throw Error();
     const rows=await res.json();
     if(token!==version)return;
@@ -80,9 +101,8 @@ async function load(message=''){
     $('notice').textContent=message;
   }catch{
     if(token!==version)return;
-    records=[];
-    draw();
-    $('notice').textContent='Couldn’t load applications. Refresh to retry.';
+    clearPrivateView();
+    $('notice').textContent='Couldn’t load applications. Reload the page to check your sign-in and try again.';
   }
 }
 $('filter').onchange=$('search').oninput=()=>{draw();$('notice').textContent=''};
@@ -92,7 +112,7 @@ $('save').onclick=async()=>{
   const decision=change;
   $('save').disabled=true;
   try{
-    const res=await fetch('/reviews',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(decision)});
+    const res=await fetch('/reviews',{...readOptions,method:'POST',headers:{...readOptions.headers,'Content-Type':'application/json'},body:JSON.stringify(decision)});
     if(res.status===409)await load('This application changed. Review it again before deciding.');
     else if(res.ok)await load('Saved as '+names[decision.to]+'.');
     else throw Error();
