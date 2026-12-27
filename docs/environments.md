@@ -4,10 +4,10 @@
 |---|---|---|
 | development | 127.0.0.1 on an automatic pair | Separate in-memory fixtures. No Supabase or email |
 | staging (placeholder live) | staging.ourbigdayplanner.com | Static notice only. Defer integrated testing until independent capacity and captured mail exist |
-| legacy (verify availability) | itriedathing.github.io/beyas-big-day/ | Existing production Supabase and Resend |
-| production (pending approval) | app.ourbigdayplanner.com | Same production backend, new web origin |
+| legacy | itriedathing.github.io/beyas-big-day/ | Public user site forwards old links to production after the [Pages switch](deployment.md#preserve-old-links) |
+| production | app.ourbigdayplanner.com | Existing production Supabase and Resend |
 
-Reserve the apex for marketing and www for its alias. Temporarily send both to the app with a 302 after acceptance. Keep sessions, local drafts and installed shortcuts separate by origin. See [operations](production-operations.md). Neither marketing nor staging is an Auth destination for production.
+Leave the apex and www unchanged for the landing page. Keep sessions, local drafts and installed shortcuts separate by origin. See [operations](production-operations.md). Neither marketing nor staging is an Auth destination for production.
 
 ## Local worktrees
 

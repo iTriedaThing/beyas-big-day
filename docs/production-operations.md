@@ -1,26 +1,27 @@
 # Our Big Day production operations
 
-**Proposed cutover, December 18, 2026.** Keep the legacy service available. Verify status before each step. [Dashboard instructions](deployment.md) · [Acceptance](testing.md) · [Local development](environments.md)
+**Production is live on the app subdomain.** Keep [old links](deployment.md#preserve-old-links) working through the separate GitHub user site. Verify status before each step. [Dashboard instructions](deployment.md) · [Acceptance](testing.md) · [Local development](environments.md)
 
 ```text
-ourbigdayplanner.com + www  → temporary 302 → app.ourbigdayplanner.com
-legacy GitHub Pages path   → fixed redirect ↗         │
-                                        Cloudflare Pages static files
-                                                     │ HTTPS + WSS
-                                        existing Supabase production
-                                           ├─ Auth → custom SMTP
-                                           ├─ Postgres / RLS / Realtime
-                                           ├─ private Storage
-                                           └─ send-invitation → Resend
+ourbigdayplanner.com + www  → reserved for the landing page
+legacy GitHub Pages path   → app.ourbigdayplanner.com (Cloudflare Pages)
+                                │ HTTPS + WSS
+                                └─ existing Supabase production
+                                   ├─ Auth → custom SMTP
+                                   ├─ Postgres / RLS / Realtime
+                                   ├─ private Storage
+                                   └─ send-invitation → Resend
 
 staging.ourbigdayplanner.com → isolated Pages notice, no backend
 ```
 
-The app subdomain keeps callbacks, storage and installed shortcuts stable when marketing replaces the temporary apex redirect. It adds a DNS entry and a separate browser session. An apex-only release is simpler today but would couple marketing and app routing, indexing and releases. Keep the planner noindex. Browser code is public even with a private repository. Authorization stays in Supabase.
+Use the app subdomain for Auth callbacks and new shortcuts. It has a separate browser session from GitHub Pages. Keep the planner noindex. Browser code is public even with a private repository. Authorization stays in Supabase.
 
 [Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) fits a small, prebuilt folder and keeps production independent of pushes. Git integration is useful for staging. Moving Direct Upload to Git integration requires a new project. Cloudflare recommends [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) for new sites. Revisit it for server routing or edge code. Pages already supports dashboard uploads, headers and rollback without a deploy token or runtime. No new server, database or paid plan.
 
-## Baseline to verify and record privately
+## Pre-cutover baseline
+
+The following observations describe the previous deployment for rollback. The production Site URL and invitation destination have since moved to `https://app.ourbigdayplanner.com/`. The operator confirmed sign-in, recovery, invitations, registration, collaboration, revocation, permission enforcement and cross-device sync on the new domain.
 
 - Verified [Pages deployment](https://github.com/iTriedaThing/beyas-big-day/actions/runs/50413233121) at `ba476829cd856953be7c5b9e11a3c36a45597505`, main /docs, `https://itriedathing.github.io/beyas-big-day/`. The URL returned 404 during a visibility change. After re-enabling Pages, legacy smoke passed and the updated mobile assets matched this revision. Recheck Settings → Pages, actual deployment SHA and HTTPS before relying on it. Preserve a working release and Pages settings. Keep the legacy path free of other apps and third-party scripts.
 - Supabase `beyas-big-day`, `nennjenlgfkblsmpkzfr`, us-east-1. The publishable key matched. After the separate member access rollout, all 25 hosted migration versions and names matched the repository through `20261218000000_wedding_member_access`. Do not replay any migration for this cutover. Both photo buckets were private. Recheck migration history before release.

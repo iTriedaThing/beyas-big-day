@@ -15,7 +15,7 @@ The local server cannot establish real email delivery, hook and template wiring,
 2. Check desktop and phone navigation, keyboard focus, sign-in, sign-out and subsequent sign-in, no unexpected console errors or GitHub asset requests. Check a new home-screen install launches at the app root. Use a fresh profile. Have existing members confirm expected records privately without edits after checking for pending automatic cleanup. Never test writes on the original wedding.
 3. Only with explicit approval for test accounts, records and mail, repeat the enrollment, two-wedding and permissions cases below on fictional production weddings. Use the enrollment runbook for actual mail. Verify both invitation types, existing-account sign-in, wrong recipient, confirmation, recovery, resend, revocation, isolation and authorized versus denied attachment downloads. Exercise member removal only if its migration is installed. Check the logo and final URL as well as provider status. Record F05 separately.
 4. For F06 open two authorized sessions. Confirm an edit appears after reopening as the same user and in the partner session. Check batching (150 ms), one trailing read on overlapping changes, hidden-tab pause and foreground catch-up, healthy owner reconciliation (120 s), restricted or disconnected fallback (20 s) and stable controls on identical snapshots. Allow request time. Check revocation after refresh and reconnect. See VERIFICATION.md.
-5. Compare live DNS and mail status with the baseline. Record version, test time and exceptions privately. Verify the redirect with old bookmarks, a previously installed shortcut and controlled pre-switch links. Check both 302 aliases. Monitor errors before resuming invitations.
+5. Compare live DNS and mail status with the baseline. Record version, test time and exceptions privately. Verify the redirect with old bookmarks, a previously installed shortcut and controlled pre-switch links. Run `node scripts/verify-transition.mjs` after switching Pages and again after changing repository visibility. It checks the deployed files and planner entry points without executing remote code. Test callback behavior locally with `node --test tests/transition.test.mjs`. Monitor errors before resuming invitations.
 
 ## Mobile keyboard acceptance
 
@@ -30,7 +30,7 @@ Emulation can check layout, selection and simulated viewport changes. It does no
 
 ## Hosted acceptance
 
-Run `node scripts/smoke-test.mjs staging` after upload. The explicit alternatives are legacy (current Pages) and production (app subdomain after cutover). These check assets, configuration and anonymous database permission denials without account writes. For broader coverage run `node scripts/check-public-access.mjs staging --menu`. A 401 alone is insufficient. Expect Postgres 42501. Stop on unexpected results.
+Run `node scripts/smoke-test.mjs staging` after upload. Use production for the app subdomain. The legacy smoke target expects the full old planner and only applies before the Pages switch. These check assets, configuration and anonymous database permission denials without account writes. For broader coverage run `node scripts/check-public-access.mjs staging --menu`. A 401 alone is insufficient. Expect Postgres 42501. Stop on unexpected results.
 
 For the future isolated staging rehearsal, verify the mail sink first. Follow the beta enrollment runbook using synthetic addresses. Check the following with separate browser profiles and record commit, project, date and results privately.
 
