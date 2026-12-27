@@ -22,6 +22,7 @@ test('main routes static, supporting, planner and mixed changes independently', 
     [['marketing/index.html','marketing/images/share.jpg'], true, false],
     [['marketing/site.css','MARKETING.md','README.md','tests/marketing.test.mjs'], true, false],
     [['scripts/verify-marketing.mjs','.github/workflows/cloudflare-marketing.yml','beta-interest/worker.mjs'], false, false],
+    [['tests/marketing-beta.test.mjs','beta-interest/form.html','beta-interest/intake.mjs','beta-interest/schema.sql'], false, false],
     [['docs/index.html'], false, true],
     [['.github/workflows/cloudflare-production.yml'], false, true],
     [['marketing/site.js','docs/index.html'], true, true]

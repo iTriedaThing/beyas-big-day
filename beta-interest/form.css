@@ -1,0 +1,21 @@
+#beta .request { border: 0; padding: 0 }
+.request summary::after { color: inherit }
+.request > summary:hover { color: white }
+.request form { margin: 24px auto; padding: clamp(18px,4vw,40px); max-width: 580px; text-align: left; background: #fffefa; border-radius: 16px; box-shadow: 0 8px 30px #472f5b12 }
+.request h3 { font: 32px/1.15 var(--serif) }
+.request label:not([hidden]) { display: block; font-weight: 600; margin-top: 24px }
+.request small,.request form p,.request label.permission { font: 400 15px/1.5 system-ui,sans-serif }
+.request small { display: block; margin-top: 5px }
+.request textarea,.request input[type=email] { width: 100%; padding: 12px; margin-top: 8px; border: 1px solid #83778b; border-radius: 7px; color: inherit; font: 16px/1.5 system-ui; resize: vertical }
+.request .permission input { width: 20px; height: 20px; vertical-align: middle; accent-color: var(--plum) }
+.request [role=alert] { color: #902738 }
+.request :focus-visible { outline: 3px solid #805397; outline-offset: 4px }
+@media (prefers-reduced-motion: no-preference) {
+  .request[open] form { animation: hello .32s ease-out }
+  @keyframes hello { from { opacity: 0; transform: translateY(10px) } }
+}
+
+.request .privacy { font: 15px/1.5 system-ui,sans-serif; padding-block: 14px }
+.request .privacy summary { color: var(--plum) }
+.request [role=status]:not(:empty) { max-width: 520px; margin: 24px auto; background: #fffefa; padding: 22px; border-radius: 16px }
+.request button:disabled { cursor: wait }
