@@ -7,6 +7,7 @@ import {installMock} from '../tests/fixture.js';
 import {menuEstimate} from '../docs/menu.js';
 import {starterCriteria} from '../docs/vendor-comparison.js';
 
+import {seedInventory} from './inventory-demo.mjs';
 import {customize,generation} from './demo.mjs';
 import * as demoAccess from './demo-access.mjs';
 import {port} from './environment.mjs';
@@ -16,7 +17,7 @@ function demoFetch(second) {
   try {
     installMock(menuEstimate,{demoAccess,starterCriteria,
       weddingId:second?'20000000-0000-0000-0000-000000000002':undefined,
-      customize:data=>customize(data,second)});
+      customize:data=>{ customize(data,second); seedInventory(data,second); }});
     return globalThis.fetch;
   } finally {
     globalThis.fetch=original;

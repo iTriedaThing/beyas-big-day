@@ -14,11 +14,29 @@ create unique index inventory_category_names on public.inventory_records(wedding
   where is_active and kind='category';
 alter table public.inventory_records enable row level security;
 revoke all on public.inventory_records from public,anon,authenticated;
--- Only full owners subscribe. Collaborators receive redacted snapshots via F06.
+-- Collaborators only receive redacted snapshots via F06.
 create policy owner_inventory on public.inventory_records for select to authenticated
   using (is_active and private.is_member(wedding_id));
 grant select on public.inventory_records to authenticated;
-alter publication supabase_realtime add table public.inventory_records;
+-- Keep Realtime payloads free of prices, photos and other source fields.
+-- A revision also reaches owners when an archived row stops matching RLS.
+create table public.inventory_changes (
+  wedding_id uuid primary key references public.weddings(id),
+  revision bigint not null default 1
+);
+alter table public.inventory_changes enable row level security;
+revoke all on public.inventory_changes from public,anon,authenticated;
+grant select on public.inventory_changes to authenticated;
+create policy inventory_notifications on public.inventory_changes for select to authenticated
+  using(private.is_member(wedding_id));
+alter publication supabase_realtime add table public.inventory_changes;
+create function private.inventory_changed() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+  insert into public.inventory_changes(wedding_id) values(coalesce(new.wedding_id,old.wedding_id))
+  on conflict (wedding_id) do update set revision=public.inventory_changes.revision+1;
+  return null;
+end $$;
+revoke all on function private.inventory_changed() from public,anon,authenticated;
 
 -- Every registered feature now supports the four non-empty levels.
 create or replace function private.supports_feature_permission(feature private.wedding_feature, permission private.feature_permission)
@@ -54,6 +72,8 @@ begin
 end $$;
 revoke all on function private.new_inventory(),private.seed_inventory(uuid) from public,anon,authenticated;
 select private.seed_inventory(id) from public.weddings;
+create trigger inventory_revision after insert or update or delete on public.inventory_records
+  for each row execute function private.inventory_changed();
 create trigger inventory_starters after insert on public.weddings for each row execute function private.new_inventory();
 
 -- Recheck the active graph on save, archive and restore. The wedding lock
@@ -67,6 +87,11 @@ declare
   allowed text[];
   err text;
 begin
+  if tg_op='UPDATE' and not old.is_active and new.is_active and f?'expense_id' and exists(
+    select from public.expenses e where e.wedding_id=w and e.id::text=f->>'expense_id' and e.agreed_cents <
+    (select sum((r.fields->>'cost_cents')::numeric) from public.inventory_records r where r.wedding_id=w
+      and r.is_active and r.fields->>'expense_id'=e.id::text)
+  ) then raise exception 'Review existing receipt allocations before restoring this record.'; end if;
   if tg_op='UPDATE' and old.kind='arrangement' and coalesce((old.fields->>'completed')::numeric,0)>0
     and (old.fields->'components' is distinct from f->'components' or not new.is_active) then
     raise exception 'Unpack and release completed assemblies before changing or archiving this recipe.';
@@ -80,7 +105,7 @@ begin
   allowed:=case new.kind
     when 'category' then array['position']
     when 'container' then array['location','person','handling','status']
-    when 'packing' then array['target_id','container_id','quantity']
+    when 'packing' then array['target_id','container_id','quantity','released']
     when 'acquisition' then array['item_id','method','quantity','received','damaged','returned','cost_cents',
       'expense_id','supplier','ordered_on','due_on','return_on','return_instructions','done','notes','person']
     else array['quantity','description','person','notes','photo_path','assembly','setup','handling','breakdown',
@@ -94,7 +119,7 @@ begin
       if jsonb_typeof(v)<>'number' or v::numeric not between 0 and 1000000000 or round(v::numeric,3)<>v::numeric
         or ((k in ('unit_cents','cost_cents','position','completed') or new.kind='arrangement') and trunc(v::numeric)<>v::numeric)
       then raise exception 'Invalid quantity or amount for %',k; end if;
-    elsif k in ('wishlist','done') then
+    elsif k in ('wishlist','done','released') then
       if jsonb_typeof(v)<>'boolean' then raise exception 'Expected a checkbox'; end if;
     elsif k in ('tables','components') then
       if jsonb_typeof(v)<>'array' then raise exception 'Expected a list'; end if;
@@ -110,6 +135,8 @@ begin
       or coalesce((f->>'damaged')::numeric,0)+coalesce((f->>'returned')::numeric,0)>coalesce((f->>'received')::numeric,0)))
     then raise exception 'Review the method, quantity, delivery and returned amounts.'; end if;
 
+  if exists(select from jsonb_array_elements(f->'tables') t where jsonb_typeof(t)<>'string')
+    then raise exception 'Invalid table reference'; end if;
   if exists(select from jsonb_array_elements(f->'components') p
     where jsonb_typeof(p)<>'object' or p-array['id','quantity','consumed']<>'{}'
       or jsonb_typeof(p->'quantity') is distinct from 'number' or jsonb_typeof(p->'consumed')<>'boolean'
@@ -130,7 +157,7 @@ begin
       -coalesce((d->>'returned')::numeric,0) from rows where kind='acquisition'
     union all select id,(d->>'completed')::numeric from rows where kind='arrangement'
     union all select child,-units*finished from parts
-    union all select d->>'target_id',-(d->>'quantity')::numeric from rows where kind='packing'
+    union all select d->>'target_id',-(d->>'quantity')::numeric from rows where kind='packing' and not coalesce((d->>'released')::boolean,false)
   )
   select case
     when exists(select from paths where parent=child) then 'Remove the circular arrangement link.'
@@ -164,6 +191,7 @@ declare
   cap bigint;
 begin
   perform private.lock_wedding_feature(w,'inventory','edit');
+  if changes?'name' and jsonb_typeof(changes->'name')<>'string' then raise exception 'Enter a name'; end if;
   if record_id is null or jsonb_typeof(changes) is distinct from 'object' or changes='{}'
     then raise exception 'Inventory changes required'; end if;
   if (changes ?| array['unit_cents','cost_cents','expense_id'] and private.feature_permission_for(w,'budget')<'view')
@@ -288,6 +316,12 @@ create policy inventory_photo_insert on storage.objects for insert to authentica
 create function private.inventory_file_cleanup() returns trigger language plpgsql security definer set search_path='' as $$
 begin
   if tg_op='DELETE' then
+    if exists(select from public.inventory_records r where r.wedding_id=old.wedding_id and
+      (r.fields->>'item_id'=old.id::text or r.fields->>'target_id'=old.id::text
+       or r.fields->>'container_id'=old.id::text
+       or r.fields->'components' @> jsonb_build_array(jsonb_build_object('id',old.id)))) then
+      raise exception 'Permanently remove or relink dependent archived inventory records first.';
+    end if;
     insert into private.archive_files select old.wedding_id,'inventory-photos',o.name from storage.objects o
       where o.bucket_id='inventory-photos' and o.name like old.wedding_id::text||'/'||old.id::text||'/%'
       on conflict do nothing;

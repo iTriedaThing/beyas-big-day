@@ -8,6 +8,7 @@ const assets = `
   index.html app.webmanifest brand.svg botanical.svg icon-192.png icon-512.png
   guest-list-template.csv pinterest.html pinterest.css pinterest.js
   colors.css comparison.css seating.css styles.css tokens.css
+  inventory.js inventory-forms.js inventory-output.js inventory-view.js inventory-controller.js inventory.css inventory-print.css
   aisle.js api.js app.js archive.js budget.js colors.js comparison-editor.js
   comparison-view.js config.js criterion-catalog.js editor.js enrollment.js features.js
   guest-filters.js guest-import.js itinerary-form.js itinerary.js keyboard.js menu.js permissions.js photo-cache.js

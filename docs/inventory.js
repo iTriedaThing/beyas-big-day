@@ -57,6 +57,8 @@ function procurement(item) {
   item.ordered = qty(sum(purchases, "quantity"));
   item.received = qty(sum(purchases, "received"));
   item.awaiting = qty(item.ordered - item.received);
+  item.confirmed = qty(sum(rows.filter(row => ["rent","borrow"].includes(row.method)), "quantity"));
+  item.inTransit = qty(sum(rows,"quantity") - sum(rows,"received"));
   const unavailable = sum(rows, "damaged") + sum(rows, "returned");
   item.available = qty(sum(rows, "received") - unavailable);
   item.covered = qty(sum(rows, "quantity") - unavailable);
@@ -64,12 +66,20 @@ function procurement(item) {
   item.totalPackages = packs(item.required, item.pack);
   item.packages = packs(item.needed, item.pack);
   const projected = item.pack ? qty(item.packages * item.pack) : item.needed;
+  item.suggested = projected;
   item.excess = qty(item.covered + projected - item.required);
   const price = item.method === "provided" ? 0 : item.unit_cents;
   item.estimate = cost(projected, price);
   item.estimated = cost(item.pack ? item.totalPackages * item.pack : item.required, price);
   // An expense link identifies the receipt. Only its attributed line costs count.
   item.actual = sum(rows, "cost_cents");
+}
+
+// A link apportions a receipt. Reuse only the balance left by its other lines.
+export function receiptBalance(plan, expense, currentId) {
+  if (expense?.agreed_cents == null) return null;
+  return expense.agreed_cents - sum(plan.acquisitions.filter(a =>
+    a.expense_id === expense.id && a.id !== currentId), "cost_cents");
 }
 
 export function inventoryPlan(data) {
@@ -88,7 +98,16 @@ export function inventoryPlan(data) {
   }));
   const targets = new Map([...items, ...arrangements].map(row => [row.id, row]));
   const acquisitions = ofKind("acquisition");
-  const packing = ofKind("packing");
+  // A later Budget amendment can lower a receipt below its earlier allocations.
+  // Surface the conflict without changing the ledger or rewriting the line costs.
+  const attributed = new Map();
+  for (const line of acquisitions) if (line.expense_id) {
+    attributed.set(line.expense_id, (attributed.get(line.expense_id) ?? 0) + (line.cost_cents ?? 0));
+  }
+  const overallocated = (data.expenses ?? []).filter(expense =>
+    expense.agreed_cents != null && attributed.get(expense.id) > expense.agreed_cents);
+  const packing = ofKind("packing").filter(r => !r.released);
+  const released = ofKind("packing").filter(r => r.released);
   for (const row of acquisitions) {
     const item = targets.get(row.item_id);
     if (!item?.acquisitions) throw new Error("Choose an active item for this acquisition.");
@@ -105,6 +124,7 @@ export function inventoryPlan(data) {
     row.free = qty(row.available - row.allocated - row.packed);
     // Only independent demand travels separately, including intentional spares.
     row.unpacked = Math.max(0, qty(row.unpacked - row.packed));
+    row.packNow = Math.min(row.free, row.unpacked);
   }
   for (const row of arrangements) {
     row.remaining = Math.max(0, row.required - row.completed);
@@ -118,7 +138,7 @@ export function inventoryPlan(data) {
     }
   }
   return {
-    items, arrangements, acquisitions, packing, containers: ofKind("container"),
+    items, arrangements, acquisitions, packing, released, overallocated, containers: ofKind("container"),
     categories: ofKind("category").sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
     actual: sum(items, "actual"), estimated: sum(items, "estimated"), remaining: sum(items, "estimate")
   };

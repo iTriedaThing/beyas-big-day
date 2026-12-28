@@ -32,7 +32,8 @@ test('grant pickers show supported levels and limit manager delegation',()=>{
   });
   const wedding={...single.weddings[0],is_owner:true,can_manage_features:true};
   const invite=renderAccess({...single,weddings:[wedding],feature_permissions_ready:true,available_feature_permissions:available},{origin:base});
-  assert.equal([...invite.matchAll(/<select id="f-access-/g)].length,10);
+  assert.equal([...invite.matchAll(/<select id="f-access-/g)].length,plannerFeatures.length);
+  assert.match(invite,/id="f-access-inventory" disabled/);
   assert.deepEqual([...invite.matchAll(/<select id="f-access-([^"]+)"/g)].map(match=>match[1]),
     plannerFeatures.map(([feature])=>feature));
   assert.match(invite,/id="f-access-archive" disabled/);

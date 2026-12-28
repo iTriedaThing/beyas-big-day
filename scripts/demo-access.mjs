@@ -21,7 +21,9 @@ export function permissions(token){
   return grants;
 }
 
+export {inventoryRequest,inventorySnapshot} from './inventory-mock.mjs';
 const fields={
+  inventory:['inventory'],
   budget:['categories','expenses','installments','payments','amendments'],
   vendors:['vendors','vendor_photos','quotes','comparison_lists','comparison_criteria','comparison_options',
     'comparison_answers','criterion_catalog','vendor_packages_ready','vendor_criteria_ready','comparison_ready'],
@@ -38,7 +40,7 @@ export function scopedSnapshot(data,grants){
     for(const key of fields[feature] || []) result[key]=data[key];
   }
   if(grants.budget) wedding.cap_cents=data.wedding.cap_cents;
-  if(grants.schedule || grants.itinerary || grants.planning) wedding.wedding_date=data.wedding.wedding_date;
+  if(grants.inventory || grants.schedule || grants.itinerary || grants.planning) wedding.wedding_date=data.wedding.wedding_date;
   if(grants.moodboard) Object.assign(wedding,{pinterest_board_url:data.wedding.pinterest_board_url,board_version:data.wedding.version});
   if(grants.guests) wedding.planning_headcount=data.wedding.planning_headcount;
   if(grants.menu){

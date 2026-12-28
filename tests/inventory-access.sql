@@ -100,15 +100,33 @@ select pg_temp.check_inventory(exists(select from public.record_history where re
 select set_config('request.jwt.claim.sub',:'helper',true);
 select pg_temp.reject_inventory(format('select public.delete_record(''inventory_records'',%L,3)',:'item'),'P0001');
 select public.save_inventory(:'w',:'pack','packing',null,jsonb_build_object('quantity',2,'name','Packed','target_id',:'recipe'));
-select public.delete_record('inventory_records',:'pack',1);
+select public.save_inventory(:'w',:'pack','packing',1,'{"released":true}');
+select public.save_inventory(:'w',:'pack','packing',2,'{"released":false}');
+select public.delete_record('inventory_records',:'pack',3);
 select public.shared_planner_snapshot(:'w')#>>'{archive_entries,0,token}' as token \gset
 select public.manage_archive(:'w',:'token','restore',null);
 select pg_temp.check_inventory(exists(select from jsonb_array_elements(private.inventory_snapshot(:'w')->'inventory') r
-  where r->>'id'=:'pack' and r->>'version'='3'),'restore');
-select public.delete_record('inventory_records',:'pack',3);
+  where r->>'id'=:'pack' and r->>'version'='5'),'restore');
+select public.delete_record('inventory_records',:'pack',5);
 select public.shared_planner_snapshot(:'w')#>>'{archive_entries,0,token}' as token \gset
 select public.manage_archive(:'w',:'token','preview',null) as impact \gset
 select public.manage_archive(:'w',:'token','purge',:'impact');
+-- Membership revocation also disables direct private helpers, files and grants.
+select set_config('request.jwt.claim.sub',:'owner',true);
+select pg_temp.check_inventory(exists(select from public.inventory_changes where wedding_id=:'w' and revision>1),
+  'owner revision reflects writes and archive');
+select public.set_wedding_member_active(:'w',:'helper',false);
+select set_config('request.jwt.claim.sub',:'helper',true);
+select pg_temp.check_inventory(public.shared_planner_snapshot(:'w') is null and private.inventory_snapshot(:'w')='{}'
+  and not exists(select from storage.objects where name=:'picture'),'removed helper');
+select pg_temp.reject_inventory(format('select public.save_inventory(%L,%L,''item'',3,%L)',:'w',:'item','{"name":"Denied"}'));
+select set_config('request.jwt.claim.sub',:'owner',true);
+select public.save_inventory(:'w',:'recipe','arrangement',1,'{"completed":0}');
+select pg_temp.reject_inventory(format('select public.save_inventory(%L,%L,''arrangement'',2,%L)',:'w',:'recipe',
+  jsonb_build_object('components',jsonb_build_array(jsonb_build_object('id',:'recipe','quantity',1)))),'P0001');
+select public.save_inventory(:'w',:'item','item',3,'{"photo_path":null}');
+select pg_temp.check_inventory(public.pending_archive_files(:'w') @> jsonb_build_array(
+  jsonb_build_object('bucket','inventory-photos','path',:'picture')),'removed photo queued for private cleanup');
 select pg_temp.check_inventory(not has_function_privilege('anon','public.save_inventory(uuid,uuid,text,integer,jsonb)','execute')
   and not has_table_privilege('authenticated','public.inventory_records','update'),'restricted grants');
 rollback;
