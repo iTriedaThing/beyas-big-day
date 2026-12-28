@@ -325,3 +325,11 @@ Staging now has a dedicated branch based on main with the environment foundation
 The [release procedure](docs/deployment.md) supersedes the earlier apex and staging-first proposals. Keep the authenticated planner on `app.ourbigdayplanner.com` with the same Supabase project and Resend sender. Reserve the apex for an independent marketing release. Use the local demos, disposable PostgreSQL, reviewed PR and a separately approved Direct Upload while integrated staging is deferred. The staging placeholder stays live.
 
 The public Pages URL returned 404 during a repository visibility change despite a successful deployment. Preserving existing links is required. Prepare a fixed redirect separately from the application and test it at the original path. F06 adaptive sync and stable rendering reached main. Production multi-session acceptance is pending. F05 remains separate. The hosting milestone stays open until [operations checks](docs/production-operations.md) pass, old links work and main no longer publishes the planner.
+
+## December 27, 2026 - Our Inventory, phase 1
+
+Couples can start with a shopping list and turn the same items into reusable arrangements, packing lists and printable instructions. A reception table can drive demand for a centerpiece. A later move reuses the same pieces. Helpers can read setup instructions with Inventory View alone. Seating View adds named tables, and Budget View adds prices and receipt references. Financial commitments stay in Budget.
+
+The eleventh planner card uses wedding-scoped saves, private photos, Archive, version checks and F06 synchronization. Its calculations and output work independently of the card. Iris and Rowan demonstrate the woodland reception. The second fictional wedding starts with categories only. Phase 1 has no AI, automated purchases or vendor consolidation.
+
+See the [domain, calculations and release sequence](INVENTORY.md), [permission matrix](FEATURE-PERMISSIONS.md#our-inventory-access-checks) and [acceptance evidence](INVENTORY-CHECKLIST.md). Shared migration, hosted verification and release remain separate approval decisions.

@@ -4,6 +4,10 @@
 
 GitHub Pages supports relative assets, query and fragment callbacks, custom domains and HTTPS. Its [usage limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) discourage password transactions and exclude commercial SaaS. A second Pages repository would also share browser origin on the same account. Use a separate [Cloudflare Pages Git project](https://developers.cloudflare.com/pages/get-started/git-integration/) for staging. The steps below use a separate production Direct Upload project. See [operations and prerequisites](production-operations.md).
 
+## Inventory migration order
+
+Follow the [Inventory rollout and rollback](../INVENTORY.md#rollout-and-rollback). Commit the feature enum migration before applying the records and policies migration. Require separate approval for shared migrations and publication. Reverting the frontend preserves Inventory data and leaves backend permissions in effect.
+
 ## Connect staging before Supabase exists
 
 Already connected in placeholder mode. Keep the notice running. These steps are for rebuilding it later.
