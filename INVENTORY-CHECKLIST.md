@@ -32,9 +32,17 @@ The first demo contains eight round tables, a rectangular head table, two altar 
 | 14 | A fresh owner session and a separate authorized helper saw a new item. A helper’s partial receipt appeared for the owner after refresh | Local browser sessions using the shared demo server. Physical cross-device acceptance remains open |
 | 15 | The second wedding has independent categories. Its owner cannot read the first snapshot, access its photo or modify its records | Separate fixtures, SQL identities and denied requests |
 
+## Interface follow-up on draft PR #83
+
+- [x] **Shopping and receiving (1–6, 11).** The overview opens separate lists for stock still needed and stock to receive. The demo starts with one item still needed and four to receive, including the venue easel and two rentals. Search retains focus. The receipt shortcut fills the cumulative quantity and waits for Save. Print and CSV include pending units across all methods.
+- [x] **Assembly, packing and returns (7–10, 13).** Check unfinished arrangements, partially packable stock, blocked work and outstanding return dates. Editing an active packing line credits its own reserved units. Selecting Table 4 still shows only its centerpiece.
+- [x] **Access and persistence (12, 14–15).** After the owner saved the fourth lantern delivery, a fresh owner sign-in and an Inventory View helper both saw four of four received, two still needed and three item types left to receive. The helper had no prices or editing controls. Local demo accounts share a mock server. The SQL suite verifies grants and isolation separately.
+- [x] **Edit and sync (8, 14).** An Inventory Edit helper packed one of two altar arrangements loose. After refresh the owner saw one packed and one still ready. The second demo retained its fifteen categories and zero items. Reset the fictional fixtures after testing.
+- [x] **Review.** Audited the fifteen scenarios against the guide, local tests and evidence above. A review of similar orders found that a receipt needed a way to identify its history entry. The same list number now appears on the receipt, in history and in the dialog. Verified cancel leaves the quantity unchanged and restores focus. The number is for display only. Saves still use the record UUID and version.
+
 ## Local verification
 
-- Node 24 setup, static checks, 250 passing tests including 33 Inventory tests, and development smoke across both automatic ports.
+- Node 24 setup, static checks, 256 passing tests including 39 Inventory tests, and development smoke across both automatic ports.
 - Full disposable PostgreSQL 16 suite including before/after history, restricted grants, version conflicts, membership removal, archive, restoration, purge and private Storage policies with stubs. Two independent PostgreSQL connections also competed for a single available item. Only one packing reservation committed.
 - Browser checks at 1366 × 900, 768 × 1024 and 390 × 844. A fictional 2.5-unit item showed 1.5 received and one pending after the helper’s edit. The local demo resets on restart.
 - Offline browser PDF rendering on US Letter produced a one-page Table 4 sheet, a one-page packing checklist and nine pages for the full setup. Recreate the HTML with `node scripts/inventory-examples.mjs` and print the files in `.local/inventory-examples` with browser headers and footers disabled. Screenshots and generated exports stay outside Git.

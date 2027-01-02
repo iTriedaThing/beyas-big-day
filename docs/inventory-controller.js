@@ -45,27 +45,21 @@ export function setupInventory({getData,openForm,operation,reload,photo,archive,
     const data=getData();
     if(!Array.isArray(data.inventory)) return '';
     const current=inventoryPlan(data);
-    if(state.filter && !itemList(data,current,state).choices.some(([id])=>id===state.filter)) state.filter='';
+    if(state.filter && ['items','shopping'].includes(state.view) &&
+      !itemList(data,current,state).choices.some(([id])=>id===state.filter)) state.filter='';
     if(state.scope && !inventoryScopes(current).some(([id])=>id===state.scope)) state.scope='';
     return renderInventory(data,current,state);
   }
-  function refresh(focus) {
+  function view(key,filter='') {
+    state={...fresh(key),filter};
     const root=document.querySelector('.inventory');
     if(!root) return;
-    const field=document.activeElement;
-    const selection=field?.type==='search' && [field.selectionStart,field.selectionEnd];
     root.outerHTML=render();
     const next=document.querySelector('.inventory');
     void pictures(next);
-    const control=focus?next.querySelector('.inv-tabs [aria-pressed=true]'):field?.id && document.getElementById(field.id);
-    if(control) {
-      control.focus({preventScroll:true});
-      if(selection && control.type==='search') control.setSelectionRange(...selection);
-    }
-  }
-  function view(key) {
-    state=fresh(key);
-    refresh(true);
+    const control=next.querySelector('.inv-sub [aria-pressed=true]')||next.querySelector('.inv-tabs [aria-pressed=true]');
+    control.focus({preventScroll:true});
+    control.scrollIntoView({block:'nearest'});
   }
   function save(record,changes) {
     const data=getData(), id=record.id||crypto.randomUUID();
@@ -88,10 +82,16 @@ export function setupInventory({getData,openForm,operation,reload,photo,archive,
   function progress(id,key) {
     const r=row(id),assembly=key==='completed';
     const target=assembly?plan().arrangements.find(a=>a.id===id):r;
+    const records=assembly?[]:getData().inventory.filter(a=>a.item_id===r.item_id);
+    const title=records.length>1?`${r.name} · Record ${records.indexOf(r)+1}`:r.name;
     const hint=assembly?`${target.required} required · enough free materials for ${target.buildable} more. Unpack first to release packed assemblies.`:
-      `${r.quantity} ordered or confirmed. Enter the total received across all deliveries.`;
-    openForm(r.name,`<p>${hint}</p>`+input(key,assembly?'Total completed':'Total received',r[key]||0,'number',
-      `required min="0" step="${assembly?1:0.001}" max="${assembly?1000000000:r.quantity}"`),f=>save(r,{[key]:Number(f[key])}));
+      `${r.received||0} of ${r.quantity} received. Enter the total across all deliveries, including this one.`;
+    const fill=assembly?'':`<button type="button" class="secondary" id="inv-fill">Receive all (${r.quantity})</button>`;
+    openForm(title,`<p>${hint}</p>`+input(key,assembly?'Total completed':'Total received',r[key]||0,'number',
+      `required min="0" step="${assembly?1:0.001}" max="${assembly?1000000000:r.quantity}"`)+fill,f=>save(r,{[key]:Number(f[key])}));
+    if(!assembly) document.querySelector('#inv-fill').addEventListener('click',()=>{
+      document.querySelector('#f-received').value=r.quantity;
+    });
   }
   function attach(id) {
     const r=row(id),w=getData().wedding.id,revision=epoch;
@@ -168,7 +168,19 @@ export function setupInventory({getData,openForm,operation,reload,photo,archive,
   };
   function filter(control) {
     const key={'f-inv-filter':'filter','f-inventory-search':'search','f-inv-scope':'scope'}[control.id];
-    if(key) {state[key]=control.value;refresh(false);}
+    if(!key) return;
+    state[key]=control.value;
+    // Leave the actual inputs mounted so typing and mobile keyboards stay uninterrupted.
+    const template=document.createElement('template');
+    template.innerHTML=renderInventory(getData(),plan(),state);
+    const selector=key==='scope'?'.inventory .inventory-sheet':'#inv-results';
+    const results=template.content.querySelector(selector);
+    document.querySelector(selector).replaceWith(results);
+    void pictures(results);
+    if(key!=='scope') {
+      document.querySelector('#inv-count').textContent=template.content.querySelector('#inv-count').textContent;
+      document.querySelector('#inv-clear').hidden=template.content.querySelector('#inv-clear').hidden;
+    }
   }
   return {actions,render,filter,pictures,reset,retain};
 }

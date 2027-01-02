@@ -1770,6 +1770,7 @@ const actions = {
     aisleOpen=false;
     tab = id;
     render();
+      if(id==='inventory') $('.inv-tabs [aria-pressed=true]')?.focus();
   }])),
   'seating-event':event=>{seatingEvent=event;showSeatingUnit('');},
   'seating-open':showSeatingUnit,'seating-overview':()=>showSeatingUnit(''),

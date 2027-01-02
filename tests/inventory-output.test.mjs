@@ -63,6 +63,18 @@ test('shopping print and CSV use the same filtered rows and protect formulas', (
   assert.match(inventoryCsv(plan,'shopping'), /"37536"/);
 });
 
+test('shopping print and CSV count all open receipts while keeping purchase totals distinct', () => {
+  const mixed = inventoryPlan({inventory:[
+    {kind:'item',id:'r',name:'Ribbon',unit:'yard'},
+    {kind:'acquisition',item_id:'r',method:'buy',quantity:2,received:1},
+    {kind:'acquisition',item_id:'r',method:'borrow',quantity:3,received:0.5}
+  ]});
+  assert.match(inventorySheet(data,mixed,'shopping'), /To receive<\/b> 3\.5 yards/);
+  const csv = inventoryCsv(mixed,'shopping');
+  assert.match(csv, /"to_receive"/);
+  assert.match(csv, /"yard","0","","1",.*"3\.5"/);
+});
+
 test('packing includes loose demand and loaded containers without duplicating components', () => {
   const html = inventorySheet(data, plan, 'packing');
   const csv = inventoryCsv(plan, 'packing');

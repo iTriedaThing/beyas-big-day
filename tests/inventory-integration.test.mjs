@@ -47,6 +47,74 @@ test('filters resolve table and arrangement demand, and never interpolate untrus
   assert.doesNotMatch(renderInventory(data,plan,state('items')),/<img src=x>/);
 });
 
+test('overview opens the matching shopping queue, including non-purchase receipts',()=>{
+  const data=demo();
+  const plan=inventoryPlan(data);
+  const overview=renderInventory(data,plan,state('overview'));
+  const shortcuts=[...overview.matchAll(/data-id="shopping" data-value="([^"]+)"/g)].map(match=>match[1]);
+  assert.equal(shortcuts.length,2);
+  const [needed,receive]=shortcuts.map(key=>state('shopping',key));
+  assert.deepEqual(itemList(data,plan,needed).items.map(i=>i.name),['Lantern']);
+  assert.deepEqual(itemList(data,plan,receive).items.map(i=>i.name).sort(),
+    ['Easel','Ivory tablecloth','Lantern','Linen napkin']);
+  const html=renderInventory(data,plan,{...receive,search:'firefly'});
+  assert.match(html,/role="status">1 item</);
+  assert.match(html,/3 of 4 received[\s\S]*Receive units[\s\S]*Details & history/);
+  assert.equal(html.match(/data-action="inv-receive"/g).length,1);
+  assert.doesNotMatch(html,/<h3>Easel/);
+  for(const row of plan.acquisitions) row.received=row.quantity;
+  const refreshed=inventoryPlan(data);
+  const empty=renderInventory(data,refreshed,receive);
+  assert.match(empty,/selected>To receive/);
+  assert.match(empty,/Nothing left to receive/);
+  assert.match(empty,/Clear filters/);
+  assert.doesNotMatch(empty,/<article/);
+  assert.equal(itemList(data,refreshed,needed).items.length,1);
+});
+
+test('similar pending orders use the same record numbers as the complete acquisition history',()=>{
+  const data=demo({inventory:'edit'});
+  const order={kind:'acquisition',item_id:'i',name:'Purchase · Ribbon',supplier:'Bows',method:'buy',quantity:2};
+  data.inventory=[{kind:'item',id:'i',name:'Ribbon'},
+    {...order,id:'a',notes:'For chairs'}, {...order,id:'b',received:2}, {...order,id:'c',notes:'For bouquets'}];
+  const html=renderInventory(data,inventoryPlan(data),state('shopping'));
+  const [receipts,history]=html.split('Details & history');
+  assert.match(receipts,/aria-label="Purchase · Ribbon · Record 1"[\s\S]*?data-id="a"/);
+  assert.match(receipts,/aria-label="Purchase · Ribbon · Record 3"[\s\S]*?data-id="c"/);
+  assert.doesNotMatch(receipts,/Record 2/);
+  assert.match(history,/Record 1 · Purchase · Bows[\s\S]*For chairs[\s\S]*Record 3 · Purchase · Bows[\s\S]*For bouquets/);
+});
+
+test('overview shortcuts isolate unfinished arrangements and dated outstanding returns',()=>{
+  const data=demo();
+  const plan=inventoryPlan(data);
+  const overview=renderInventory(data,plan,state('overview'));
+  assert.match(overview,/data-id="arrangements" data-value="unfinished"/);
+  assert.match(overview,/data-id="returns" data-value="upcoming"/);
+  const recipes=renderInventory(data,plan,state('arrangements','unfinished'));
+  assert.match(recipes,/Woodland centerpiece/);
+  assert.doesNotMatch(recipes,/Altar greenery|Head table swag/);
+  const returns=()=>renderInventory(data,plan,state('returns','upcoming'));
+  assert.equal(returns().match(/Mark complete/g).length,4);
+  assert.doesNotMatch(returns(),/Bring home/);
+  for(const row of plan.acquisitions) row.done=true;
+  assert.match(returns(),/No outstanding return dates/);
+});
+
+test('packing separates partial stock from blocked tasks and keeps view-only empty states actionable',()=>{
+  const data=demo({inventory:'view'});
+  const plan=inventoryPlan(data);
+  const ivy=plan.items.find(i=>i.name==='Ivy garland');
+  ivy.acquisitions[0].received-=2;
+  const html=renderInventory(data,inventoryPlan(data),state('packing'));
+  assert.match(html,/Ready to pack[\s\S]*Ivy garland[\s\S]*2 of 4 ready[\s\S]*Waiting on stock or assembly[\s\S]*Finish assembly/);
+  assert.doesNotMatch(html,/data-action="inv-(pack|progress)"/);
+  data.inventory=[];
+  for (const view of ['overview','items','arrangements','returns']) {
+    assert.doesNotMatch(renderInventory(data,inventoryPlan(data),state(view)),/Add an? |Choose a breakdown/);
+  }
+});
+
 test('remaining receipt amount excludes the line being edited and never changes the ledger',()=>{
   const plan={acquisitions:[{id:'lamp',expense_id:'receipt',cost_cents:10000},
     {id:'rose',expense_id:'receipt',cost_cents:5000},{id:'other',expense_id:'cash',cost_cents:400}]};

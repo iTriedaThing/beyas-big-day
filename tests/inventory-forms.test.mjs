@@ -75,3 +75,14 @@ test('simple editors allow only relevant keys', () => {
   assert.deepEqual(form({ kind: 'container' }).changes({ name: ' Box ', person: 'Iris', status: 'loaded', position: '2' }),
     { name: 'Box', person: 'Iris', status: 'loaded' });
 });
+
+test('packing offers available stock and credits the current reservation only on edit', () => {
+  const line = {kind:'packing',id:'p',target_id:'i',quantity:0.3};
+  const snapshot = {...data,inventory:[...data.inventory,line,
+    {kind:'acquisition',item_id:'i',quantity:0.3,received:0.3,method:'buy'}]};
+  const current = inventoryPlan(snapshot);
+  const editor = row => inventoryForm(snapshot,current,row).fields;
+  assert.doesNotMatch(editor({kind:'packing'}),/Flowers|Bouquet/);
+  assert.match(editor(line),/0\.3 available \(stem\)/);
+  assert.doesNotMatch(editor({...line,released:true}),/0\.3 available/);
+});

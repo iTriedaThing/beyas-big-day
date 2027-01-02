@@ -150,9 +150,14 @@ export function inventoryForm(data, plan, row) {
   }
 
   function packing() {
-    return choice('target_id', 'What are you packing?', targets.map(t => [
-      t.id, t.name + ' · ' + t.free + ' ' + (t.unit || '') + ' available'
-    ])) + amount('quantity', 'Units packed', 1, false, true)
+    // An existing packing line can reuse the units it already reserves.
+    const choices = targets.filter(t => t.free > 0 || t.id === row.target_id).map(t => {
+      const reserved = row.id && !row.released && t.id === row.target_id ? row.quantity : 0;
+      const available = Number((t.free + reserved).toFixed(3));
+      const unit = t.unit && t.unit !== 'each' ? ' (' + t.unit + ')' : '';
+      return [t.id, t.name + ' · ' + available + ' available' + unit];
+    });
+    return choice('target_id', 'What are you packing?', choices) + amount('quantity', 'Units packed', 1, false, true)
       + link('container_id', 'Container', plan.containers, 'Pack loose')
       + note('Pack completed arrangements once. Their components travel inside them.');
   }

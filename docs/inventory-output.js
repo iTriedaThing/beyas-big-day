@@ -133,7 +133,7 @@ function packingRows(plan) {
 function shoppingCard(item, currency) {
   return card(join(item.name, item.method, item.supplier), photo(item) +
     line('Still needed', amount(item, item.needed)) +
-    (item.awaiting ? line('Awaiting delivery', amount(item, item.awaiting)) : '') +
+    (item.inTransit ? line('To receive', amount(item, item.inTransit)) : '') +
     (item.pack ? line('Packages', item.packages + ' × ' + amount(item, item.pack)) : '') +
     (item.unit_cents != null ? line('Estimated remaining', money(item.estimate, currency)) : '') +
     line('Details', join(item.color, item.size, item.description)) + line('Responsible', item.person) + line('Product', item.url));
@@ -166,10 +166,10 @@ export function inventorySheet(data, plan, type, scope = '', shopping = plan.ite
 export function inventoryCsv(plan, type, shopping = plan.items) {
   if (type === 'shopping') {
     const prices = shopping.some(item => item.unit_cents != null);
-    return csv([['item','category','method','supplier','needed','unit','packages','units_per_package','awaiting','responsible','color','size','description','product_url',...(prices ? ['estimated_remaining_cents'] : [])],
+    return csv([['item','category','method','supplier','needed','unit','packages','units_per_package','awaiting','responsible','color','size','description','product_url',...(prices ? ['estimated_remaining_cents'] : []),'to_receive'],
       ...shopping.map(item => [item.name, plan.categories.find(category => category.id === item.category_id)?.name,
         item.method, item.supplier, item.needed, item.unit, item.packages, item.pack, item.awaiting, item.person,
-        item.color, item.size, item.description, item.url, ...(prices ? [item.unit_cents == null ? null : item.estimate] : [])])]);
+        item.color, item.size, item.description, item.url, ...(prices ? [item.unit_cents == null ? null : item.estimate] : []),item.inTransit])]);
   }
   if (type === 'packing') {
     return csv([['name','quantity','unit','container','status','destination','transport','handling','storage'],
