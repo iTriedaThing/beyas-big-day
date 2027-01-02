@@ -2,6 +2,7 @@ import {button, escapeHTML as esc} from './ui.js';
 import {canRestoreArchiveEntry,canPurgeArchiveEntry} from './permissions.js';
 
 const types = {
+  inventory_records:'Inventory',
   categories:'Expense categories', expenses:'Expenses', vendors:'Vendors', quotes:'Quotes',
   installments:'Installments', payments:'Payments and refunds', invitations:'Households', guests:'Guests',
   tasks:'Checklist items', events:'Schedule items', vendor_photos:'Vendor pictures', itinerary_items:'Itinerary items',

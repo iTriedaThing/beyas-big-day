@@ -91,7 +91,7 @@ export function installMock(menuEstimate, {demoAccess,starterCriteria,legacyColo
     if(String(url).includes('/storage/v1/object/')){
       if(grants){
         if(!partnerActive)return denied();
-        const feature=String(url).includes('/menu-photos/')?'menu':'vendors';
+        const feature=String(url).includes('/inventory-photos/')?'inventory':String(url).includes('/menu-photos/')?'menu':'vendors';
         if(!grants[feature] || (options.method==='POST' && grants[feature]==='view'))return denied();
       }
       const path=decodeURIComponent(String(url).split('/object/')[1].replace(/^authenticated\//,''));
@@ -170,6 +170,8 @@ export function installMock(menuEstimate, {demoAccess,starterCriteria,legacyColo
       }
       path=path.replace(/^rpc\/(create|record)_shared_/,'rpc/$1_');
     }
+    const inventoryResponse=demoAccess?.inventoryRequest?.(fixture,path,body,grants);
+    if(inventoryResponse) return inventoryResponse;
     if(path==='rpc/issue_planner_invite'){
       const email=body.recipient.trim().toLowerCase();
       const existing=[...pendingLinks.values()].find(i=>i.email===email && i.target===body.w);
@@ -211,6 +213,7 @@ export function installMock(menuEstimate, {demoAccess,starterCriteria,legacyColo
       snapshot.menu_estimate=menuEstimate(snapshot);
       snapshot.expenses=snapshot.expenses.map(e=>e.id===snapshot.wedding.menu_expense_id?{...e,menu_linked:true,menu_estimate_cents:snapshot.menu_estimate.cents}:e);
       snapshot.installments=snapshot.installments.filter(i=>snapshot.expenses.some(e=>e.id===i.expense_id&&e.agreed_cents!==null));
+      demoAccess?.inventorySnapshot?.(snapshot,grants);
       return Response.json(grants ? demoAccess.scopedSnapshot(snapshot,grants) : snapshot);
     }
     if(path.startsWith('record_history?'))return Response.json(fixture.record_history.filter(h=>h.record_id===new URLSearchParams(path.split('?')[1]).get('record_id')?.slice(3)));

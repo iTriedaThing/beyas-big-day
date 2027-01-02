@@ -4,7 +4,7 @@ const levels = ['none','view','edit','delete','manage'];
 export const plannerFeatures = [
   ['budget','Our Budget'], ['vendors','Our Vendors & Quotes'], ['guests','Our Guests'],
   ['planning','Our Checklist'], ['schedule','Our Schedule'], ['moodboard','Our Aesthetic'],
-  ['itinerary','Our Day-of'], ['menu','Our Menu'], ['archive','Our Archive'], ['seating','Our Seating Chart']
+  ['itinerary','Our Day-of'], ['menu','Our Menu'], ['inventory','Our Inventory'], ['archive','Our Archive'], ['seating','Our Seating Chart']
 ];
 const featureIds = new Set(plannerFeatures.map(([id])=>id));
 
@@ -35,6 +35,9 @@ export const canPurgeArchiveEntry = (data, entry) => !!entry && canDeleteFeature
   && (data.shared ? entry.can_purge===true : entry.can_purge!==false);
 
 const featureActions = {
+  inventory:{view:['inv-view','inv-print','inv-export','inv-picture','inv-focus'],
+    edit:['inv-new','inv-edit','inv-acquire','inv-receive','inv-progress','inv-pack','inv-unpack','inv-photo','inv-done','inv-status'],
+    delete:['inv-delete']},
   budget:{
     view:['expense-open','filter-category','export','payment-history'],
     edit:['category-new','category-edit','expense-new','expense-edit','book','amend','unbook',
@@ -65,6 +68,7 @@ const featureActions = {
 const actionGrants = new Map(Object.entries(featureActions).flatMap(([feature,groups])=>
   Object.entries(groups).flatMap(([level,actions])=>actions.map(action=>[action,{feature,level}]))));
 const crossFeatureActions = {
+  'inv-expense':data=>canViewFeature(data,'inventory') && canViewFeature(data,'budget'),
   'guest-seating':canAssignGuests, 'seating-assign':canAssignGuests, 'seating-number':canAssignGuests,
   'seating-person':canAssignGuests, 'seating-chair':canAssignGuests,
   'reception-guest':canAssignGuests, 'reception-chair':canAssignGuests,
@@ -96,6 +100,7 @@ export function canRunPlannerAction(data, action, id) {
 }
 
 const recordFeatures = {
+  inventory_records:'inventory',
   categories:'budget', expenses:'budget', payments:'budget', installments:'budget', contract_amendments:'budget',
   vendors:'vendors', quotes:'vendors', vendor_photos:'vendors', comparison_lists:'vendors',
   comparison_criteria:'vendors', comparison_options:'vendors', comparison_answers:'vendors',
@@ -117,6 +122,13 @@ const editRoutes = {
 // dependent records that may be invisible or may change after the save starts.
 export function scopedSaveRequirements(path, body, snapshot) {
   switch (path) {
+    case 'rpc/save_inventory': {
+      const grants={inventory:'edit'};
+      if (['expense_id','cost_cents','unit_cents'].some(k=>Object.hasOwn(body.changes,k))) grants.budget='view';
+      if (Object.hasOwn(body.changes,'vendor_id')) grants.vendors='view';
+      if (Object.hasOwn(body.changes,'mode') || Object.hasOwn(body.changes,'tables')) grants.seating='view';
+      return grants;
+    }
     case 'rpc/save_vendor_package':
       return Object.hasOwn(body.changes,'expense_id') ? {vendors:'edit',budget:'view'} : {vendors:'edit'};
     case 'rpc/save_guest_record': {

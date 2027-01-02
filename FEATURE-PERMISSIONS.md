@@ -1,10 +1,10 @@
 # Wedding feature permissions
 
-Implementation plan for the ten cards in the [planner feature list](docs/permissions.js). The first acceptance case is a relative invited to Big Day with **Guest list · View** and **Mood board · View**. She lands on Guest list, can read all guest-list fields and open the linked board, and sees only those two cards. She cannot change an RSVP, replace the board, or invite someone else.
+Implementation plan for the eleven cards in the [planner feature list](docs/permissions.js). The first acceptance case is a relative invited to Big Day with **Guest list · View** and **Mood board · View**. She lands on Guest list, can read all guest-list fields and open the linked board, and sees only those two cards. She cannot change an RSVP, replace the board, or invite someone else.
 
 ## Ownership and delegation
 
-Permissions belong to a membership in one wedding. A wedding owner has Manage on all ten features and controls wedding settings, membership, invitations, ownership and the appointment of feature managers. Ben and Maya are co-owners of Big Day. Keep at least one owner when removing members or changing ownership, including concurrent changes.
+Permissions belong to a membership in one wedding. A wedding owner has Manage on all eleven features and controls wedding settings, membership, invitations, ownership and the appointment of feature managers. Ben and Maya are co-owners of Big Day. Keep at least one owner when removing members or changing ownership, including concurrent changes.
 
 Each non-owner has one level per feature. Missing grants mean **No access**. Each higher level includes the levels below it.
 
@@ -33,6 +33,7 @@ The following mapping guides implementation. A record’s own fields are visible
 | Day-of itinerary | Activities and tracks. Apply source permissions to linked records in both the screen and the printable itinerary. |
 | Our menu | Service style, courses or buffet sections, dishes, menu photos and meal choices. Menu View shows the shared style and Menu Edit can change it. Named caterer reports require Guest list View, and table names require Seating View. Vendor and expense details require View on their source features. |
 | Seating chart | Tables, rows and placements. Showing or selecting a named guest requires Guest list View. Placing a guest requires Seating chart Edit. |
+| Our Inventory | Items, categories, photos, acquisitions, recipes, placements, packing, instructions and returns. Costs and links to other features follow the additional checks below. |
 | Archive | Archived entries, restore actions and permanent deletion. Evaluate both Archive access and the features affected by an action. |
 
 ### Archive and dependent records
@@ -73,9 +74,22 @@ The database regression suite exercises Budget without a grant, Budget View with
 
 The default [SQL suite](tests/all.sql) runs [Vendors & quotes access tests](tests/vendor-permissions-access.sql). The default JavaScript suite checks vendor cards, comparison controls, linked navigation and revocation through the app fixture.
 
+## Our Inventory access checks
+
+| Action | Required permission |
+| --- | --- |
+| See Inventory, search, view an attached picture, print and export | Inventory View. This includes inventory notes and typed supplier names. Setup sheets omit notes, financial fields and supplier details. Keep sensitive details out of shared instructions and pictures. |
+| Add or change records, receive stock, complete assemblies, upload, replace or remove photos, pack, unpack or check off returns | Inventory Edit. Changes to protected fields also require the source grants below. |
+| See costs or an expense reference | Inventory View and Budget View. Entering an estimate, attributing a receipt line or changing the Inventory link requires Inventory Edit and Budget View. Creating an expense uses the separate Budget Edit workflow. |
+| See a vendor reference or reception table names | Inventory View plus Vendors & quotes View or Seating chart View respectively. Changing the reference requires Inventory Edit and the same source View. Without Seating View, helpers receive the assigned quantity and setup instructions. Inventory never needs Guest list access. |
+| Archive, restore or purge | Inventory Delete to archive. Apply the Archive matrix above to entries and queued file cleanup. Resolve dependent records before removing a parent. |
+| Delegate access | Inventory Manage can assign lower levels to eligible members. Owners control appointments. Existing collaborators receive no automatic grant. |
+
+With no Inventory grant, omit the section, records and files. Raw active rows and Realtime revisions are owner-only. Collaborators use a filtered planner snapshot. Revoking a grant invalidates the open editor and disallowed retries. Check [SQL authorization and isolation](tests/inventory-access.sql) and [planner integration](tests/inventory-integration.test.mjs). Repeat with real private object downloads only after approval.
+
 ## Implementation order
 
-The invite form offers View, Edit, Delete and Manage for all ten features. Archive checks the affected records before restore or permanent deletion. Schedule respects Checklist and Budget grants. Seating shows anonymous occupancy without Guest list View. Our menu requires Guest list View for named meals, and private dish and vendor photos follow the associated feature grant. Mood board Delete unlinks the board from the wedding planner.
+The invite form offers View, Edit, Delete and Manage for all eleven features after migration. Older environments mark Inventory unavailable. Archive checks the affected records before restore or permanent deletion. Schedule respects Checklist and Budget grants. Seating shows anonymous occupancy without Guest list View. Our menu requires Guest list View for named meals, and private dish and vendor photos follow the associated feature grant. Mood board Delete unlinks the board from the wedding planner.
 
 Owners and eligible managers can update supported grants for existing members under **Weddings & invitations → Manage feature access**. The shared planner refreshes on focus and every 20 seconds while visible. The [scoped invitation and snapshot access suite](tests/feature-permissions-access.sql) covers these paths. Coordinate migration and frontend rollout because the existing collaborator invitation endpoint requires explicit grants once the migration is applied.
 
@@ -91,8 +105,8 @@ The frontend uses the same cross-feature predicates when rendering controls and 
 
 ## Acceptance checks
 
-- Exercise all ten features at each level. Verify both the screen and direct data access, including denied writes for viewers, filtered snapshots, private files, exports, live updates and empty states.
-- Rehearse the relative’s invite on a fresh account. Guest contact information and the linked mood board are readable. The other eight cards, their data, mutation controls and invitation controls are inaccessible.
+- Exercise all eleven features at each level. Verify both the screen and direct data access, including denied writes for viewers, filtered snapshots, private files, exports, live updates and empty states.
+- Rehearse the relative’s invite on a fresh account. Guest contact information and the linked mood board are readable. The other nine cards, their data, mutation controls and invitation controls are inaccessible.
 - Have a Guest list manager grant and revoke Guest list Edit for another existing member. Verify an owner alone can appoint managers, invite people or change ownership. Repeat with a user who owns a different wedding.
 - Test Schedule with and without Budget or Our checklist access. Test linked meal and seating details with Guest list View alone. Verify restricted data never reaches the browser in responses, subscriptions or output files.
 - Test Archive View, Edit and Delete independently with matching and missing source grants. Cover a mixed-feature cascade, a stale purge preview and a downgrade between preview and confirmation. A denied action leaves every affected record intact.

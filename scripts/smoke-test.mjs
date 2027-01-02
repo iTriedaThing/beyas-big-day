@@ -58,8 +58,12 @@ if(name==='development'){
       ids.add(wedding.id);
       if(role==='partner'){
         assert.equal(data.permissions.vendors,'view');
-        assert(!data.payments);
-      } else assert(Array.isArray(data.payments));
+        assert(!data.payments && !data.inventory);
+      } else {
+        assert(Array.isArray(data.payments));
+        assert(Array.isArray(data.inventory));
+        assert(access.available_feature_permissions.inventory.includes('manage'));
+      }
     }
   }
   assert.equal(ids.size,2);

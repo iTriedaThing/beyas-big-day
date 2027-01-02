@@ -1,3 +1,4 @@
+import {setupInventory,inventoryOnlyChange} from './inventory-controller.js';
 import {setPlannerColors, colorFields, bindColors, colorChanges} from './colors.js';
 import {renderArchive,renderPurgeImpact} from './archive.js';
 import {
@@ -49,7 +50,14 @@ let receptionView='grid', floorCamera=null, floorControls=null;
 let snapshotText, renderedContext, deferredRender=false;
 let aisleOpen=null;
 const budgetActions = () => btn('expense-new','+ Add expense','','') + btn('payment-new','Record payment');
+const inventory=setupInventory({
+  getData:()=>data,openForm,operation,notify,reload:reloadAfterSave,
+  photo:(path,file)=>api.photo(path,{file,bucket:'inventory-photos'}),
+  archive:id=>deleteForm('inventory_records',id),
+  openExpense:id=>{selectedExpense=id;tab='budget';render();$('#expense-detail')?.scrollIntoView({block:'start'});}
+});
 const plannerSections = {
+  inventory:{render:inventory.render},
   budget: {render:renderBudget, primary:budgetActions},
   vendors: {render:renderVendors, primary:budgetActions},
   guests: {
@@ -121,6 +129,7 @@ function reconcileScopedSave(wedding,snapshot) {
 }
 const discardedSaveNotice = 'Access changed. The pending save was removed from this tab.';
 function resetPrivateUI() {
+  inventory.reset();
   snapshotText=renderedContext=undefined;
   deferredRender=false;
   setPlannerColors(null);
@@ -474,7 +483,16 @@ async function loadSnapshot() {
       if (data.archive_files_pending) void cleanupArchiveFiles();
       return true;
     }
+    // A remote inventory save should not detach an unrelated open view.
+    if (tab!=='inventory' && data?.inventory && snapshot.inventory && snapshotText &&
+        renderedContext===renderContext() && inventoryOnlyChange(snapshotText,snapshot)) {
+      data.inventory=snapshot.inventory;
+      inventory.retain(data);
+      snapshotText=incoming;
+      return true;
+    }
     snapshotText=undefined;
+    inventory.retain(snapshot);
     if (shared) {
       const grantChanged = data?.shared && Object.keys({...data.permissions,...snapshot.permissions})
         .some(feature=>data.permissions[feature] !== snapshot.permissions[feature]);
@@ -483,6 +501,7 @@ async function loadSnapshot() {
       if (grantChanged) {
         // Closed dialogs can still contain private values and a captured save callback.
         grantsRevision++;
+        inventory.reset();
         clearEditor();
         clearReceptionSelection();
         receptionSaving=false;
@@ -574,7 +593,7 @@ function renderPlanner(chrome,content) {
 }
 
 function renderSharedWedding() {
-  const sections = plannerFeatures.filter(([feature])=>canViewFeature(data,feature));
+  const sections = plannerFeatures.filter(([feature])=>canViewFeature(data,feature) && (feature!=='inventory'||Array.isArray(data.inventory)));
   if (!sections.some(([feature])=>feature===tab)) tab = sections[0]?.[0];
   if (taskFilter==='archived' && !canViewFeature(data,'archive')) taskFilter='all';
   document.body.classList.toggle('printing-itinerary',tab==='itinerary');
@@ -598,6 +617,7 @@ function renderSharedWedding() {
       : tab==='menu' ? renderMenu(data,menuFilters,{readOnly,canDelete,canSeeGuests:canViewGuestMeals(data),
         canEditGuests:canEditFeature(data,'guests'),canSeeBudget:canViewCateringExpense(data),
         canLinkBudget:canLinkCateringExpense(data),canChooseMeals:canChooseGuestMeals(data)})
+      : tab==='inventory' ? inventory.render()
       : tab==='archive' ? renderArchive(data)
       : tab==='seating' ? renderSeatingChart()
       : '<section class="panel"><p>Your wedding owner can share features with you.</p></section>';
@@ -616,9 +636,12 @@ function renderSnapshot(grantChanged=false) {
     return;
   }
   const section=tab;
+  const expanded=section==='inventory' && !grantChanged
+    ? [...document.querySelectorAll('.inv-card details[open]')].map(d=>d.closest('article').id) : [];
   const scrollers='.table-wrap, .table-scroll';
   const left=Array.from(document.querySelectorAll(scrollers),element=>element.scrollLeft);
   render();
+  for (const id of expanded) document.getElementById(id)?.querySelector('details')?.setAttribute('open','');
   if (tab===section && left.some(Boolean)) {
     document.querySelectorAll(scrollers).forEach((element,index)=>{
       if (left[index]) element.scrollLeft=left[index];
@@ -639,7 +662,7 @@ function render() {
     guestFilters.table='';
   }
   const field = document.activeElement;
-  const searchFocused = ['f-seating-search','f-guest-search','f-menu-search'].includes(field?.id);
+  const searchFocused = ['f-seating-search','f-guest-search','f-menu-search','f-inventory-search'].includes(field?.id);
   const selectFocused = field?.tagName==='SELECT' && field.id && field.closest('#main');
   const searchSelection = searchFocused && [field.selectionStart,field.selectionEnd,field.selectionDirection];
   const dropdown = $('[data-guest-filter][open]');
@@ -692,6 +715,7 @@ function renderFullWedding() {
   document.body.classList.toggle('printing-menu',tab==='menu');
   renderAccount();
   if (tab==='archive' && !Array.isArray(data.archive_entries)) tab='budget';
+  if (tab==='inventory' && !Array.isArray(data.inventory)) tab='budget';
   const section = plannerSections[tab];
   const primary = section.primary?.() ?? '';
   const showAisle = isAisleOpen();
@@ -699,11 +723,12 @@ function renderFullWedding() {
   const chrome = `<section class="intro"><div><p class="eyebrow">${data.members.map(m=>esc(m.display_name)).join(' + ')}</p><h1>${esc(data.wedding.name)}</h1><p class="intro-note">A little planning. A lot of love.</p>${countdown(data.wedding.wedding_date,today())}<p class="wedding-meta">${data.wedding.wedding_date?esc(displayDate(data.wedding.wedding_date)):'Our date is still a beautiful possibility'}<span>·</span>${esc(data.wedding.currency)}</p></div><div class="actions">${primary}</div></section>
     <div class="section-head utility-bar"><small id="sync" class="sync-status">${esc(syncStatus)}</small><div class="actions">${api.pending?btn('retry','Retry pending save'):''}${btn('refresh','Refresh')}${aisleReady(data.wedding)?`<button type="button" class="secondary" id="ask-aisle" data-action="aisle-toggle" aria-expanded="${showAisle}">Ask Aisle</button>`:''}${btn('settings','Wedding settings')}${btn('export','Budget CSVs')}</div></div>
     ${showAisle ? renderAisle(data,$('#f-aisle-vendor')?.value) : ''}
-    <nav class="planner-nav" id="planner-sections" aria-label="Planner sections">${plannerFeatures.filter(([id])=>id!=='archive'||Array.isArray(data.archive_entries)).map(([id,label],index)=>`<button type="button" data-action="tab-${id}" class="secondary" aria-pressed="${tab===id}"><span aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${label}</button>`).join('')}</nav>`;
+    <nav class="planner-nav" id="planner-sections" aria-label="Planner sections">${plannerFeatures.filter(([id])=>(id!=='archive'||Array.isArray(data.archive_entries)) && (id!=='inventory'||Array.isArray(data.inventory))).map(([id,label],index)=>`<button type="button" data-action="tab-${id}" class="secondary" aria-pressed="${tab===id}"><span aria-hidden="true">${String(index+1).padStart(2,'0')}</span>${label}</button>`).join('')}</nav>`;
   renderPlanner(chrome,section.render());
   updateBackToTop();
 }
 function displayCurrentPhotos() {
+  if (tab==='inventory') void inventory.pictures($('#main'));
   if (tab === 'vendors') void displayPhotos(data.vendor_photos,'storage_path','data-photo',vendorPhotoCache);
   if (tab === 'menu') void displayPhotos(data.menu_options,'photo_path','data-menu-photo',menuPhotos);
 }
@@ -1455,7 +1480,7 @@ async function archiveAction(token,action) {
     },'Delete permanently');
 }
 function deleteForm(table,id) {
-  requireFeedback();const record=data[table].find(r=>r.id===id);if(!record)throw new Error('Refresh and review this record.');
+  requireFeedback();const record=(table==='inventory_records'?data.inventory:data[table]).find(r=>r.id===id);if(!record)throw new Error('Refresh and review this record.');
   const label=record.title||record.name||record.household_name||record.package_name||record.label||record.caption||table.replaceAll('_',' ');
   const messages={
     comparison_criteria:'Its answers will be hidden with the criterion.',
@@ -1471,6 +1496,7 @@ function deleteForm(table,id) {
     tasks:'This removes this task from checklist progress and the schedule.',events:'This removes the event from the schedule.',vendor_photos:'This removes the picture from the vendor gallery.',itinerary_items:'This removes the activity from the day-of itinerary and its printable copy.',menu_courses:'This also removes its dishes. Existing choices will need review; catering forecasts update.',menu_options:'This removes the dish and its photo from the menu. Affected guest choices will need review; catering forecasts update.'
   };
   const archiveImpact={
+    inventory_records:'This removes the record from active Inventory. Remove dependent links or unpack first. Archiving a category leaves its items uncategorized.',
     categories:'Expenses in this category, including their quotes, installments, and payments, will be hidden from active totals.',
     vendors:'Linked expenses, packages, dishes, visits, and pictures will be hidden. Day-of activities stay on the itinerary.',
     expenses:'Its quotes, installments, and payments will be hidden from active totals.',
@@ -1701,6 +1727,7 @@ function exportCSVs() {
   notify('Exported expense and payment CSVs. Allow multiple downloads if your browser asks. Amounts are integer cents.');
 }
 const actions = {
+  ...inventory.actions,
   ...vendorComparison.actions,
   'aisle-toggle':()=>{aisleOpen=!isAisleOpen();render();$(aisleOpen?'#aisle-title':'#ask-aisle')?.focus();},
   'aisle-close':()=>{aisleOpen=false;render();$('#ask-aisle')?.focus();},
@@ -1743,6 +1770,7 @@ const actions = {
     aisleOpen=false;
     tab = id;
     render();
+      if(id==='inventory') $('.inv-tabs [aria-pressed=true]')?.focus();
   }])),
   'seating-event':event=>{seatingEvent=event;showSeatingUnit('');},
   'seating-open':showSeatingUnit,'seating-overview':()=>showSeatingUnit(''),
@@ -1881,6 +1909,7 @@ document.addEventListener('click', async event => {
   } catch(error){notify(errorMessage(error),true); if(data)render();} finally{target.disabled=false;}
 });
 document.addEventListener('change',event => {
+  if (['f-inv-filter','f-inv-scope'].includes(event.target.id)) inventory.filter(event.target);
   const group=event.target.dataset?.guestFilterGroup;
   if (group==='tag' || group==='rsvp') {
     const filters=currentGuestFilters();
@@ -1904,6 +1933,7 @@ document.addEventListener('change',event => {
   if(event.target.id==='f-guest-view'){guestFilters.view=event.target.value;updateGuestResults();}
 });
 document.addEventListener('input',event=>{
+  if (event.target.id==='f-inventory-search') inventory.filter(event.target);
   if (event.target.id==='f-seating-search' && tab==='seating' && data?.seating_ready
       && canViewFeature(data,'seating') && canViewFeature(data,'guests')) {
     seatingSearch=event.target.value;

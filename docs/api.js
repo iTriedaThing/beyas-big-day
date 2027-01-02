@@ -229,18 +229,18 @@ export class Api {
   }
   async snapshot(wedding) { return this.request('rpc/budget_snapshot', { method: 'POST', body: { w: wedding } }); }
   async removeArchiveFile(bucket,path) {
-    if (!['vendor-photos','menu-photos'].includes(bucket)) throw new Error('Unknown picture bucket.');
+    if (!['vendor-photos','menu-photos','inventory-photos'].includes(bucket)) throw new Error('Unknown picture bucket.');
     const response=await this.#authenticatedFetch('/storage/v1/object/'+bucket,{
       method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:[path]})
     },{retry:true,timeoutMs:30000});
     if (!response.ok) throw new Error('Picture cleanup failed.');
   }
   async photo(path, {file, retry = true, bucket = 'vendor-photos'} = {}) {
-    if (!['vendor-photos', 'menu-photos'].includes(bucket)) throw new Error('Unsupported photo bucket.');
+    if (!['vendor-photos', 'menu-photos', 'inventory-photos'].includes(bucket)) throw new Error('Unsupported photo bucket.');
     const objectPath = path.split('/').map(encodeURIComponent).join('/');
     const endpoint = `/storage/v1/object/${file ? '' : 'authenticated/'}${bucket}/${objectPath}`;
     const options = file
-      ? {method: 'POST', headers: {'Content-Type': file.type, 'x-upsert': 'true'}, body: file}
+      ? {method: 'POST', headers: {'Content-Type': file.type, 'x-upsert': bucket==='inventory-photos'?'false':'true'}, body: file}
       : {method: 'GET'};
     const res = await this.#authenticatedFetch(endpoint, options, {retry, timeoutMs: 30000});
     if (!res.ok) {
@@ -254,6 +254,7 @@ export class Api {
 // Supabase's documented Phoenix JSON protocol, with polling as a fallback.
 export function realtimeTables(snapshot) {
   const tables = ['weddings', 'wedding_members', 'categories', 'expenses', 'vendors', 'quotes', 'payments', 'installments', 'contract_amendments'];
+  if (Array.isArray(snapshot?.inventory)) tables.push('inventory_changes');
   if (snapshot?.planner_ready) tables.push('invitations','guests','tasks');
   if (snapshot?.feedback_ready) tables.push('events','vendor_photos');
   if (snapshot?.itinerary_ready) tables.push('itinerary_items');

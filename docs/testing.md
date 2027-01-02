@@ -5,6 +5,10 @@
 3. Run `psql -X -h 127.0.0.1 -p YOUR_LOCAL_PORT -U postgres -d FRESH_DISPOSABLE_DB -v ON_ERROR_STOP=1 -f tests/all.sql` against an empty, isolated local PostgreSQL 16 instance. Use a fresh local cluster or CI. Bootstrap creates cluster roles, publication and Auth/Storage stubs. Never use hosted connections. Suites exercise permissions, enrollment and migration upgrades at different schema versions, some inside rolled-back transactions. Include new migrations in the suite. Also rehearse the complete ordered chain on an approved blank stage.
 4. GitHub Actions runs validation on PRs to main or staging, pushes to staging and manual dispatch with disposable PostgreSQL, synthetic config, both packages and local smoke. No publishing or hosted keys. Require the validate job in main branch rules after its first successful run.
 
+## Inventory rehearsal
+
+Use [the fifteen acceptance checks](../INVENTORY-CHECKLIST.md) for the first wedding. Repeat with Inventory View alone, Inventory Edit and a separate wedding. Run `node scripts/inventory-examples.mjs` for offline printable examples in the ignored local directory. The full SQL suite includes Inventory policies with Storage stubs. Actual object access, live sessions and physical device tests remain separate release checks.
+
 ## While integrated staging is deferred
 
 Require local checks above, PR validation and review. Re-run against the exact approved release. Use `node scripts/package-site.mjs production` from a clean checkout. Tests inspect the packaged modules, CSP, asset references, empty CSV and relative manifest. `node --test tests/transition.test.mjs tests/invitation-mail.test.mjs` simulates forwarded Auth callbacks, CORS and sending. No live emails. Never preview a production package against live data.

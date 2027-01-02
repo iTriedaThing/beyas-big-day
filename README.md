@@ -16,6 +16,8 @@ Target `https://app.ourbigdayplanner.com/` on Cloudflare Pages Direct Upload. Ac
 
 ## What ships
 
+- [Our Inventory](INVENTORY.md) connects shopping, receipts, DIY arrangements, reception tables, packing, printable setup instructions and returns. It appears after both Inventory migrations. See the [acceptance checklist](INVENTORY-CHECKLIST.md).
+
 - Shared wedding colors with a forest-green, eggplant, lilac, and sage theme for existing weddings, with original botanical SVG artwork, responsive cards, RSVP/progress charts, and a wedding countdown directly below the page subtitle on every section. No external fonts or new package dependencies.
 - Household contacts and mailing addresses; separate save-the-date and invitation sent dates; individual guests and unnamed companions; partner-entered yes/no/pending replies; relationship tags, gifts, dietary flags, guest requests, and separate caterer confirmation. Counts are per person, mailing progress per household, and dietary counts include attending guests only. Guests can be attributed to Ben, Maya, or Together/unspecified. Confirmed deletion moves a household or individual guest into the wedding Archive when the archive migration is enabled. Active guests can be exported to CSV, including attribution.
 - An editable shared checklist with 22 optional starter tasks, planning windows, completion progress, assignees, relative deadlines, fixed dates, and upcoming/overdue summaries. Starter imports deduplicate by wedding and template key. Calendar-month offsets clamp to the last valid day; final-month/week/day windows use explicit day offsets. Setting/changing the wedding date updates relative dates and the countdown, while fixed deadlines stay fixed.
